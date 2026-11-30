@@ -62,6 +62,7 @@ public sealed class ClaudeTranscriptParser : IConsumptionLineParser
         return new(eventId, timestamp, session, string.IsNullOrWhiteSpace(model) ? null : model,
             totalInput, output, read, null)
         {
+            CacheCreationTokens = creation,
             ReplayTimestampPolicy = !string.IsNullOrWhiteSpace(messageId) || !string.IsNullOrWhiteSpace(requestId)
                 ? ConsumptionReplayTimestampPolicy.KeepFirstAccepted
                 : ConsumptionReplayTimestampPolicy.Exact

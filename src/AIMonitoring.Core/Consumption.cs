@@ -12,6 +12,8 @@ public sealed record ConsumptionEvent(string EventId, DateTimeOffset OccurredAt,
     /// records may have different write timestamps. The first accepted timestamp is retained;
     /// all other stored fields must match. Not a general update or correction policy.</summary>
     public ConsumptionReplayTimestampPolicy ReplayTimestampPolicy { get; init; }
+    /// <summary>Cache creation input tokens, disjoint from cache read tokens; included in InputTokens. Null means unknown.</summary>
+    public long? CacheCreationTokens { get; init; }
 }
 
 /// <summary>StreamId identifies a logical input within a source, independent of its physical file incarnation.</summary>
@@ -22,7 +24,10 @@ public readonly record struct ConsumptionStream(SourceKey Source, string StreamI
 public sealed record ConsumptionCursor(string Incarnation, long Offset, string Anchor, long Revision, string? ParserState = null);
 
 public sealed record ConsumptionTotals(long EventCount, long InputTokens, long OutputTokens,
-    long? CachedInputTokens, long? ReasoningTokens);
+    long? CachedInputTokens, long? ReasoningTokens)
+{
+    public long? CacheCreationTokens { get; init; }
+}
 
 public sealed record ConsumptionCommitResult(ConsumptionCursor Cursor, int Inserted, int Duplicates);
 

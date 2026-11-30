@@ -25,6 +25,7 @@ public sealed class ClaudeConsumptionTests : IDisposable
         var entry = parser.Parse(System.Text.Encoding.UTF8.GetBytes(Row("a")))!;
         Assert.Equal(60L, entry.InputTokens);
         Assert.Equal(30L, entry.CachedInputTokens);
+        Assert.Equal(20L, entry.CacheCreationTokens);
         Assert.Equal(5L, entry.OutputTokens);
         Assert.Null(entry.ReasoningTokens);
         Assert.Null(parser.Parse(System.Text.Encoding.UTF8.GetBytes(Row("b", model: "<synthetic>"))));
@@ -47,12 +48,36 @@ public sealed class ClaudeConsumptionTests : IDisposable
         var next = new ClaudeConsumptionScanner(store).Scan(Home, Key);
         Assert.Equal(1L, next.Inserted);
         Assert.Equal(180L, next.Totals.InputTokens);
+        Assert.Equal(60L, next.Totals.CacheCreationTokens);
         var repeat = new ClaudeConsumptionScanner(store).Scan(Home, Key);
         Assert.Equal(0L, repeat.CompleteLines);
         var report = store.Query(new(Key, At, At.AddDays(1), ConsumptionGroup.Model));
         Assert.Equal(180L, Assert.Single(report.Buckets).Totals.InputTokens);
+        Assert.Equal(60L, Assert.Single(report.Buckets).Totals.CacheCreationTokens);
         Assert.Throws<NotSupportedException>(() => ConsumptionPricing.Estimate(report,
             new("USD", [new("claude-fixture", 1, 1, 1)])));
+    }
+
+    [Fact]
+    public void LegacyUnknownCacheCreationCanBeEnrichedOnlyByMatchingReplay()
+    {
+        var store = new SqliteConsumptionStore(Db);
+        var entry = new ClaudeTranscriptParser().Parse(System.Text.Encoding.UTF8.GetBytes(Row("a")))!;
+        var stream = new ConsumptionStream(Key, "legacy");
+        var anchor = new string('A', 64);
+        store.Commit(stream, 0, "file", 1, anchor, [entry with { CacheCreationTokens = null }]);
+        Assert.Null(store.ReadTotals(Key, At, At.AddDays(1)).CacheCreationTokens);
+        var result = store.Commit(stream, 1, "file", 2, anchor, [entry]);
+        Assert.Equal(1, result.Duplicates);
+        Assert.Equal(0, result.Inserted);
+        var totals = store.ReadTotals(Key, At, At.AddDays(1));
+        Assert.Equal(1L, totals.EventCount);
+        Assert.Equal(60L, totals.InputTokens);
+        Assert.Equal(20L, totals.CacheCreationTokens);
+        Assert.Throws<EventConflictException>(() => store.Commit(stream, 2, "file", 3, anchor,
+            [entry with { CacheCreationTokens = 21 }]));
+        Assert.Throws<ArgumentException>(() => store.Commit(stream, 2, "file", 3, anchor,
+            [entry with { CacheCreationTokens = 31 }]));
     }
 
     [Fact]

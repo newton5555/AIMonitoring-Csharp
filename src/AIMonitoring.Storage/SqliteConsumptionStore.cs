@@ -59,7 +59,7 @@ public sealed class SqliteConsumptionStore : IConsumptionStore, IConsumptionQuer
                 """;
             cmd.ExecuteNonQuery();
         }
-        if (version is 1 or 2)
+        if (version is 1 or 2 or 3)
         {
             // Adopt older unmarked ledgers only after verifying the expected table layouts.
             cmd.CommandText = """
@@ -71,14 +71,28 @@ public sealed class SqliteConsumptionStore : IConsumptionStore, IConsumptionQuer
                 ? "SELECT provider,subject,stream_id,incarnation,byte_offset,anchor,revision FROM consumption_cursors LIMIT 0;"
                 : "SELECT provider,subject,stream_id,incarnation,byte_offset,anchor,revision,parser_state FROM consumption_cursors LIMIT 0;";
             using (var check = cmd.ExecuteReader()) { }
+            if (version == 3)
+            {
+                cmd.CommandText = "SELECT cache_creation_tokens FROM consumption_events LIMIT 0;";
+                using var check = cmd.ExecuteReader();
+            }
         }
         if (version is 0 or 1)
         {
             cmd.CommandText = "ALTER TABLE consumption_cursors ADD COLUMN parser_state TEXT; PRAGMA user_version=2;";
             cmd.ExecuteNonQuery();
         }
-        else if (version != 2)
+        else if (version is not (2 or 3))
             throw new NotSupportedException("Unsupported consumption database schema version.");
+        if (version is 0 or 1 or 2)
+        {
+            cmd.CommandText = """
+                ALTER TABLE consumption_events ADD COLUMN cache_creation_tokens INTEGER
+                    CHECK(cache_creation_tokens BETWEEN 0 AND input_tokens - COALESCE(cached_input_tokens,0));
+                PRAGMA user_version=3;
+                """;
+            cmd.ExecuteNonQuery();
+        }
         cmd.CommandText = "PRAGMA application_id=1095320396;";
         cmd.ExecuteNonQuery();
         tx.Commit();
@@ -154,8 +168,8 @@ public sealed class SqliteConsumptionStore : IConsumptionStore, IConsumptionQuer
             cmd.Transaction = tx;
             cmd.CommandText = """
                 INSERT INTO consumption_events(provider,subject,event_id,occurred_ticks,session_id,model,
-                    input_tokens,output_tokens,cached_input_tokens,reasoning_tokens)
-                VALUES($p,$s,$id,$at,$session,$model,$input,$output,$cached,$reasoning)
+                    input_tokens,output_tokens,cached_input_tokens,reasoning_tokens,cache_creation_tokens)
+                VALUES($p,$s,$id,$at,$session,$model,$input,$output,$cached,$reasoning,$creation)
                 ON CONFLICT(provider,subject,event_id) DO NOTHING;
                 """;
             BindEvent(cmd, stream.Source, entry);
@@ -164,12 +178,24 @@ public sealed class SqliteConsumptionStore : IConsumptionStore, IConsumptionQuer
                 SELECT COUNT(*) FROM consumption_events
                 WHERE provider=$p AND subject=$s AND event_id=$id AND ($keepFirst=1 OR occurred_ticks=$at)
                     AND session_id=$session AND model IS $model AND input_tokens=$input AND output_tokens=$output
-                    AND cached_input_tokens IS $cached AND reasoning_tokens IS $reasoning;
+                    AND cached_input_tokens IS $cached AND reasoning_tokens IS $reasoning
+                    AND (cache_creation_tokens IS $creation OR
+                        (provider='claude' AND cache_creation_tokens IS NULL AND $creation IS NOT NULL));
                 """;
             cmd.Parameters.AddWithValue("$keepFirst",
                 entry.ReplayTimestampPolicy == ConsumptionReplayTimestampPolicy.KeepFirstAccepted ? 1 : 0);
             if (Convert.ToInt64(cmd.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture) != 1)
                 throw new EventConflictException();
+            // Only enrich legacy Claude rows whose other fields matched exactly under replay policy.
+            // Never alter an existing known cache-write value or any additive totals.
+            if (stream.Source.Provider == "claude" && entry.CacheCreationTokens.HasValue)
+            {
+                cmd.CommandText = """
+                    UPDATE consumption_events SET cache_creation_tokens=$creation
+                    WHERE provider=$p AND subject=$s AND event_id=$id AND cache_creation_tokens IS NULL;
+                    """;
+                cmd.ExecuteNonQuery();
+            }
             duplicates++;
         }
 
@@ -207,7 +233,8 @@ public sealed class SqliteConsumptionStore : IConsumptionStore, IConsumptionQuer
         cmd.CommandText = """
             SELECT COUNT(*), COALESCE(SUM(input_tokens),0), COALESCE(SUM(output_tokens),0),
                 CASE WHEN COUNT(*)=COUNT(cached_input_tokens) THEN COALESCE(SUM(cached_input_tokens),0) END,
-                CASE WHEN COUNT(*)=COUNT(reasoning_tokens) THEN COALESCE(SUM(reasoning_tokens),0) END
+                CASE WHEN COUNT(*)=COUNT(reasoning_tokens) THEN COALESCE(SUM(reasoning_tokens),0) END,
+                CASE WHEN COUNT(*)=COUNT(cache_creation_tokens) AND COUNT(*)>0 THEN SUM(cache_creation_tokens) END
             FROM consumption_events WHERE provider=$p AND subject=$s
                 AND occurred_ticks >= $from AND occurred_ticks < $to;
             """;
@@ -217,7 +244,8 @@ public sealed class SqliteConsumptionStore : IConsumptionStore, IConsumptionQuer
         using var reader = cmd.ExecuteReader();
         reader.Read();
         return new(reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2),
-            reader.IsDBNull(3) ? null : reader.GetInt64(3), reader.IsDBNull(4) ? null : reader.GetInt64(4));
+            reader.IsDBNull(3) ? null : reader.GetInt64(3), reader.IsDBNull(4) ? null : reader.GetInt64(4))
+        { CacheCreationTokens = reader.IsDBNull(5) ? null : reader.GetInt64(5) };
     }
 
     public ConsumptionReport Query(ConsumptionQuery query, CancellationToken cancellationToken = default)
@@ -242,7 +270,8 @@ public sealed class SqliteConsumptionStore : IConsumptionStore, IConsumptionQuer
                 CASE WHEN COUNT(*)=COUNT(reasoning_tokens) THEN COALESCE(SUM(reasoning_tokens),0) END,
                 COUNT(cached_input_tokens),
                 COALESCE(SUM(CASE WHEN cached_input_tokens IS NOT NULL THEN input_tokens ELSE 0 END),0),
-                COALESCE(SUM(cached_input_tokens),0)
+                COALESCE(SUM(cached_input_tokens),0),
+                CASE WHEN COUNT(*)=COUNT(cache_creation_tokens) THEN SUM(cache_creation_tokens) END
             FROM consumption_events
             WHERE provider=$p AND subject=$s AND occurred_ticks >= $from AND occurred_ticks < $to
                 AND ($filterModel IS NULL OR model=$filterModel)
@@ -266,7 +295,8 @@ public sealed class SqliteConsumptionStore : IConsumptionStore, IConsumptionQuer
                 reader.IsDBNull(1) ? null : reader.GetString(1),
                 reader.IsDBNull(2) ? null : reader.GetString(2),
                 new(reader.GetInt64(3), reader.GetInt64(4), reader.GetInt64(5),
-                    reader.IsDBNull(6) ? null : reader.GetInt64(6), reader.IsDBNull(7) ? null : reader.GetInt64(7)),
+                    reader.IsDBNull(6) ? null : reader.GetInt64(6), reader.IsDBNull(7) ? null : reader.GetInt64(7))
+                { CacheCreationTokens = reader.IsDBNull(11) ? null : reader.GetInt64(11) },
                 reader.GetInt64(8), reader.GetInt64(9), reader.GetInt64(10)));
         }
         return new(query, buckets.ToImmutable());
@@ -290,7 +320,8 @@ public sealed class SqliteConsumptionStore : IConsumptionStore, IConsumptionQuer
         ArgumentException.ThrowIfNullOrWhiteSpace(entry.SessionId);
         if (!Enum.IsDefined(entry.ReplayTimestampPolicy) || entry.InputTokens < 0 || entry.OutputTokens < 0 ||
             entry.CachedInputTokens < 0 || entry.CachedInputTokens > entry.InputTokens ||
-            entry.ReasoningTokens < 0 || entry.ReasoningTokens > entry.OutputTokens)
+            entry.ReasoningTokens < 0 || entry.ReasoningTokens > entry.OutputTokens ||
+            entry.CacheCreationTokens < 0 || entry.CacheCreationTokens > entry.InputTokens - (entry.CachedInputTokens ?? 0))
             throw new ArgumentException("Invalid token delta.");
     }
     private static void BindSource(SqliteCommand cmd, SourceKey source)
@@ -314,5 +345,6 @@ public sealed class SqliteConsumptionStore : IConsumptionStore, IConsumptionQuer
         cmd.Parameters.AddWithValue("$output", entry.OutputTokens);
         cmd.Parameters.AddWithValue("$cached", (object?)entry.CachedInputTokens ?? DBNull.Value);
         cmd.Parameters.AddWithValue("$reasoning", (object?)entry.ReasoningTokens ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$creation", (object?)entry.CacheCreationTokens ?? DBNull.Value);
     }
 }

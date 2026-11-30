@@ -73,3 +73,5 @@ dotnet run --project src/AIMonitoring.Cli -- watch-claude <claude-home> <usage-d
 dotnet run --project src/AIMonitoring.Cli -- claude-report <usage-db> 2026-11-01 2026-12-02 day-model
 ```
 Consumption-only, including subagent transcripts. Input includes cache creation and cache reads; Claude pricing is not supported yet. Conflicting revisions are reported as failed files. No subscription or credentials are read.
+
+Consumption schema v3 independently records Claude cache creation as a subset of total input. Existing ledgers migrate without losing events or cursors; old unknown cache-write fields remain unknown unless a matching replay enriches them. Claude pricing remains unsupported.

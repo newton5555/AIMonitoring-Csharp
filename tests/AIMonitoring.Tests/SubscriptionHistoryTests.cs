@@ -76,11 +76,12 @@ public sealed class SubscriptionHistoryTests : IDisposable
         {
             connection.Open();
             using var cmd = connection.CreateCommand();
-            cmd.CommandText = "PRAGMA application_id=0;";
+            cmd.CommandText = "ALTER TABLE consumption_events DROP COLUMN cache_creation_tokens; PRAGMA user_version=2; PRAGMA application_id=0;";
             cmd.ExecuteNonQuery();
         }
         var reopened = new SqliteConsumptionStore(ledger);
         Assert.Equal(10L, reopened.ReadTotals(source, At, At.AddDays(1)).InputTokens);
+        Assert.Null(reopened.ReadTotals(source, At, At.AddDays(1)).CacheCreationTokens);
     }
 
     [Fact]
