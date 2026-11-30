@@ -72,9 +72,9 @@ dotnet run --project src/AIMonitoring.Cli -- claude-scan <claude-home> <usage-db
 dotnet run --project src/AIMonitoring.Cli -- watch-claude <claude-home> <usage-db>
 dotnet run --project src/AIMonitoring.Cli -- claude-report <usage-db> 2026-11-01 2026-12-02 day-model
 ```
-Consumption includes subagent transcripts; session monitoring excludes them. Input includes cache creation and cache reads; Claude pricing is not supported yet. Conflicting revisions are reported as failed files. No subscription or credentials are read.
+Consumption includes subagent transcripts; session monitoring excludes them. Input includes cache creation and cache reads; Claude pricing uses explicit lifetime-specific cache-write rates when provided. Conflicting revisions are reported as failed files. No subscription or credentials are read.
 
-Consumption schema v3 independently records Claude cache creation as a subset of total input. Existing ledgers migrate without losing events or cursors; old unknown cache-write fields remain unknown unless a matching replay enriches them. Claude pricing remains unsupported.
+Consumption schema v3 independently records Claude cache creation as a subset of total input. Existing ledgers migrate without losing events or cursors; old unknown cache-write fields remain unknown unless a matching replay enriches them. Claude lifetime-specific pricing is available when all required rates and token breakdowns are known.
 
 Initial Agent release scope: Codex and Claude Code. `watch-agents <codex-home> <claude-home> <usage-db>` monitors both with independent session and consumption sources. Claude session state is a bounded transcript inference, not guaranteed live activity.
 
@@ -87,3 +87,5 @@ For a .NET 8 consumer, `watch-agents-jsonl <codex-home> <claude-home> <usage-db>
 ### Optional passive Claude quota feed
 
 A caller may configure a trusted Claude Code status-line command to pipe JSON into `AIMonitoring.Cli claude-statusline-capture <local-file>`, then monitor the sanitized capture via `watch-claude-quota <local-file>`. The producer must be explicitly configured; AIMonitoring does not overwrite settings or launch an inference request. Only quota windows and capture time are saved. This is an unverified producer feed, not account-bound history. A capture older than ten minutes is stale by default. See the official status-line docs before integrating with an existing status line.
+
+Schema v4 stores the one-hour cache-creation subset; five-minute creation is derived from the known total. For Claude model pricing add `cacheCreationFiveMinutePerMillion` and `cacheCreationOneHourPerMillion` to the JSON model rate entries. No real price table is bundled. Unknown cache lifetime with unequal rates means an incomplete estimate; token-only estimates do not represent the subscription charge or server tool fees.

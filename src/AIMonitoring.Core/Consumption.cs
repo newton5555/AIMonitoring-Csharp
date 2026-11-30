@@ -14,6 +14,9 @@ public sealed record ConsumptionEvent(string EventId, DateTimeOffset OccurredAt,
     public ConsumptionReplayTimestampPolicy ReplayTimestampPolicy { get; init; }
     /// <summary>Cache creation input tokens, disjoint from cache read tokens; included in InputTokens. Null means unknown.</summary>
     public long? CacheCreationTokens { get; init; }
+    /// <summary>Known one-hour subset of cache creation. Null means lifetime split is unknown.</summary>
+    public long? CacheCreationOneHourTokens { get; init; }
+    public long? CacheCreationFiveMinuteTokens => CacheCreationTokens - CacheCreationOneHourTokens;
 }
 
 /// <summary>StreamId identifies a logical input within a source, independent of its physical file incarnation.</summary>
@@ -27,6 +30,9 @@ public sealed record ConsumptionTotals(long EventCount, long InputTokens, long O
     long? CachedInputTokens, long? ReasoningTokens)
 {
     public long? CacheCreationTokens { get; init; }
+    /// <summary>Known one-hour subset of cache creation. Null means lifetime split is unknown.</summary>
+    public long? CacheCreationOneHourTokens { get; init; }
+    public long? CacheCreationFiveMinuteTokens => CacheCreationTokens - CacheCreationOneHourTokens;
 }
 
 public sealed record ConsumptionCommitResult(ConsumptionCursor Cursor, int Inserted, int Duplicates);

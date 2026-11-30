@@ -21,7 +21,7 @@ if (args.Length is 5 or 6 && args[0] is "codex-report" or "claude-report")
     if (!DateOnly.TryParseExact(args[2], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var from) ||
         !DateOnly.TryParseExact(args[3], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var to) ||
         from >= to || !TryGroup(args[4], out var group) ||
-        (args.Length == 6 && (args[0] == "claude-report" || !group.HasFlag(ConsumptionGroup.Model))))
+        (args.Length == 6 && !group.HasFlag(ConsumptionGroup.Model)))
     {
         Console.Error.WriteLine("Invalid report dates/grouping; pricing requires model grouping.");
         Environment.ExitCode = 2;
@@ -185,7 +185,7 @@ var claudeWatch = args.Length == 3 && args[0] == "watch-claude";
 var codexWatch = args.Length == 3 && args[0] == "watch-codex";
 if (!claudeQuotaWatch && !dualWatch && !claudeWatch && !configuredWatch && !quotaWatch && !codexWatch && (args.Length != 1 || args[0] != "watch"))
 {
-    Console.WriteLine("Usage: AIMonitoring.Cli watch | codex-scan <codex-home> <database-path> | watch-codex <codex-home> <database-path> | codex-report <db> <from-utc-date> <to-utc-date> <total|day|model|session|day-model|session-model> [prices.json] | codex-quota <codex-exe> <codex-home> | watch-quota <codex-exe> <codex-home> <account-key> | watch-accounts <config.json> <quota-db> | quota-history <quota-db> <account-key> <from-utc-date> <to-utc-date> | claude-scan <claude-home> <db> | watch-claude <claude-home> <db> | claude-report <db> <from-utc-date> <to-utc-date> <group> | watch-agents <codex-home> <claude-home> <usage-db> | claude-quota-preview (stdin) | watch-agents-jsonl <codex-home> <claude-home> <usage-db> | claude-statusline-capture <local-file> (stdin) | watch-claude-quota <local-file>");
+    Console.WriteLine("Usage: AIMonitoring.Cli watch | codex-scan <codex-home> <database-path> | watch-codex <codex-home> <database-path> | codex-report <db> <from-utc-date> <to-utc-date> <total|day|model|session|day-model|session-model> [prices.json] | codex-quota <codex-exe> <codex-home> | watch-quota <codex-exe> <codex-home> <account-key> | watch-accounts <config.json> <quota-db> | quota-history <quota-db> <account-key> <from-utc-date> <to-utc-date> | claude-scan <claude-home> <db> | watch-claude <claude-home> <db> | claude-report <db> <from-utc-date> <to-utc-date> <group> [prices.json] | watch-agents <codex-home> <claude-home> <usage-db> | claude-quota-preview (stdin) | watch-agents-jsonl <codex-home> <claude-home> <usage-db> | claude-statusline-capture <local-file> (stdin) | watch-claude-quota <local-file>");
     return;
 }
 var builder = Host.CreateApplicationBuilder();

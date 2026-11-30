@@ -35,7 +35,25 @@ public sealed class ClaudeTranscriptParser : IConsumptionLineParser
             model.StartsWith("synthetic", StringComparison.OrdinalIgnoreCase))) return null;
         var input = Count(usage, "input_tokens") ?? throw new InvalidDataException("Missing Claude input count.");
         var output = Count(usage, "output_tokens") ?? throw new InvalidDataException("Missing Claude output count.");
-        var creation = Count(usage, "cache_creation_input_tokens") ?? 0;
+        var reportedCreation = Count(usage, "cache_creation_input_tokens");
+        var creation = reportedCreation ?? 0;
+        var details = Property(usage, "cache_creation");
+        long? oneHour = null;
+        if (details.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
+        {
+            if (details.ValueKind != JsonValueKind.Object)
+                throw new InvalidDataException("Invalid cache creation lifetime breakdown.");
+            var five = Count(details, "ephemeral_5m_input_tokens");
+            var hour = Count(details, "ephemeral_1h_input_tokens");
+            if (five is { } f && hour is { } h)
+            {
+                if (f > long.MaxValue - h || reportedCreation is { } total && total != f + h)
+                    throw new InvalidDataException("Inconsistent cache creation lifetime breakdown.");
+                creation = f + h;
+                oneHour = h;
+            }
+        }
+        if (creation == 0) oneHour = 0;
         var read = Count(usage, "cache_read_input_tokens") ?? 0;
         if (input > long.MaxValue - creation || input + creation > long.MaxValue - read)
             throw new InvalidDataException("Claude input count overflow.");
@@ -63,6 +81,7 @@ public sealed class ClaudeTranscriptParser : IConsumptionLineParser
             totalInput, output, read, null)
         {
             CacheCreationTokens = creation,
+            CacheCreationOneHourTokens = oneHour,
             ReplayTimestampPolicy = !string.IsNullOrWhiteSpace(messageId) || !string.IsNullOrWhiteSpace(requestId)
                 ? ConsumptionReplayTimestampPolicy.KeepFirstAccepted
                 : ConsumptionReplayTimestampPolicy.Exact

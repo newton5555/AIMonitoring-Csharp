@@ -54,8 +54,8 @@ public sealed class ClaudeConsumptionTests : IDisposable
         var report = store.Query(new(Key, At, At.AddDays(1), ConsumptionGroup.Model));
         Assert.Equal(180L, Assert.Single(report.Buckets).Totals.InputTokens);
         Assert.Equal(60L, Assert.Single(report.Buckets).Totals.CacheCreationTokens);
-        Assert.Throws<NotSupportedException>(() => ConsumptionPricing.Estimate(report,
-            new("USD", [new("claude-fixture", 1, 1, 1)])));
+        Assert.Null(ConsumptionPricing.Estimate(report,
+            new("USD", [new("claude-fixture", 1, 1, 1)])).EstimatedCost);
     }
 
     [Fact]

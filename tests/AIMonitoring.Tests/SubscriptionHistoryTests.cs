@@ -76,7 +76,7 @@ public sealed class SubscriptionHistoryTests : IDisposable
         {
             connection.Open();
             using var cmd = connection.CreateCommand();
-            cmd.CommandText = "ALTER TABLE consumption_events DROP COLUMN cache_creation_tokens; PRAGMA user_version=2; PRAGMA application_id=0;";
+            cmd.CommandText = "ALTER TABLE consumption_events DROP COLUMN cache_creation_one_hour_tokens; ALTER TABLE consumption_events DROP COLUMN cache_creation_tokens; PRAGMA user_version=2; PRAGMA application_id=0;";
             cmd.ExecuteNonQuery();
         }
         var reopened = new SqliteConsumptionStore(ledger);

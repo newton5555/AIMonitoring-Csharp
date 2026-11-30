@@ -127,7 +127,7 @@ public sealed class CodexConsumptionTests : IDisposable
         {
             connection.Open();
             using var command = connection.CreateCommand();
-            command.CommandText = "ALTER TABLE consumption_events DROP COLUMN cache_creation_tokens; ALTER TABLE consumption_cursors DROP COLUMN parser_state; PRAGMA user_version=1;";
+            command.CommandText = "ALTER TABLE consumption_events DROP COLUMN cache_creation_one_hour_tokens; ALTER TABLE consumption_events DROP COLUMN cache_creation_tokens; ALTER TABLE consumption_cursors DROP COLUMN parser_state; PRAGMA user_version=1;";
             command.ExecuteNonQuery();
         }
         var migrated = new SqliteConsumptionStore(Db);
