@@ -11,8 +11,10 @@ public static class MonitoringServices
     public static IServiceCollection AddAIMonitoring(this IServiceCollection services)
     {
         services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<MonitoringRuntimeOptions>();
         services.TryAddSingleton<MonitoringRuntime>();
         services.TryAddSingleton<IMonitoringReader>(sp => sp.GetRequiredService<MonitoringRuntime>());
+        services.TryAddSingleton<IMonitoringController>(sp => sp.GetRequiredService<MonitoringRuntime>());
         services.AddHostedService(sp => sp.GetRequiredService<MonitoringRuntime>());
         return services;
     }

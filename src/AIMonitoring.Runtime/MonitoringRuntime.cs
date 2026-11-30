@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using AIMonitoring.Core;
 using Microsoft.Extensions.Hosting;
@@ -6,20 +5,52 @@ using Microsoft.Extensions.Logging;
 
 namespace AIMonitoring.Runtime;
 
-/// <summary>Independent serial loops per source. A failed refresh retains the last successful observation.</summary>
-public sealed class MonitoringRuntime : BackgroundService, IMonitoringReader
+/// <summary>One serial loop per source; only the current generation may publish results.</summary>
+public sealed class MonitoringRuntime : BackgroundService, IMonitoringReader, IMonitoringController
 {
-    private sealed record Registration(SourceKey Key, TimeSpan Interval, IMonitoringSource Source);
-    private readonly ImmutableArray<Registration> _sources;
-    private readonly ConcurrentDictionary<SourceKey, SourceSnapshot> _snapshots = new();
+    private sealed class Attempt(long generation, TaskCompletionSource<SourceSnapshot> completion)
+    {
+        public long Generation { get; } = generation;
+        public TaskCompletionSource<SourceSnapshot> Completion { get; } = completion;
+        public CancellationTokenSource Cancellation { get; } = new();
+        public Task CancelTask { get; set; } = Task.CompletedTask;
+    }
+    private sealed class Slot(SourceKey key, TimeSpan interval, IMonitoringSource source)
+    {
+        public object Gate { get; } = new();
+        public SourceKey Key { get; } = key;
+        public TimeSpan Interval { get; } = interval;
+        public IMonitoringSource Source { get; } = source;
+        public SourceSnapshot Snapshot { get; set; } = new(key, null, null, null, 0);
+        public DateTimeOffset NextDue { get; set; } = DateTimeOffset.MinValue;
+        public TaskCompletionSource Signal { get; set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<SourceSnapshot>? Pending { get; set; }
+        public Attempt? Active { get; set; }
+        public bool Closed { get; set; }
+        public void Pulse()
+        {
+            Signal.TrySetResult();
+            Signal = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+    }
+    private readonly ImmutableDictionary<SourceKey, Slot> _slots;
     private readonly ILogger<MonitoringRuntime> _logger;
     private readonly TimeProvider _clock;
+    private readonly SemaphoreSlim _concurrency;
+    private readonly TimeSpan _timeout;
+
     public MonitoringRuntime(IEnumerable<IMonitoringSource> sources, ILogger<MonitoringRuntime> logger,
-        TimeProvider clock)
+        TimeProvider clock, MonitoringRuntimeOptions? options = null)
     {
         _logger = logger;
         _clock = clock;
-        var registrations = ImmutableArray.CreateBuilder<Registration>();
+        options ??= new();
+        if (options.MaxConcurrentCollections is < 1 or > 1024 ||
+            options.CollectionTimeout <= TimeSpan.Zero || options.CollectionTimeout > TimeSpan.FromDays(1))
+            throw new ArgumentOutOfRangeException(nameof(options));
+        _concurrency = new(options.MaxConcurrentCollections, options.MaxConcurrentCollections);
+        _timeout = options.CollectionTimeout;
+        var slots = ImmutableDictionary.CreateBuilder<SourceKey, Slot>();
         foreach (var source in sources)
         {
             var key = source.Key;
@@ -31,53 +62,173 @@ public sealed class MonitoringRuntime : BackgroundService, IMonitoringReader
             if (source is IAgentSource && key.Domain != MonitoringDomain.Agent ||
                 source is ISubscriptionSource && key.Domain != MonitoringDomain.Subscription)
                 throw new ArgumentException("Source interface and domain do not match.");
-            if (!_snapshots.TryAdd(key, new(key, null, null, null, 0)))
+            if (!slots.TryAdd(key, new Slot(key, interval, source)))
                 throw new ArgumentException("Duplicate source key.");
-            registrations.Add(new(key, interval, source));
         }
-        _sources = registrations.ToImmutable();
+        _slots = slots.ToImmutable();
     }
 
-    /// <summary>Per-source immutable snapshots; not a transactional snapshot across all sources.</summary>
-    public ImmutableArray<SourceSnapshot> Read() => _snapshots.Values
-        .OrderBy(x => x.Key.Domain).ThenBy(x => x.Key.Provider, StringComparer.Ordinal)
+    public ImmutableArray<SourceSnapshot> Read() => _slots.Values.Select(slot =>
+    {
+        lock (slot.Gate) return slot.Snapshot;
+    }).OrderBy(x => x.Key.Domain).ThenBy(x => x.Key.Provider, StringComparer.Ordinal)
         .ThenBy(x => x.Key.Subject, StringComparer.Ordinal).ToImmutableArray();
 
-    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
-        Task.WhenAll(_sources.Select(source =>
-            Task.Run(() => RunSourceAsync(source, stoppingToken), stoppingToken)));
-
-    private async Task RunSourceAsync(Registration registration, CancellationToken stop)
+    public void SetEnabled(SourceKey key, bool enabled)
     {
-        var key = registration.Key;
-        while (!stop.IsCancellationRequested)
+        var slot = _slots[key];
+        lock (slot.Gate)
         {
-            var attempt = _clock.GetUtcNow();
-            var previous = _snapshots[key];
-            try
+            if (slot.Closed) throw new InvalidOperationException("Source is stopped.");
+            if (slot.Snapshot.Enabled == enabled) return;
+            slot.Snapshot = slot.Snapshot with { Enabled = enabled,
+                Generation = slot.Snapshot.Generation + 1, Version = slot.Snapshot.Version + 1 };
+            slot.NextDue = DateTimeOffset.MinValue;
+            if (!enabled)
             {
-                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30), _clock);
-                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop, deadline.Token);
-                var observation = await registration.Source.CollectAsync(timeout.Token).ConfigureAwait(false);
-                stop.ThrowIfCancellationRequested();
-                timeout.Token.ThrowIfCancellationRequested();
-                if (key.Domain == MonitoringDomain.Agent && observation is not AgentObservation ||
-                    key.Domain == MonitoringDomain.Subscription && observation is not SubscriptionObservation)
-                    throw new InvalidOperationException("Source returned an observation from the wrong domain.");
-                _snapshots[key] = new(key, observation, attempt, null, previous.Version + 1);
+                slot.Pending?.TrySetCanceled();
+                slot.Pending = null;
+                if (slot.Active is { } active)
+                {
+                    active.Completion.TrySetCanceled();
+                    active.CancelTask = active.Cancellation.CancelAsync();
+                }
             }
-            catch (OperationCanceledException) when (stop.IsCancellationRequested) { break; }
-            catch (Exception error)
+            slot.Pulse();
+        }
+    }
+
+    public Task<SourceSnapshot> RefreshAsync(SourceKey key, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var slot = _slots[key];
+        lock (slot.Gate)
+        {
+            if (slot.Closed || !slot.Snapshot.Enabled)
+                throw new InvalidOperationException("Source is disabled or stopped.");
+            if (slot.Active is { } active && active.Generation == slot.Snapshot.Generation)
+                return active.Completion.Task.WaitAsync(cancellationToken);
+            slot.Pending ??= NewCompletion();
+            slot.Pulse();
+            return slot.Pending.Task.WaitAsync(cancellationToken);
+        }
+    }
+
+    private static TaskCompletionSource<SourceSnapshot> NewCompletion() =>
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
+        Task.WhenAll(_slots.Values.Select(slot => Task.Run(() => RunAsync(slot, stoppingToken))));
+
+    private async Task RunAsync(Slot slot, CancellationToken stop)
+    {
+        try
+        {
+            while (!stop.IsCancellationRequested)
             {
-                if (stop.IsCancellationRequested) break;
-                // Do not expose exception messages: provider failures can contain credentials.
-                _snapshots[key] = previous with { LastAttempt = attempt,
-                    Error = error.GetType().Name, Version = previous.Version + 1 };
+                Attempt? attempt = null;
+                Task signal;
+                TimeSpan? delay = null;
+                lock (slot.Gate)
+                {
+                    signal = slot.Signal.Task;
+                    if (slot.Snapshot.Enabled)
+                    {
+                        var remaining = slot.NextDue - _clock.GetUtcNow();
+                        if (slot.Pending is not null || remaining <= TimeSpan.Zero)
+                        {
+                            attempt = new(slot.Snapshot.Generation, slot.Pending ?? NewCompletion());
+                            slot.Pending = null;
+                            slot.Active = attempt;
+                        }
+                        else delay = remaining;
+                    }
+                }
+                if (attempt is not null)
+                    await CollectAsync(slot, attempt, stop).ConfigureAwait(false);
+                else
+                {
+                    try
+                    {
+                        if (delay is { } duration)
+                            await signal.WaitAsync(duration, _clock, stop).ConfigureAwait(false);
+                        else await signal.WaitAsync(stop).ConfigureAwait(false);
+                    }
+                    catch (TimeoutException) { }
+                }
+            }
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+        finally
+        {
+            lock (slot.Gate)
+            {
+                slot.Closed = true;
+                slot.Pending?.TrySetCanceled();
+                slot.Pending = null;
+                slot.Active?.Completion.TrySetCanceled();
+            }
+        }
+    }
+
+    private async Task CollectAsync(Slot slot, Attempt attempt, CancellationToken stop)
+    {
+        Observation? observation = null;
+        string? error = null;
+        DateTimeOffset? attemptedAt = null;
+        var acquired = false;
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(stop, attempt.Cancellation.Token);
+        try
+        {
+            await _concurrency.WaitAsync(lifetime.Token).ConfigureAwait(false);
+            acquired = true;
+            lifetime.Token.ThrowIfCancellationRequested();
+            attemptedAt = _clock.GetUtcNow();
+            using var deadline = new CancellationTokenSource(_timeout, _clock);
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token, deadline.Token);
+            observation = await slot.Source.CollectAsync(timeout.Token).ConfigureAwait(false);
+            timeout.Token.ThrowIfCancellationRequested();
+            if (slot.Key.Domain == MonitoringDomain.Agent && observation is not AgentObservation ||
+                slot.Key.Domain == MonitoringDomain.Subscription && observation is not SubscriptionObservation)
+                throw new InvalidOperationException("Source returned an observation from the wrong domain.");
+        }
+        catch (Exception ex)
+        {
+            observation = null;
+            error = ex.GetType().Name;
+            if (!lifetime.IsCancellationRequested)
                 _logger.LogWarning("Source {Domain}/{Provider} refresh failed: {ErrorType}",
-                    key.Domain, key.Provider, error.GetType().Name);
+                    slot.Key.Domain, slot.Key.Provider, error);
+        }
+        finally
+        {
+            if (acquired) _concurrency.Release();
+            Task cancelTask;
+            lock (slot.Gate)
+            {
+                if (!stop.IsCancellationRequested && slot.Snapshot.Enabled &&
+                    slot.Snapshot.Generation == attempt.Generation && attemptedAt is not null)
+                {
+                    slot.Snapshot = slot.Snapshot with
+                    {
+                        LastSuccess = observation ?? slot.Snapshot.LastSuccess,
+                        LastAttempt = attemptedAt,
+                        Error = error,
+                        Version = slot.Snapshot.Version + 1
+                    };
+                    slot.NextDue = _clock.GetUtcNow() + slot.Interval;
+                    attempt.Completion.TrySetResult(slot.Snapshot);
+                }
+                else attempt.Completion.TrySetCanceled();
+                slot.Active = null;
+                cancelTask = attempt.CancelTask;
             }
-            try { await Task.Delay(registration.Interval, _clock, stop).ConfigureAwait(false); }
-            catch (OperationCanceledException) when (stop.IsCancellationRequested) { break; }
+            try { await cancelTask.ConfigureAwait(false); }
+            catch (Exception ex)
+            {
+                _logger.LogWarning("Provider cancellation callback failed: {ErrorType}", ex.GetType().Name);
+            }
+            attempt.Cancellation.Dispose();
         }
     }
 }

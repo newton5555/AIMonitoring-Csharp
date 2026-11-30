@@ -25,4 +25,11 @@ No UI, IPC, automatic account switching, or credentials in snapshots/logs. Do no
 
 The initial bootstrap commit efb348e passed all six CI jobs (run 46415742145). SDK selection is now explicitly pinned per CI job; the target framework remains net10.0. P0 acceptance includes duplicate/invalid registration rejection, independent agent and subscription sources, failure retention, JSON polymorphic round-trip, empty host lifecycle, and cooperative cancellation on host shutdown. Each snapshot is immutable per source, not a transactional global view. Source keys and intervals are captured once at registration; dynamic reconfiguration belongs to P1. Process discovery does not fabricate session IDs. Providers must cooperate with cancellation; shutdown cannot forcibly terminate arbitrary in-process code.
 
-P0 does not claim real provider integration, durable storage, or production-grade resource measurements. The new regression suite must pass CI before marking P0 accepted.
+P0 does not claim real provider integration, durable storage, or production-grade resource measurements. P0 accepted: commit d0a9ca5 passed CI run 46416234329.
+
+## P1 runtime control (first increment)
+
+- IMonitoringController exposes enable/disable and coalesced manual refresh. Registration remains fixed for the lifetime of a host; enablement is in-memory only.
+- Each source has one loop and one active attempt. Disable increments generation, cancels waiters and requests cooperative cancellation. Re-enable waits for the old provider call to exit; late results cannot publish. Last successful data is retained and explicitly marked disabled.
+- A global collection semaphore limits simultaneous provider calls (default four). The deadline starts after acquiring a permit. Caller cancellation does not cancel shared collection. An uncooperative provider holds its permit until it exits; this is intentional to avoid unbounded orphan tasks.
+- Tests cover caller cancellation, coalescing, stale results and cross-source concurrency. Next: retry/backoff, reset-aware schedule, subscription events, deterministic clock and shutdown stress tests. P1 is not yet accepted.

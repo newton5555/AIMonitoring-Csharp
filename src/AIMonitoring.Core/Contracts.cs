@@ -21,7 +21,11 @@ public sealed record QuotaWindow(string Name, double? UsedPercent, DateTimeOffse
 public sealed record SubscriptionObservation(DateTimeOffset ObservedAt, string? Plan,
     ImmutableArray<QuotaWindow> Quotas, decimal? Balance, string? Currency) : Observation(ObservedAt);
 public sealed record SourceSnapshot(SourceKey Key, Observation? LastSuccess,
-    DateTimeOffset? LastAttempt, string? Error, long Version);
+    DateTimeOffset? LastAttempt, string? Error, long Version)
+{
+    public bool Enabled { get; init; } = true;
+    public long Generation { get; init; }
+}
 
 /// <summary>One independently scheduled source. Implementations must honor cancellation and never return credentials.</summary>
 public interface IMonitoringSource
@@ -35,4 +39,12 @@ public interface ISubscriptionSource : IMonitoringSource;
 public interface IMonitoringReader
 {
     ImmutableArray<SourceSnapshot> Read();
+}
+
+public interface IMonitoringController
+{
+    /// <summary>Changes runtime enablement. Disabling invalidates results and requests cancellation; it does not forcibly terminate provider code.</summary>
+    void SetEnabled(SourceKey key, bool enabled);
+    /// <summary>Coalesces queued and running refreshes. Caller cancellation cancels only the caller's wait.</summary>
+    Task<SourceSnapshot> RefreshAsync(SourceKey key, CancellationToken cancellationToken = default);
 }
