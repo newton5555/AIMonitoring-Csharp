@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
+using Microsoft.Extensions.Logging;
 using System.Globalization;
 using AIMonitoring.Agents;
 using AIMonitoring.Agents.Codex;
@@ -165,15 +167,17 @@ if (args is ["quota-history", var historyPath, var accountKey, var historyFrom, 
 }
 var configuredWatch = args.Length == 3 && args[0] == "watch-accounts";
 var quotaWatch = args.Length == 4 && args[0] == "watch-quota";
-var dualWatch = args.Length == 4 && args[0] == "watch-agents";
+var wireWatch = args.Length == 4 && args[0] == "watch-agents-jsonl";
+var dualWatch = args.Length == 4 && (args[0] == "watch-agents" || wireWatch);
 var claudeWatch = args.Length == 3 && args[0] == "watch-claude";
 var codexWatch = args.Length == 3 && args[0] == "watch-codex";
 if (!dualWatch && !claudeWatch && !configuredWatch && !quotaWatch && !codexWatch && (args.Length != 1 || args[0] != "watch"))
 {
-    Console.WriteLine("Usage: AIMonitoring.Cli watch | codex-scan <codex-home> <database-path> | watch-codex <codex-home> <database-path> | codex-report <db> <from-utc-date> <to-utc-date> <total|day|model|session|day-model|session-model> [prices.json] | codex-quota <codex-exe> <codex-home> | watch-quota <codex-exe> <codex-home> <account-key> | watch-accounts <config.json> <quota-db> | quota-history <quota-db> <account-key> <from-utc-date> <to-utc-date> | claude-scan <claude-home> <db> | watch-claude <claude-home> <db> | claude-report <db> <from-utc-date> <to-utc-date> <group> | watch-agents <codex-home> <claude-home> <usage-db> | claude-quota-preview (stdin)");
+    Console.WriteLine("Usage: AIMonitoring.Cli watch | codex-scan <codex-home> <database-path> | watch-codex <codex-home> <database-path> | codex-report <db> <from-utc-date> <to-utc-date> <total|day|model|session|day-model|session-model> [prices.json] | codex-quota <codex-exe> <codex-home> | watch-quota <codex-exe> <codex-home> <account-key> | watch-accounts <config.json> <quota-db> | quota-history <quota-db> <account-key> <from-utc-date> <to-utc-date> | claude-scan <claude-home> <db> | watch-claude <claude-home> <db> | claude-report <db> <from-utc-date> <to-utc-date> <group> | watch-agents <codex-home> <claude-home> <usage-db> | claude-quota-preview (stdin) | watch-agents-jsonl <codex-home> <claude-home> <usage-db>");
     return;
 }
 var builder = Host.CreateApplicationBuilder();
+if (wireWatch) builder.Logging.ClearProviders();
 builder.Services.AddAIMonitoring();
 if (configuredWatch)
 {
@@ -230,6 +234,17 @@ var stop = host.Services.GetRequiredService<IHostApplicationLifetime>().Applicat
 var reader = host.Services.GetRequiredService<IMonitoringReader>();
 try
 {
+    if (wireWatch)
+    {
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        options.Converters.Add(new JsonStringEnumConverter());
+        var changes = host.Services.GetRequiredService<IMonitoringChanges>();
+        await foreach (var sources in changes.WatchAsync(stop))
+        {
+            Console.WriteLine(JsonSerializer.Serialize(new { ProtocolVersion = 1, GeneratedAt = DateTimeOffset.UtcNow, Sources = sources }, options));
+        }
+        return;
+    }
     while (!stop.IsCancellationRequested)
     {
         Console.WriteLine(JsonSerializer.Serialize(reader.Read(), jsonOptions));
