@@ -15,12 +15,15 @@ public sealed class IncrementalLineIngestor(IConsumptionStore store)
 
     public IngestionResult Ingest(ConsumptionStream stream, string path, string fileIdentity,
         Func<ReadOnlyMemory<byte>, ConsumptionEvent?> parse, int maxLines = 256,
-        int maxLineBytes = 4 * 1024 * 1024, CancellationToken cancellationToken = default)
+        int maxLineBytes = 4 * 1024 * 1024, CancellationToken cancellationToken = default,
+        int maxBatchBytes = 8 * 1024 * 1024)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(fileIdentity);
         ArgumentNullException.ThrowIfNull(parse);
         if (maxLines is < 1 or > 10000 || maxLineBytes is < 1 or > 16 * 1024 * 1024)
             throw new ArgumentOutOfRangeException(nameof(maxLines));
+        if (maxBatchBytes < maxLineBytes || maxBatchBytes > 64 * 1024 * 1024)
+            throw new ArgumentOutOfRangeException(nameof(maxBatchBytes));
         cancellationToken.ThrowIfCancellationRequested();
         var cursor = store.ReadCursor(stream, cancellationToken);
         using var file = new FileStream(path, FileMode.Open, FileAccess.Read,
@@ -45,27 +48,38 @@ public sealed class IncrementalLineIngestor(IConsumptionStore store)
         var length = file.Length; // Do not chase a concurrently growing file forever.
         var events = new List<ConsumptionEvent>();
         using var line = new MemoryStream();
+        var buffer = new byte[64 * 1024];
         var completeLines = 0;
-        while (file.Position < length && completeLines < maxLines)
+        var position = start;
+        while (position < length && completeLines < maxLines &&
+               (completeLines == 0 || offset - start < maxBatchBytes))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var value = file.ReadByte();
-            if (value == -1) break;
-            if (value == '\n')
+            var read = file.Read(buffer, 0, (int)Math.Min(buffer.Length, length - position));
+            if (read == 0) break;
+            var index = 0;
+            while (index < read && completeLines < maxLines &&
+                   (completeLines == 0 || offset - start < maxBatchBytes))
             {
-                var count = checked((int)line.Length);
+                cancellationToken.ThrowIfCancellationRequested();
+                var lf = Array.IndexOf(buffer, (byte)'\n', index, read - index);
+                var count = (lf < 0 ? read : lf) - index;
+                if (line.Length + count > maxLineBytes)
+                    throw new InvalidDataException("Log line exceeds configured limit.");
+                line.Write(buffer, index, count);
+                position += count;
+                index += count;
+                if (lf < 0) continue;
+                index++;
+                position++;
                 var bytes = line.GetBuffer();
-                if (count > 0 && bytes[count - 1] == '\r') count--;
-                var entry = parse(bytes.AsMemory(0, count));
+                var lineCount = checked((int)line.Length);
+                if (lineCount > 0 && bytes[lineCount - 1] == '\r') lineCount--;
+                var entry = parse(bytes.AsMemory(0, lineCount));
                 if (entry is not null) events.Add(entry);
-                offset = file.Position;
+                offset = position;
                 completeLines++;
                 line.SetLength(0);
-            }
-            else
-            {
-                if (line.Length >= maxLineBytes) throw new InvalidDataException("Log line exceeds configured limit.");
-                line.WriteByte((byte)value);
             }
         }
         if (completeLines == 0 && !restarted)

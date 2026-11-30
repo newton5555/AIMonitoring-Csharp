@@ -7,4 +7,5 @@
   <Project Path="src/AIMonitoring.Cli/AIMonitoring.Cli.csproj" />
   <Project Path="src/AIMonitoring.Storage/AIMonitoring.Storage.csproj" />
   <Project Path="tests/AIMonitoring.Tests/AIMonitoring.Tests.csproj" />
+  <Project Path="tools/AIMonitoring.Storage.Probe/AIMonitoring.Storage.Probe.csproj" />
 </Solution>
