@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Globalization;
 using AIMonitoring.Agents;
 using AIMonitoring.Agents.Codex;
 using AIMonitoring.Storage;
@@ -8,6 +9,45 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
 var jsonOptions = new JsonSerializerOptions { WriteIndented = true };
+if (args.Length is 5 or 6 && args[0] == "codex-report")
+{
+    // Explicit UTC calendar dates, inclusive/exclusive; never reinterpret local time.
+    if (!DateOnly.TryParseExact(args[2], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var from) ||
+        !DateOnly.TryParseExact(args[3], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var to) ||
+        from >= to || !TryGroup(args[4], out var group) ||
+        (args.Length == 6 && !group.HasFlag(ConsumptionGroup.Model)))
+    {
+        Console.Error.WriteLine("Invalid report dates/grouping; pricing requires model grouping.");
+        Environment.ExitCode = 2;
+        return;
+    }
+    if (!File.Exists(args[1]))
+    {
+        Console.Error.WriteLine("Consumption database does not exist.");
+        Environment.ExitCode = 2;
+        return;
+    }
+    try
+    {
+        var store = new SqliteConsumptionStore(args[1]);
+        var query = new ConsumptionQuery(new(MonitoringDomain.Agent, "codex", Environment.MachineName),
+            new DateTimeOffset(from.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero),
+            new DateTimeOffset(to.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero), group);
+        var report = store.Query(query);
+        var estimate = args.Length == 6
+            ? ConsumptionPricing.Estimate(report, JsonSerializer.Deserialize<ModelPriceTable>(
+                File.ReadAllText(args[5]), new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
+                ?? throw new InvalidDataException("Invalid price table."))
+            : null;
+        Console.WriteLine(JsonSerializer.Serialize(new { Report = report, ApiEquivalentEstimate = estimate }, jsonOptions));
+    }
+    catch (Exception error)
+    {
+        Console.Error.WriteLine("Report failed: " + error.GetType().Name);
+        Environment.ExitCode = 2;
+    }
+    return;
+}
 if (args is ["codex-scan", var codexHome, var databasePath])
 {
     using var cancellation = new CancellationTokenSource();
@@ -28,7 +68,7 @@ if (args is ["codex-scan", var codexHome, var databasePath])
 var codexWatch = args.Length == 3 && args[0] == "watch-codex";
 if (!codexWatch && (args.Length != 1 || args[0] != "watch"))
 {
-    Console.WriteLine("Usage: AIMonitoring.Cli watch | codex-scan <codex-home> <database-path> | watch-codex <codex-home> <database-path>");
+    Console.WriteLine("Usage: AIMonitoring.Cli watch | codex-scan <codex-home> <database-path> | watch-codex <codex-home> <database-path> | codex-report <db> <from-utc-date> <to-utc-date> <total|day|model|session|day-model|session-model> [prices.json]");
     return;
 }
 var builder = Host.CreateApplicationBuilder();
@@ -55,3 +95,18 @@ try
 }
 catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
 finally { await host.StopAsync(); }
+
+static bool TryGroup(string text, out ConsumptionGroup group)
+{
+    group = text switch
+    {
+        "total" => ConsumptionGroup.None,
+        "day" => ConsumptionGroup.UtcDay,
+        "model" => ConsumptionGroup.Model,
+        "session" => ConsumptionGroup.Session,
+        "day-model" => ConsumptionGroup.UtcDay | ConsumptionGroup.Model,
+        "session-model" => ConsumptionGroup.Session | ConsumptionGroup.Model,
+        _ => (ConsumptionGroup)(-1)
+    };
+    return (int)group >= 0;
+}

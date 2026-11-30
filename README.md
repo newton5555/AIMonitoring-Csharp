@@ -26,3 +26,15 @@ For scheduled monitoring of local sessions and consumption:
 dotnet run --project src/AIMonitoring.Cli -- watch-codex <codex-home> <local-db-path>
 ```
 Session snapshots contain local session IDs and project paths. Keep the database and output local. Session activity is an inference from transcript boundaries, not proof of process ownership.
+
+## Local consumption reports
+
+```sh
+dotnet run --project src/AIMonitoring.Cli -- codex-report <db> 2026-11-01 2026-12-01 day-model
+```
+Dates are UTC, with an exclusive end date. Grouping: total, day, model, session, day-model, session-model. An optional JSON price table (model grouping required) provides caller-supplied API-equivalent rates; no prices are bundled. Example schema with **fictional** rates:
+
+```json
+{"currency":"USD","models":[{"model":"example-model","inputPerMillion":2,"cachedInputPerMillion":0.5,"outputPerMillion":8}]}
+```
+Costs are estimates, not actual Codex subscription charges. Unknown models, rates or required cache metadata are unpriced and prevent a complete estimate. Results are local; session grouping contains session IDs.

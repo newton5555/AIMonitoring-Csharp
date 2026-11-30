@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using AIMonitoring.Core;
 using Microsoft.Data.Sqlite;
 
@@ -8,7 +9,7 @@ public sealed class EventConflictException() : InvalidOperationException("An eve
 
 /// <summary>Local append-only usage ledger. Each batch and its checkpoint commit atomically.
 /// SQLite operations are synchronous; use a background collector, not a UI thread.</summary>
-public sealed class SqliteConsumptionStore : IConsumptionStore
+public sealed class SqliteConsumptionStore : IConsumptionStore, IConsumptionQueryReader
 {
     private readonly string _connectionString;
     public SqliteConsumptionStore(string databasePath)
@@ -192,6 +193,58 @@ public sealed class SqliteConsumptionStore : IConsumptionStore
         reader.Read();
         return new(reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2),
             reader.IsDBNull(3) ? null : reader.GetInt64(3), reader.IsDBNull(4) ? null : reader.GetInt64(4));
+    }
+
+    public ConsumptionReport Query(ConsumptionQuery query, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        ValidateSource(query.Source);
+        if (query.FromInclusive >= query.ToExclusive ||
+            (query.GroupBy & ~(ConsumptionGroup.UtcDay | ConsumptionGroup.Model | ConsumptionGroup.Session)) != 0 ||
+            query.MaxGroups is < 1 or > 100000)
+            throw new ArgumentException("Invalid consumption query.", nameof(query));
+        cancellationToken.ThrowIfCancellationRequested();
+        // Integer UTC-day ordinal avoids SQLite floating-point date conversion near midnight.
+        var day = query.GroupBy.HasFlag(ConsumptionGroup.UtcDay) ? "(occurred_ticks / 864000000000)" : "NULL";
+        var model = query.GroupBy.HasFlag(ConsumptionGroup.Model) ? "model" : "NULL";
+        var session = query.GroupBy.HasFlag(ConsumptionGroup.Session) ? "session_id" : "NULL";
+        using var connection = Open();
+        using var cmd = connection.CreateCommand();
+        cmd.CommandText = $"""
+            SELECT {day} AS day_key, {model} AS model_key, {session} AS session_key,
+                COUNT(*), COALESCE(SUM(input_tokens),0), COALESCE(SUM(output_tokens),0),
+                CASE WHEN COUNT(*)=COUNT(cached_input_tokens) THEN COALESCE(SUM(cached_input_tokens),0) END,
+                CASE WHEN COUNT(*)=COUNT(reasoning_tokens) THEN COALESCE(SUM(reasoning_tokens),0) END,
+                COUNT(cached_input_tokens),
+                COALESCE(SUM(CASE WHEN cached_input_tokens IS NOT NULL THEN input_tokens ELSE 0 END),0),
+                COALESCE(SUM(cached_input_tokens),0)
+            FROM consumption_events
+            WHERE provider=$p AND subject=$s AND occurred_ticks >= $from AND occurred_ticks < $to
+                AND ($filterModel IS NULL OR model=$filterModel)
+                AND ($filterSession IS NULL OR session_id=$filterSession)
+            GROUP BY 1,2,3 ORDER BY 1,2,3 LIMIT $limit;
+            """;
+        BindSource(cmd, query.Source);
+        cmd.Parameters.AddWithValue("$from", query.FromInclusive.UtcTicks);
+        cmd.Parameters.AddWithValue("$to", query.ToExclusive.UtcTicks);
+        cmd.Parameters.AddWithValue("$filterModel", (object?)query.Model ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$filterSession", (object?)query.SessionId ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$limit", query.MaxGroups + 1);
+        using var reader = cmd.ExecuteReader();
+        var buckets = ImmutableArray.CreateBuilder<ConsumptionBucket>();
+        while (reader.Read())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (buckets.Count == query.MaxGroups)
+                throw new InvalidOperationException("Too many consumption groups; narrow the query or increase MaxGroups.");
+            buckets.Add(new(reader.IsDBNull(0) ? null : DateOnly.FromDayNumber(reader.GetInt32(0)),
+                reader.IsDBNull(1) ? null : reader.GetString(1),
+                reader.IsDBNull(2) ? null : reader.GetString(2),
+                new(reader.GetInt64(3), reader.GetInt64(4), reader.GetInt64(5),
+                    reader.IsDBNull(6) ? null : reader.GetInt64(6), reader.IsDBNull(7) ? null : reader.GetInt64(7)),
+                reader.GetInt64(8), reader.GetInt64(9), reader.GetInt64(10)));
+        }
+        return new(query, buckets.ToImmutable());
     }
 
     private static void ValidateSource(SourceKey source)
