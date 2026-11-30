@@ -11,7 +11,7 @@ public readonly record struct ConsumptionStream(SourceKey Source, string StreamI
 
 /// <summary>Revision zero means no persisted checkpoint. Offset is a UTF-8 byte offset at a line boundary.
 /// Anchor is a SHA-256 hash of up to the preceding 4096 bytes, not raw log contents.</summary>
-public sealed record ConsumptionCursor(string Incarnation, long Offset, string Anchor, long Revision);
+public sealed record ConsumptionCursor(string Incarnation, long Offset, string Anchor, long Revision, string? ParserState = null);
 
 public sealed record ConsumptionTotals(long EventCount, long InputTokens, long OutputTokens,
     long? CachedInputTokens, long? ReasoningTokens);
@@ -23,7 +23,7 @@ public interface IConsumptionStore
     ConsumptionCursor? ReadCursor(ConsumptionStream stream, CancellationToken cancellationToken = default);
     ConsumptionCommitResult Commit(ConsumptionStream stream, long expectedRevision, string incarnation,
         long nextOffset, string anchor, IReadOnlyList<ConsumptionEvent> events,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default, string? parserState = null);
     ConsumptionTotals ReadTotals(SourceKey source, DateTimeOffset fromInclusive, DateTimeOffset toExclusive,
         CancellationToken cancellationToken = default);
 }

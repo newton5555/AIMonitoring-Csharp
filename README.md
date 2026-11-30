@@ -12,3 +12,10 @@ dotnet run --project src/AIMonitoring.Cli -- watch
 The CLI currently discovers local Codex processes only. Real transcript ingestion, remote quota integrations, persistent storage and further lifecycle controls remain planned. See [architecture and roadmap](docs/architecture.md).
 
 AgentIsland-Csharp is a downstream consumer, not a dependency.
+
+## Codex local consumption (experimental)
+
+```sh
+dotnet run --project src/AIMonitoring.Cli -- codex-scan <codex-home> <local-db-path>
+````
+The opt-in command scans local sessions and archived_sessions and prints aggregate usage only. Repeat to resume from SQLite checkpoints. Nonzero failed/deferred counts mean the import is incomplete. No subscription quota lookup yet.

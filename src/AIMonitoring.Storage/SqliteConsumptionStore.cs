@@ -56,7 +56,12 @@ public sealed class SqliteConsumptionStore : IConsumptionStore
                 """;
             cmd.ExecuteNonQuery();
         }
-        else if (version != 1)
+        if (version is 0 or 1)
+        {
+            cmd.CommandText = "ALTER TABLE consumption_cursors ADD COLUMN parser_state TEXT; PRAGMA user_version=2;";
+            cmd.ExecuteNonQuery();
+        }
+        else if (version != 2)
             throw new NotSupportedException("Unsupported consumption database schema version.");
         tx.Commit();
     }
@@ -88,19 +93,20 @@ public sealed class SqliteConsumptionStore : IConsumptionStore
         using var cmd = connection.CreateCommand();
         cmd.Transaction = tx;
         cmd.CommandText = """
-            SELECT incarnation, byte_offset, anchor, revision FROM consumption_cursors
+            SELECT incarnation, byte_offset, anchor, revision, parser_state FROM consumption_cursors
             WHERE provider=$p AND subject=$s AND stream_id=$stream;
             """;
         BindStream(cmd, stream);
         using var reader = cmd.ExecuteReader();
-        return reader.Read() ? new(reader.GetString(0), reader.GetInt64(1), reader.GetString(2), reader.GetInt64(3)) : null;
+        return reader.Read() ? new(reader.GetString(0), reader.GetInt64(1), reader.GetString(2), reader.GetInt64(3), reader.IsDBNull(4) ? null : reader.GetString(4)) : null;
     }
 
     public ConsumptionCommitResult Commit(ConsumptionStream stream, long expectedRevision, string incarnation,
         long nextOffset, string anchor, IReadOnlyList<ConsumptionEvent> events,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, string? parserState = null)
     {
         ValidateStream(stream);
+        if (parserState?.Length > 16384) throw new ArgumentException("Parser state exceeds limit.");
         ArgumentException.ThrowIfNullOrWhiteSpace(incarnation);
         ArgumentNullException.ThrowIfNull(anchor);
         ArgumentNullException.ThrowIfNull(events);
@@ -141,21 +147,22 @@ public sealed class SqliteConsumptionStore : IConsumptionStore
             duplicates++;
         }
 
-        var next = new ConsumptionCursor(incarnation, nextOffset, anchor, checked(expectedRevision + 1));
+        var next = new ConsumptionCursor(incarnation, nextOffset, anchor, checked(expectedRevision + 1), parserState);
         using (var cmd = connection.CreateCommand())
         {
             cmd.Transaction = tx;
             cmd.CommandText = """
-                INSERT INTO consumption_cursors(provider,subject,stream_id,incarnation,byte_offset,anchor,revision)
-                VALUES($p,$s,$stream,$incarnation,$offset,$anchor,$revision)
+                INSERT INTO consumption_cursors(provider,subject,stream_id,incarnation,byte_offset,anchor,revision,parser_state)
+                VALUES($p,$s,$stream,$incarnation,$offset,$anchor,$revision,$state)
                 ON CONFLICT(provider,subject,stream_id) DO UPDATE SET incarnation=excluded.incarnation,
-                    byte_offset=excluded.byte_offset, anchor=excluded.anchor, revision=excluded.revision;
+                    byte_offset=excluded.byte_offset, anchor=excluded.anchor, revision=excluded.revision, parser_state=excluded.parser_state;
                 """;
             BindStream(cmd, stream);
             cmd.Parameters.AddWithValue("$incarnation", next.Incarnation);
             cmd.Parameters.AddWithValue("$offset", next.Offset);
             cmd.Parameters.AddWithValue("$anchor", next.Anchor);
             cmd.Parameters.AddWithValue("$revision", next.Revision);
+            cmd.Parameters.AddWithValue("$state", (object?)next.ParserState ?? DBNull.Value);
             cmd.ExecuteNonQuery();
         }
         cancellationToken.ThrowIfCancellationRequested();
