@@ -1,0 +1,9 @@
+<Solution>
+  <Project Path="src/AIMonitoring.Core/AIMonitoring.Core.csproj" />
+  <Project Path="src/AIMonitoring.Runtime/AIMonitoring.Runtime.csproj" />
+  <Project Path="src/AIMonitoring.Agents/AIMonitoring.Agents.csproj" />
+  <Project Path="src/AIMonitoring.Subscriptions/AIMonitoring.Subscriptions.csproj" />
+  <Project Path="src/AIMonitoring.Host/AIMonitoring.Host.csproj" />
+  <Project Path="src/AIMonitoring.Cli/AIMonitoring.Cli.csproj" />
+  <Project Path="tests/AIMonitoring.Tests/AIMonitoring.Tests.csproj" />
+</Solution>
