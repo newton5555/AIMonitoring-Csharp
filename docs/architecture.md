@@ -33,3 +33,13 @@ P0 does not claim real provider integration, durable storage, or production-grad
 - Each source has one loop and one active attempt. Disable increments generation, cancels waiters and requests cooperative cancellation. Re-enable waits for the old provider call to exit; late results cannot publish. Last successful data is retained and explicitly marked disabled.
 - A global collection semaphore limits simultaneous provider calls (default four). The deadline starts after acquiring a permit. Caller cancellation does not cancel shared collection. An uncooperative provider holds its permit until it exits; this is intentional to avoid unbounded orphan tasks.
 - Tests cover caller cancellation, coalescing, stale results and cross-source concurrency. Next: retry/backoff, reset-aware schedule, subscription events, deterministic clock and shutdown stress tests. P1 is not yet accepted.
+
+## P1 scheduling and state subscriptions (second increment)
+
+P1 first increment passed CI run 46435492779 and local Windows Release build/test (9/9, .NET SDK 10.0.401). A short single-source CLI smoke sample at 5b5ef30 recorded peak working set 40.37 MiB, private bytes 10.90 MiB, 14–15 threads and 312–315 handles; this is not a leak test.
+
+Automatic failure retries use exponential backoff capped at the greater of ordinary interval and MaxRetryDelay (default 15 minutes); manual refresh bypasses the delay. A successful subscription observation may advance its next collection to a future quota reset plus a configurable grace period (default 5 seconds). Expired reset timestamps are ignored and failures retain the last successful observation. NextRefreshAt and ConsecutiveFailures expose scheduling state.
+
+IMonitoringChanges.WatchAsync provides initial and subsequent latest-state views via one bounded signal per subscriber. Slow readers coalesce changes and cannot block collection. It is not a durable event stream. Host stop closes subscriptions and cancels queued and active waiters, including when a provider ignores cancellation. The provider itself still must exit cooperatively; no force termination is attempted.
+
+Regression tests cover deterministic scheduling decisions, manual recovery, repeated enable/disable and bounded subscriber behavior. Long-running real-provider stress testing and fake-clock end-to-end timer tests remain necessary before production acceptance.

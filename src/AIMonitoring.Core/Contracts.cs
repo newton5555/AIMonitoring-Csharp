@@ -25,6 +25,8 @@ public sealed record SourceSnapshot(SourceKey Key, Observation? LastSuccess,
 {
     public bool Enabled { get; init; } = true;
     public long Generation { get; init; }
+    public int ConsecutiveFailures { get; init; }
+    public DateTimeOffset? NextRefreshAt { get; init; }
 }
 
 /// <summary>One independently scheduled source. Implementations must honor cancellation and never return credentials.</summary>
@@ -47,4 +49,10 @@ public interface IMonitoringController
     void SetEnabled(SourceKey key, bool enabled);
     /// <summary>Coalesces queued and running refreshes. Caller cancellation cancels only the caller's wait.</summary>
     Task<SourceSnapshot> RefreshAsync(SourceKey key, CancellationToken cancellationToken = default);
+}
+
+public interface IMonitoringChanges
+{
+    /// <summary>Initial and subsequent latest-state views. Slow consumers may miss intermediate versions; this is not an event ledger.</summary>
+    IAsyncEnumerable<ImmutableArray<SourceSnapshot>> WatchAsync(CancellationToken cancellationToken = default);
 }

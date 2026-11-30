@@ -1,4 +1,6 @@
 using System.Collections.Immutable;
+using System.Runtime.CompilerServices;
+using System.Threading.Channels;
 using AIMonitoring.Core;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -6,7 +8,7 @@ using Microsoft.Extensions.Logging;
 namespace AIMonitoring.Runtime;
 
 /// <summary>One serial loop per source; only the current generation may publish results.</summary>
-public sealed class MonitoringRuntime : BackgroundService, IMonitoringReader, IMonitoringController
+public sealed class MonitoringRuntime : BackgroundService, IMonitoringReader, IMonitoringController, IMonitoringChanges
 {
     private sealed class Attempt(long generation, TaskCompletionSource<SourceSnapshot> completion)
     {
@@ -14,6 +16,7 @@ public sealed class MonitoringRuntime : BackgroundService, IMonitoringReader, IM
         public TaskCompletionSource<SourceSnapshot> Completion { get; } = completion;
         public CancellationTokenSource Cancellation { get; } = new();
         public Task CancelTask { get; set; } = Task.CompletedTask;
+        public bool CancellationRequested { get; set; }
     }
     private sealed class Slot(SourceKey key, TimeSpan interval, IMonitoringSource source)
     {
@@ -38,6 +41,10 @@ public sealed class MonitoringRuntime : BackgroundService, IMonitoringReader, IM
     private readonly TimeProvider _clock;
     private readonly SemaphoreSlim _concurrency;
     private readonly TimeSpan _timeout;
+    private readonly MonitoringRuntimeOptions _options;
+    private readonly object _watchGate = new();
+    private readonly HashSet<Channel<byte>> _watchers = new();
+    private bool _watchClosed;
 
     public MonitoringRuntime(IEnumerable<IMonitoringSource> sources, ILogger<MonitoringRuntime> logger,
         TimeProvider clock, MonitoringRuntimeOptions? options = null)
@@ -46,10 +53,13 @@ public sealed class MonitoringRuntime : BackgroundService, IMonitoringReader, IM
         _clock = clock;
         options ??= new();
         if (options.MaxConcurrentCollections is < 1 or > 1024 ||
-            options.CollectionTimeout <= TimeSpan.Zero || options.CollectionTimeout > TimeSpan.FromDays(1))
+            options.CollectionTimeout <= TimeSpan.Zero || options.CollectionTimeout > TimeSpan.FromDays(1) ||
+            options.MaxRetryDelay < TimeSpan.FromSeconds(1) || options.MaxRetryDelay > TimeSpan.FromDays(1) ||
+            options.ResetGracePeriod < TimeSpan.Zero || options.ResetGracePeriod > TimeSpan.FromMinutes(5))
             throw new ArgumentOutOfRangeException(nameof(options));
         _concurrency = new(options.MaxConcurrentCollections, options.MaxConcurrentCollections);
         _timeout = options.CollectionTimeout;
+        _options = options;
         var slots = ImmutableDictionary.CreateBuilder<SourceKey, Slot>();
         foreach (var source in sources)
         {
@@ -82,7 +92,8 @@ public sealed class MonitoringRuntime : BackgroundService, IMonitoringReader, IM
             if (slot.Closed) throw new InvalidOperationException("Source is stopped.");
             if (slot.Snapshot.Enabled == enabled) return;
             slot.Snapshot = slot.Snapshot with { Enabled = enabled,
-                Generation = slot.Snapshot.Generation + 1, Version = slot.Snapshot.Version + 1 };
+                Generation = slot.Snapshot.Generation + 1, Version = slot.Snapshot.Version + 1,
+                ConsecutiveFailures = 0, NextRefreshAt = null };
             slot.NextDue = DateTimeOffset.MinValue;
             if (!enabled)
             {
@@ -91,11 +102,12 @@ public sealed class MonitoringRuntime : BackgroundService, IMonitoringReader, IM
                 if (slot.Active is { } active)
                 {
                     active.Completion.TrySetCanceled();
-                    active.CancelTask = active.Cancellation.CancelAsync();
+                    RequestCancellation(active);
                 }
             }
             slot.Pulse();
         }
+        NotifyWatchers();
     }
 
     public Task<SourceSnapshot> RefreshAsync(SourceKey key, CancellationToken cancellationToken = default)
@@ -112,6 +124,71 @@ public sealed class MonitoringRuntime : BackgroundService, IMonitoringReader, IM
             slot.Pulse();
             return slot.Pending.Task.WaitAsync(cancellationToken);
         }
+    }
+
+    public async IAsyncEnumerable<ImmutableArray<SourceSnapshot>> WatchAsync(
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        var channel = Channel.CreateBounded<byte>(new BoundedChannelOptions(1)
+        {
+            FullMode = BoundedChannelFullMode.DropWrite,
+            SingleReader = true
+        });
+        lock (_watchGate)
+        {
+            channel.Writer.TryWrite(0);
+            if (_watchClosed) channel.Writer.TryComplete();
+            else _watchers.Add(channel);
+        }
+        try
+        {
+            await foreach (var _ in channel.Reader.ReadAllAsync(cancellationToken).ConfigureAwait(false))
+                yield return Read();
+        }
+        finally
+        {
+            lock (_watchGate) _watchers.Remove(channel);
+            channel.Writer.TryComplete();
+        }
+    }
+
+    private void NotifyWatchers()
+    {
+        lock (_watchGate)
+            foreach (var watcher in _watchers) watcher.Writer.TryWrite(0);
+    }
+
+    private static void RequestCancellation(Attempt attempt)
+    {
+        if (attempt.CancellationRequested) return;
+        attempt.CancellationRequested = true;
+        attempt.CancelTask = attempt.Cancellation.CancelAsync();
+    }
+
+    public override async Task StopAsync(CancellationToken cancellationToken)
+    {
+        foreach (var slot in _slots.Values)
+        {
+            lock (slot.Gate)
+            {
+                slot.Closed = true;
+                slot.Pending?.TrySetCanceled();
+                slot.Pending = null;
+                if (slot.Active is { } active)
+                {
+                    active.Completion.TrySetCanceled();
+                    RequestCancellation(active);
+                }
+                slot.Pulse();
+            }
+        }
+        lock (_watchGate)
+        {
+            _watchClosed = true;
+            foreach (var watcher in _watchers) watcher.Writer.TryComplete();
+            _watchers.Clear();
+        }
+        await base.StopAsync(cancellationToken).ConfigureAwait(false);
     }
 
     private static TaskCompletionSource<SourceSnapshot> NewCompletion() =>
@@ -132,6 +209,7 @@ public sealed class MonitoringRuntime : BackgroundService, IMonitoringReader, IM
                 lock (slot.Gate)
                 {
                     signal = slot.Signal.Task;
+                    if (slot.Closed) return;
                     if (slot.Snapshot.Enabled)
                     {
                         var remaining = slot.NextDue - _clock.GetUtcNow();
@@ -204,25 +282,31 @@ public sealed class MonitoringRuntime : BackgroundService, IMonitoringReader, IM
         {
             if (acquired) _concurrency.Release();
             Task cancelTask;
+            var changed = false;
             lock (slot.Gate)
             {
-                if (!stop.IsCancellationRequested && slot.Snapshot.Enabled &&
+                if (!stop.IsCancellationRequested && !slot.Closed && slot.Snapshot.Enabled &&
                     slot.Snapshot.Generation == attempt.Generation && attemptedAt is not null)
                 {
+                    var failures = error is null ? 0 : (int)Math.Min(int.MaxValue, (long)slot.Snapshot.ConsecutiveFailures + 1);
+                    slot.NextDue = RefreshSchedule.Next(_clock.GetUtcNow(), slot.Interval, failures, observation, _options);
                     slot.Snapshot = slot.Snapshot with
                     {
                         LastSuccess = observation ?? slot.Snapshot.LastSuccess,
                         LastAttempt = attemptedAt,
                         Error = error,
+                        ConsecutiveFailures = failures,
+                        NextRefreshAt = slot.NextDue,
                         Version = slot.Snapshot.Version + 1
                     };
-                    slot.NextDue = _clock.GetUtcNow() + slot.Interval;
+                    changed = true;
                     attempt.Completion.TrySetResult(slot.Snapshot);
                 }
                 else attempt.Completion.TrySetCanceled();
                 slot.Active = null;
                 cancelTask = attempt.CancelTask;
             }
+            if (changed) NotifyWatchers();
             try { await cancelTask.ConfigureAwait(false); }
             catch (Exception ex)
             {

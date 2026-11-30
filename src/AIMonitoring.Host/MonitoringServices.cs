@@ -15,6 +15,7 @@ public static class MonitoringServices
         services.TryAddSingleton<MonitoringRuntime>();
         services.TryAddSingleton<IMonitoringReader>(sp => sp.GetRequiredService<MonitoringRuntime>());
         services.TryAddSingleton<IMonitoringController>(sp => sp.GetRequiredService<MonitoringRuntime>());
+        services.TryAddSingleton<IMonitoringChanges>(sp => sp.GetRequiredService<MonitoringRuntime>());
         services.AddHostedService(sp => sp.GetRequiredService<MonitoringRuntime>());
         return services;
     }

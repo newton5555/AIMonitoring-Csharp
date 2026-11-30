@@ -3,4 +3,7 @@
     <ProjectReference Include="../AIMonitoring.Core/AIMonitoring.Core.csproj" />
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.0" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="AIMonitoring.Tests" />
+  </ItemGroup>
 </Project>
