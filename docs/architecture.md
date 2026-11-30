@@ -109,3 +109,9 @@ ISubscriptionHistoryStore uses a dedicated SQLite file (application_id AIQH, sch
 ## P4 acceptance hardening (fourth increment)
 
 b3e7e52 passed all six CI jobs (46468562762), 55 local tests and two independent real configured-host starts; the quota history reopened with one then two samples, both with two windows, no stderr or newly remaining Codex processes. Temporary files were cleaned. The consumption database now uses application_id AICL while retaining schema v2 and adopting earlier unmarked v1/v2 files after checking expected columns. Wrong database types are rejected before migration; empty unmarked files are initialized only when no user objects exist. Local account config filenames are ignored by Git. A synthetic eight-account, 20-wave refresh test exercises concurrent SQLite history and alternating account mismatch/recovery; it is not a real multi-account or long-duration soak. P4 acceptance requires successful tests; config remains startup-only and caller-managed, history retention remains manual. No claims of complete production readiness.
+
+## P5 provider migration scope
+
+P4 stage baseline 685f0c9 passed 58 Windows tests, the quota lifecycle probe and all six CI jobs (46469135514). Real multi-account and long-duration production validation remain open.
+
+Migration order: P5.1 Claude Code (local sessions, token consumption, subscription quotas); P5.2 Antigravity (local activity and model quotas); P5.3 Grok (local activity and subscription quotas); P5.4 DeepSeek (API balance and local monitoring where supported). Cursor is explicitly excluded from AIMonitoring's migration scope. Reuse shared runtime, storage and history contracts; validate each provider independently. The original AgentIsland repository remains unchanged.
