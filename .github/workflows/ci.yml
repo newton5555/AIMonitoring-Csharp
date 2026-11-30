@@ -33,6 +33,18 @@ jobs:
         run: dotnet run --project tools/AIMonitoring.Storage.Probe -c Release --no-build -- 10000
       - name: Quota RPC lifecycle probe
         run: dotnet run --project tools/AIMonitoring.Quota.Probe -c Release --no-build
+      - name: Pack and verify external package consumer
+        if: matrix.os == 'ubuntu-latest' && matrix.sdk == '10.0.x'
+        shell: pwsh
+        run: |
+          $feed = Join-Path $env:RUNNER_TEMP 'aimonitoring-feed'
+          $cache = Join-Path $env:RUNNER_TEMP 'aimonitoring-package-cache'
+          dotnet pack AIMonitoring.slnx -c Release --no-build -o $feed
+          if ($LASTEXITCODE -ne 0) { throw 'pack failed' }
+          dotnet restore samples/AIMonitoring.PackageSmoke --source $feed --source https://api.nuget.org/v3/index.json --packages $cache
+          if ($LASTEXITCODE -ne 0) { throw 'package restore failed' }
+          dotnet run --project samples/AIMonitoring.PackageSmoke -c Release --no-restore
+          if ($LASTEXITCODE -ne 0) { throw 'package consumer failed' }
       - uses: actions/upload-artifact@v4
         if: always()
         with:

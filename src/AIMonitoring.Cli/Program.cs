@@ -5,6 +5,7 @@ using AIMonitoring.Agents.Codex;
 using AIMonitoring.Agents.Claude;
 using AIMonitoring.Storage;
 using AIMonitoring.Subscriptions.Codex;
+using AIMonitoring.Subscriptions.Claude;
 using AIMonitoring.Subscriptions;
 using AIMonitoring.Core;
 using AIMonitoring.Host;
@@ -85,6 +86,32 @@ if (args is ["claude-scan", var claudeHome, var claudeDatabase])
     finally { Console.CancelKeyPress -= handler; }
     return;
 }
+if (args is ["claude-quota-preview"])
+{
+    // Opt-in status-line stdin; do not persist the raw payload or claim a verified account.
+    try
+    {
+        const int limit = 1024 * 1024;
+        var buffer = new char[4096];
+        var text = new System.Text.StringBuilder();
+        while (true)
+        {
+            var count = await Console.In.ReadAsync(buffer.AsMemory());
+            if (count == 0) break;
+            if (text.Length + count > limit) throw new InvalidDataException("Status-line payload too large.");
+            text.Append(buffer, 0, count);
+        }
+        using var doc = JsonDocument.Parse(text.ToString());
+        var observation = ClaudeStatuslineQuotaParser.Parse(doc.RootElement, DateTimeOffset.UtcNow);
+        Console.WriteLine(JsonSerializer.Serialize(new { AccountVerified = false, Observation = observation }, jsonOptions));
+    }
+    catch (Exception error)
+    {
+        Console.Error.WriteLine("Claude quota preview failed: " + error.GetType().Name);
+        Environment.ExitCode = 2;
+    }
+    return;
+}
 if (args is ["codex-quota", var executable, var quotaHome])
 {
     try
@@ -143,7 +170,7 @@ var claudeWatch = args.Length == 3 && args[0] == "watch-claude";
 var codexWatch = args.Length == 3 && args[0] == "watch-codex";
 if (!dualWatch && !claudeWatch && !configuredWatch && !quotaWatch && !codexWatch && (args.Length != 1 || args[0] != "watch"))
 {
-    Console.WriteLine("Usage: AIMonitoring.Cli watch | codex-scan <codex-home> <database-path> | watch-codex <codex-home> <database-path> | codex-report <db> <from-utc-date> <to-utc-date> <total|day|model|session|day-model|session-model> [prices.json] | codex-quota <codex-exe> <codex-home> | watch-quota <codex-exe> <codex-home> <account-key> | watch-accounts <config.json> <quota-db> | quota-history <quota-db> <account-key> <from-utc-date> <to-utc-date> | claude-scan <claude-home> <db> | watch-claude <claude-home> <db> | claude-report <db> <from-utc-date> <to-utc-date> <group> | watch-agents <codex-home> <claude-home> <usage-db>");
+    Console.WriteLine("Usage: AIMonitoring.Cli watch | codex-scan <codex-home> <database-path> | watch-codex <codex-home> <database-path> | codex-report <db> <from-utc-date> <to-utc-date> <total|day|model|session|day-model|session-model> [prices.json] | codex-quota <codex-exe> <codex-home> | watch-quota <codex-exe> <codex-home> <account-key> | watch-accounts <config.json> <quota-db> | quota-history <quota-db> <account-key> <from-utc-date> <to-utc-date> | claude-scan <claude-home> <db> | watch-claude <claude-home> <db> | claude-report <db> <from-utc-date> <to-utc-date> <group> | watch-agents <codex-home> <claude-home> <usage-db> | claude-quota-preview (stdin)");
     return;
 }
 var builder = Host.CreateApplicationBuilder();

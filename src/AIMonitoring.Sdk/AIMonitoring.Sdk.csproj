@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../AIMonitoring.Host/AIMonitoring.Host.csproj" />
+    <ProjectReference Include="../AIMonitoring.Storage/AIMonitoring.Storage.csproj" />
+    <ProjectReference Include="../AIMonitoring.Agents.Codex/AIMonitoring.Agents.Codex.csproj" />
+    <ProjectReference Include="../AIMonitoring.Agents.Claude/AIMonitoring.Agents.Claude.csproj" />
+    <ProjectReference Include="../AIMonitoring.Subscriptions.Codex/AIMonitoring.Subscriptions.Codex.csproj" />
+    <ProjectReference Include="../AIMonitoring.Subscriptions.Claude/AIMonitoring.Subscriptions.Claude.csproj" />
+  </ItemGroup>
+</Project>

@@ -12,4 +12,6 @@
   <Project Path="src/AIMonitoring.Subscriptions.Codex/AIMonitoring.Subscriptions.Codex.csproj" />
   <Project Path="tools/AIMonitoring.Quota.Probe/AIMonitoring.Quota.Probe.csproj" />
   <Project Path="src/AIMonitoring.Agents.Claude/AIMonitoring.Agents.Claude.csproj" />
+  <Project Path="src/AIMonitoring.Subscriptions.Claude/AIMonitoring.Subscriptions.Claude.csproj" />
+  <Project Path="src/AIMonitoring.Sdk/AIMonitoring.Sdk.csproj" />
 </Solution>

@@ -9,7 +9,7 @@ dotnet test AIMonitoring.slnx -c Release
 dotnet run --project src/AIMonitoring.Cli -- watch
 ```
 
-The CLI currently discovers local Codex processes only. Real transcript ingestion, remote quota integrations, persistent storage and further lifecycle controls remain planned. See [architecture and roadmap](docs/architecture.md).
+The CLI supports opt-in local Codex and Claude Code transcript monitoring, persistent consumption, and Codex quota monitoring. See [architecture and roadmap](docs/architecture.md).
 
 AgentIsland-Csharp is a downstream consumer, not a dependency.
 
@@ -18,7 +18,7 @@ AgentIsland-Csharp is a downstream consumer, not a dependency.
 ```sh
 dotnet run --project src/AIMonitoring.Cli -- codex-scan <codex-home> <local-db-path>
 ````
-The opt-in command scans local sessions and archived_sessions and prints aggregate usage only. Repeat to resume from SQLite checkpoints. Nonzero failed/deferred counts mean the import is incomplete. No subscription quota lookup yet.
+The opt-in command scans local sessions and archived_sessions and prints aggregate usage only. Repeat to resume from SQLite checkpoints. Nonzero failed/deferred counts mean the import is incomplete. Subscription quotas are collected separately.
 
 For scheduled monitoring of local sessions and consumption:
 
@@ -72,8 +72,12 @@ dotnet run --project src/AIMonitoring.Cli -- claude-scan <claude-home> <usage-db
 dotnet run --project src/AIMonitoring.Cli -- watch-claude <claude-home> <usage-db>
 dotnet run --project src/AIMonitoring.Cli -- claude-report <usage-db> 2026-11-01 2026-12-02 day-model
 ```
-Consumption-only, including subagent transcripts. Input includes cache creation and cache reads; Claude pricing is not supported yet. Conflicting revisions are reported as failed files. No subscription or credentials are read.
+Consumption includes subagent transcripts; session monitoring excludes them. Input includes cache creation and cache reads; Claude pricing is not supported yet. Conflicting revisions are reported as failed files. No subscription or credentials are read.
 
 Consumption schema v3 independently records Claude cache creation as a subset of total input. Existing ledgers migrate without losing events or cursors; old unknown cache-write fields remain unknown unless a matching replay enriches them. Claude pricing remains unsupported.
 
 Initial Agent release scope: Codex and Claude Code. `watch-agents <codex-home> <claude-home> <usage-db>` monitors both with independent session and consumption sources. Claude session state is a bounded transcript inference, not guaranteed live activity.
+
+## SDK package consumer
+
+The initial SDK targets net10.0. Build packages locally with `dotnet pack AIMonitoring.slnx -c Release -o artifacts/nupkgs`; package smoke tests consume AIMonitoring.Sdk from a local feed. No NuGet publication is implied. Register the opt-in providers via `services.AddAIMonitoringLocalAgents(new(databasePath, codexHome, claudeHome));`. Query `IMonitoringReader` and `IConsumptionQueryReader` from the host. The public Claude Code status-line quota preview (`claude-quota-preview`, JSON on stdin) extracts only five-hour/weekly fields. It is unbound, not a fresh authenticated poll or a historical account sample, and is absent when the producer does not supply rate limits. Do not replace a user's status-line settings automatically. See https://code.claude.com/docs/en/statusline.

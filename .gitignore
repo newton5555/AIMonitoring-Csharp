@@ -13,3 +13,5 @@ TestResults/
 # Local account configuration (contains pseudonymous account IDs and local paths)
 accounts.json
 accounts.local.json
+
+artifacts/nupkgs/
