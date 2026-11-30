@@ -73,6 +73,21 @@ public sealed class CodexConsumptionTests : IDisposable
     }
 
     [Fact]
+    public void InvalidRolloutDoesNotBlockOtherSessions()
+    {
+        var home = Path.Combine(_dir, "home");
+        var active = Path.Combine(home, "sessions");
+        Directory.CreateDirectory(active);
+        File.WriteAllLines(Path.Combine(active, "bad.jsonl"), [Token(100, 10, 100, 10)]);
+        File.WriteAllLines(Path.Combine(active, "good.jsonl"), [Meta, Token(100, 10, 100, 10)]);
+        var result = new CodexConsumptionScanner(new SqliteConsumptionStore(Db)).Scan(home, Source);
+        Assert.Equal(2, result.Files);
+        Assert.Equal(1, result.FailedFiles);
+        Assert.Equal(1, result.Inserted);
+        Assert.Equal(100L, result.Totals.InputTokens);
+    }
+
+    [Fact]
     public void ModelUnknownAndCachedReasoningAreSubsets()
     {
         var parser = new CodexRolloutParser();

@@ -58,7 +58,7 @@ public sealed class CodexConsumptionScanner(IConsumptionStore store)
                     }
                     if (!drained) deferred++;
                 }
-                catch (Exception error) when (error is IOException or UnauthorizedAccessException or
+                catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException or
                     System.Text.Json.JsonException or EventConflictException or CursorConflictException)
                 {
                     // Never log transcript lines or filesystem paths.
