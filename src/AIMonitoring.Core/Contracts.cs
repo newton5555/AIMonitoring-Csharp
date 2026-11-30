@@ -11,10 +11,20 @@ public readonly record struct SourceKey(MonitoringDomain Domain, string Provider
 [JsonDerivedType(typeof(SubscriptionObservation), "subscription")]
 public abstract record Observation(DateTimeOffset ObservedAt);
 public sealed record AgentProcess(int ProcessId);
-public sealed record AgentSession(string SessionId, string? Project, SessionActivity Activity);
+public enum AgentSessionKind { Unknown, Interactive, Subagent, Automation }
+public sealed record AgentSession(string SessionId, string? Project, SessionActivity Activity)
+{
+    public AgentSessionKind Kind { get; init; }
+    public DateTimeOffset? LastActivityAt { get; init; }
+}
+/// <summary>Coverage of the current collection, not a guarantee of complete historical data.</summary>
+public sealed record AgentCollectionCoverage(int DiscoveredFiles, int FailedFiles, int DeferredFiles);
 public sealed record AgentObservation(DateTimeOffset ObservedAt, ImmutableArray<AgentSession> Sessions,
     long? InputTokens, long? OutputTokens) : Observation(ObservedAt)
 {
+    public AgentCollectionCoverage? Coverage { get; init; }
+    /// <summary>Optional persisted all-time totals for this source, not account quota.</summary>
+    public ConsumptionTotals? RecordedConsumption { get; init; }
     public ImmutableArray<AgentProcess> Processes { get; init; } = ImmutableArray<AgentProcess>.Empty;
 }
 public sealed record QuotaWindow(string Name, double? UsedPercent, DateTimeOffset? ResetsAt);

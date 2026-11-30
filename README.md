@@ -19,3 +19,10 @@ AgentIsland-Csharp is a downstream consumer, not a dependency.
 dotnet run --project src/AIMonitoring.Cli -- codex-scan <codex-home> <local-db-path>
 ````
 The opt-in command scans local sessions and archived_sessions and prints aggregate usage only. Repeat to resume from SQLite checkpoints. Nonzero failed/deferred counts mean the import is incomplete. No subscription quota lookup yet.
+
+For scheduled monitoring of local sessions and consumption:
+
+```sh
+dotnet run --project src/AIMonitoring.Cli -- watch-codex <codex-home> <local-db-path>
+```
+Session snapshots contain local session IDs and project paths. Keep the database and output local. Session activity is an inference from transcript boundaries, not proof of process ownership.

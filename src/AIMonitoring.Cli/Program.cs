@@ -25,14 +25,22 @@ if (args is ["codex-scan", var codexHome, var databasePath])
     finally { Console.CancelKeyPress -= handler; }
     return;
 }
-if (args.Length != 1 || args[0] != "watch")
+var codexWatch = args.Length == 3 && args[0] == "watch-codex";
+if (!codexWatch && (args.Length != 1 || args[0] != "watch"))
 {
-    Console.WriteLine("Usage: AIMonitoring.Cli watch | codex-scan <codex-home> <database-path>");
+    Console.WriteLine("Usage: AIMonitoring.Cli watch | codex-scan <codex-home> <database-path> | watch-codex <codex-home> <database-path>");
     return;
 }
 var builder = Host.CreateApplicationBuilder();
 builder.Services.AddAIMonitoring();
-builder.Services.AddSingleton<IMonitoringSource>(new LocalProcessSource("codex", "codex"));
+if (codexWatch)
+{
+    var subject = Environment.MachineName;
+    builder.Services.AddSingleton<IMonitoringSource>(new CodexSessionSource(args[1], subject));
+    builder.Services.AddSingleton<IMonitoringSource>(new CodexConsumptionSource(args[1],
+        new(MonitoringDomain.Agent, "codex", subject), new SqliteConsumptionStore(args[2])));
+}
+else builder.Services.AddSingleton<IMonitoringSource>(new LocalProcessSource("codex", "codex"));
 using var host = builder.Build();
 await host.StartAsync();
 var stop = host.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping;
