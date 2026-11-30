@@ -88,7 +88,7 @@ if (args is ["claude-scan", var claudeHome, var claudeDatabase])
     finally { Console.CancelKeyPress -= handler; }
     return;
 }
-if (args is ["claude-quota-preview"])
+if (args is ["claude-quota-preview"] || args is ["claude-statusline-capture", _])
 {
     // Opt-in status-line stdin; do not persist the raw payload or claim a verified account.
     try
@@ -104,8 +104,19 @@ if (args is ["claude-quota-preview"])
             text.Append(buffer, 0, count);
         }
         using var doc = JsonDocument.Parse(text.ToString());
-        var observation = ClaudeStatuslineQuotaParser.Parse(doc.RootElement, DateTimeOffset.UtcNow);
-        Console.WriteLine(JsonSerializer.Serialize(new { AccountVerified = false, Observation = observation }, jsonOptions));
+        if (args[0] == "claude-statusline-capture")
+        {
+            var capture = ClaudeStatuslineCapture.Write(args[1], doc.RootElement, DateTimeOffset.UtcNow);
+            // Suitable for an opt-in status-line command: never echo the input payload.
+            Console.WriteLine(capture is null ? "Claude quota unavailable" : string.Join(" | ",
+                capture.Quotas.Select(q => q.UsedPercent is { } percent
+                    ? $"{q.Name}: {percent:0.0}% used" : $"{q.Name}: unknown")));
+        }
+        else
+        {
+            var observation = ClaudeStatuslineQuotaParser.Parse(doc.RootElement, DateTimeOffset.UtcNow);
+            Console.WriteLine(JsonSerializer.Serialize(new { AccountVerified = false, Observation = observation }, jsonOptions));
+        }
     }
     catch (Exception error)
     {
@@ -165,15 +176,16 @@ if (args is ["quota-history", var historyPath, var accountKey, var historyFrom, 
     }
     return;
 }
+var claudeQuotaWatch = args.Length == 2 && args[0] == "watch-claude-quota";
 var configuredWatch = args.Length == 3 && args[0] == "watch-accounts";
 var quotaWatch = args.Length == 4 && args[0] == "watch-quota";
 var wireWatch = args.Length == 4 && args[0] == "watch-agents-jsonl";
 var dualWatch = args.Length == 4 && (args[0] == "watch-agents" || wireWatch);
 var claudeWatch = args.Length == 3 && args[0] == "watch-claude";
 var codexWatch = args.Length == 3 && args[0] == "watch-codex";
-if (!dualWatch && !claudeWatch && !configuredWatch && !quotaWatch && !codexWatch && (args.Length != 1 || args[0] != "watch"))
+if (!claudeQuotaWatch && !dualWatch && !claudeWatch && !configuredWatch && !quotaWatch && !codexWatch && (args.Length != 1 || args[0] != "watch"))
 {
-    Console.WriteLine("Usage: AIMonitoring.Cli watch | codex-scan <codex-home> <database-path> | watch-codex <codex-home> <database-path> | codex-report <db> <from-utc-date> <to-utc-date> <total|day|model|session|day-model|session-model> [prices.json] | codex-quota <codex-exe> <codex-home> | watch-quota <codex-exe> <codex-home> <account-key> | watch-accounts <config.json> <quota-db> | quota-history <quota-db> <account-key> <from-utc-date> <to-utc-date> | claude-scan <claude-home> <db> | watch-claude <claude-home> <db> | claude-report <db> <from-utc-date> <to-utc-date> <group> | watch-agents <codex-home> <claude-home> <usage-db> | claude-quota-preview (stdin) | watch-agents-jsonl <codex-home> <claude-home> <usage-db>");
+    Console.WriteLine("Usage: AIMonitoring.Cli watch | codex-scan <codex-home> <database-path> | watch-codex <codex-home> <database-path> | codex-report <db> <from-utc-date> <to-utc-date> <total|day|model|session|day-model|session-model> [prices.json] | codex-quota <codex-exe> <codex-home> | watch-quota <codex-exe> <codex-home> <account-key> | watch-accounts <config.json> <quota-db> | quota-history <quota-db> <account-key> <from-utc-date> <to-utc-date> | claude-scan <claude-home> <db> | watch-claude <claude-home> <db> | claude-report <db> <from-utc-date> <to-utc-date> <group> | watch-agents <codex-home> <claude-home> <usage-db> | claude-quota-preview (stdin) | watch-agents-jsonl <codex-home> <claude-home> <usage-db> | claude-statusline-capture <local-file> (stdin) | watch-claude-quota <local-file>");
     return;
 }
 var builder = Host.CreateApplicationBuilder();
@@ -199,6 +211,10 @@ if (configuredWatch)
         Environment.ExitCode = 2;
         return;
     }
+}
+else if (claudeQuotaWatch)
+{
+    builder.Services.AddSingleton<IMonitoringSource>(new ClaudeStatuslineQuotaSource(args[1]));
 }
 else if (quotaWatch)
 {
