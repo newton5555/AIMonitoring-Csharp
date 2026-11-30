@@ -25,7 +25,9 @@ public sealed class SubscriptionAcceptanceTests : IDisposable
             new CodexQuotaSource(c.Account, c, TimeSpan.FromHours(1)), history)).ToArray();
         using var runtime = new MonitoringRuntime(sources, NullLogger<MonitoringRuntime>.Instance, clock,
             new() { MaxConcurrentCollections = 3 });
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        // 158 FULL-synchronous commits can be slow on a contended hosted Windows runner.
+        // Preserve every wave and assertion; do not treat the wall-clock deadline as a benchmark.
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(120));
         await runtime.StartAsync(deadline.Token);
         try
         {
@@ -53,7 +55,13 @@ public sealed class SubscriptionAcceptanceTests : IDisposable
                 Assert.Equal(rows.Length, rows.Select(r => r.ObservedAt).Distinct().Count());
             }
         }
-        finally { await runtime.StopAsync(deadline.Token); }
+        finally
+        {
+            // A timed-out test must still give its own runtime a chance to finish
+            // cancellable SQLite work before deleting the temporary database.
+            using var shutdown = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            await runtime.StopAsync(shutdown.Token);
+        }
     }
 
     private sealed class FixtureClient(int index, TimeProvider clock) : ICodexQuotaClient

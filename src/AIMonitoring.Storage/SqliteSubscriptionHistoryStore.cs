@@ -11,6 +11,7 @@ public sealed class SqliteSubscriptionHistoryStore : ISubscriptionHistoryStore
 {
     private const int ApplicationId = 0x41495148; // AIQH
     private readonly string _connectionString;
+    private readonly SemaphoreSlim _writeGate = new(1, 1);
 
     public SqliteSubscriptionHistoryStore(string databasePath)
     {
@@ -87,30 +88,38 @@ public sealed class SqliteSubscriptionHistoryStore : ISubscriptionHistoryStore
         };
         var json = JsonSerializer.Serialize(normalized);
         if (json.Length > 1024 * 1024) throw new ArgumentException("Subscription observation too large.");
-        cancellationToken.ThrowIfCancellationRequested();
-        using var connection = Open();
-        using var tx = connection.BeginTransaction(deferred: false);
-        using var cmd = connection.CreateCommand();
-        cmd.Transaction = tx;
-        cmd.CommandText = """
-            INSERT INTO subscription_history(provider,account_key,observed_ticks,observation_json)
-            VALUES($provider,$account,$ticks,$json)
-            ON CONFLICT(provider,account_key,observed_ticks) DO NOTHING;
-            """;
-        Bind(cmd, account);
-        cmd.Parameters.AddWithValue("$ticks", normalized.ObservedAt.UtcTicks);
-        cmd.Parameters.AddWithValue("$json", json);
-        if (cmd.ExecuteNonQuery() == 0)
+        // SQLite admits one writer. Serialize this shared store's writers instead of
+        // making concurrent collectors contend in native busy waits. Other store instances
+        // and processes still rely on SQLite's own locking and timeout.
+        _writeGate.Wait(cancellationToken);
+        try
         {
+            cancellationToken.ThrowIfCancellationRequested();
+            using var connection = Open();
+            using var tx = connection.BeginTransaction(deferred: false);
+            using var cmd = connection.CreateCommand();
+            cmd.Transaction = tx;
             cmd.CommandText = """
-                SELECT observation_json FROM subscription_history
-                WHERE provider=$provider AND account_key=$account AND observed_ticks=$ticks;
+                INSERT INTO subscription_history(provider,account_key,observed_ticks,observation_json)
+                VALUES($provider,$account,$ticks,$json)
+                ON CONFLICT(provider,account_key,observed_ticks) DO NOTHING;
                 """;
-            if (!string.Equals(cmd.ExecuteScalar() as string, json, StringComparison.Ordinal))
-                throw new InvalidOperationException("Conflicting subscription observation at the same timestamp.");
+            Bind(cmd, account);
+            cmd.Parameters.AddWithValue("$ticks", normalized.ObservedAt.UtcTicks);
+            cmd.Parameters.AddWithValue("$json", json);
+            if (cmd.ExecuteNonQuery() == 0)
+            {
+                cmd.CommandText = """
+                    SELECT observation_json FROM subscription_history
+                    WHERE provider=$provider AND account_key=$account AND observed_ticks=$ticks;
+                    """;
+                if (!string.Equals(cmd.ExecuteScalar() as string, json, StringComparison.Ordinal))
+                    throw new InvalidOperationException("Conflicting subscription observation at the same timestamp.");
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+            tx.Commit();
         }
-        cancellationToken.ThrowIfCancellationRequested();
-        tx.Commit();
+        finally { _writeGate.Release(); }
     }
 
     public SubscriptionHistoryPage Read(SubscriptionHistoryQuery query, CancellationToken cancellationToken = default)
