@@ -12,18 +12,18 @@ public sealed class LocalProcessSource(string provider, string processName) : IA
     public ValueTask<Observation> CollectAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var sessions = ImmutableArray.CreateBuilder<AgentSession>();
+        var discovered = ImmutableArray.CreateBuilder<AgentProcess>();
         var processes = Process.GetProcessesByName(processName);
         try
         {
             foreach (var process in processes)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                sessions.Add(new($"process:{process.Id}", null, SessionActivity.Unknown));
+                discovered.Add(new(process.Id));
             }
         }
         finally { foreach (var process in processes) process.Dispose(); }
         return ValueTask.FromResult<Observation>(new AgentObservation(DateTimeOffset.UtcNow,
-            sessions.ToImmutable(), null, null));
+            ImmutableArray<AgentSession>.Empty, null, null) { Processes = discovered.ToImmutable() });
     }
 }

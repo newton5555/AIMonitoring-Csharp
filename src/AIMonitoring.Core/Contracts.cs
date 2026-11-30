@@ -1,14 +1,22 @@
 using System.Collections.Immutable;
+using System.Text.Json.Serialization;
 
 namespace AIMonitoring.Core;
 
 public enum MonitoringDomain { Agent, Subscription }
 public enum SessionActivity { Unknown, Idle, Working, NeedsUser }
 public readonly record struct SourceKey(MonitoringDomain Domain, string Provider, string Subject);
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "$kind")]
+[JsonDerivedType(typeof(AgentObservation), "agent")]
+[JsonDerivedType(typeof(SubscriptionObservation), "subscription")]
 public abstract record Observation(DateTimeOffset ObservedAt);
+public sealed record AgentProcess(int ProcessId);
 public sealed record AgentSession(string SessionId, string? Project, SessionActivity Activity);
 public sealed record AgentObservation(DateTimeOffset ObservedAt, ImmutableArray<AgentSession> Sessions,
-    long? InputTokens, long? OutputTokens) : Observation(ObservedAt);
+    long? InputTokens, long? OutputTokens) : Observation(ObservedAt)
+{
+    public ImmutableArray<AgentProcess> Processes { get; init; } = ImmutableArray<AgentProcess>.Empty;
+}
 public sealed record QuotaWindow(string Name, double? UsedPercent, DateTimeOffset? ResetsAt);
 public sealed record SubscriptionObservation(DateTimeOffset ObservedAt, string? Plan,
     ImmutableArray<QuotaWindow> Quotas, decimal? Balance, string? Currency) : Observation(ObservedAt);

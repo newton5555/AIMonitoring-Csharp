@@ -5,6 +5,7 @@ permissions:
 jobs:
   test:
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
         sdk: ['10.0.x', '11.0.x']
@@ -16,5 +17,21 @@ jobs:
           dotnet-version: |
             10.0.x
             ${{ matrix.sdk }}
-      - run: dotnet --version
-      - run: dotnet test AIMonitoring.slnx -c Release
+      - name: Pin matrix SDK
+        shell: pwsh
+        run: |
+          $prefix = '${{ matrix.sdk }}'.Replace('x', '')
+          $versions = @(dotnet --list-sdks | ForEach-Object { ($_ -split ' ')[0] } | Where-Object { $_.StartsWith($prefix) })
+          if ($versions.Count -eq 0) { throw "Requested SDK not installed: $prefix" }
+          @{ sdk = @{ version = $versions[-1]; rollForward = 'disable'; allowPrerelease = $true } } | ConvertTo-Json | Set-Content global.json
+          $actual = dotnet --version
+          if (-not $actual.StartsWith($prefix)) { throw "Unexpected SDK: $actual" }
+          Write-Host "Using SDK $actual"
+      - run: dotnet build AIMonitoring.slnx -c Release
+      - run: dotnet test AIMonitoring.slnx -c Release --no-build --logger trx --results-directory TestResults
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results-${{ matrix.os }}-${{ matrix.sdk }}
+          path: TestResults/*.trx
+          if-no-files-found: ignore

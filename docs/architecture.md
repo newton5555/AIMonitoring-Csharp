@@ -20,3 +20,9 @@ The initial release is a foundation, not a production monitor. LocalProcessSourc
 5. Long-running resource benchmarks, package API review and NuGet publishing.
 
 No UI, IPC, automatic account switching, or credentials in snapshots/logs. Do not declare production readiness before fault-injection and actual provider validation.
+
+## P0 foundation acceptance
+
+The initial bootstrap commit efb348e passed all six CI jobs (run 46415742145). SDK selection is now explicitly pinned per CI job; the target framework remains net10.0. P0 acceptance includes duplicate/invalid registration rejection, independent agent and subscription sources, failure retention, JSON polymorphic round-trip, empty host lifecycle, and cooperative cancellation on host shutdown. Each snapshot is immutable per source, not a transactional global view. Source keys and intervals are captured once at registration; dynamic reconfiguration belongs to P1. Process discovery does not fabricate session IDs. Providers must cooperate with cancellation; shutdown cannot forcibly terminate arbitrary in-process code.
+
+P0 does not claim real provider integration, durable storage, or production-grade resource measurements. The new regression suite must pass CI before marking P0 accepted.

@@ -5,6 +5,7 @@ using AIMonitoring.Host;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
+var jsonOptions = new JsonSerializerOptions { WriteIndented = true };
 if (args.Length != 1 || args[0] != "watch")
 {
     Console.WriteLine("Usage: AIMonitoring.Cli watch (local Codex process discovery only)");
@@ -21,7 +22,7 @@ try
 {
     while (!stop.IsCancellationRequested)
     {
-        Console.WriteLine(JsonSerializer.Serialize(reader.Read(), new JsonSerializerOptions { WriteIndented = true }));
+        Console.WriteLine(JsonSerializer.Serialize(reader.Read(), jsonOptions));
         await Task.Delay(TimeSpan.FromSeconds(5), stop);
     }
 }
