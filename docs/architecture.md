@@ -43,3 +43,7 @@ Automatic failure retries use exponential backoff capped at the greater of ordin
 IMonitoringChanges.WatchAsync provides initial and subsequent latest-state views via one bounded signal per subscriber. Slow readers coalesce changes and cannot block collection. It is not a durable event stream. Host stop closes subscriptions and cancels queued and active waiters, including when a provider ignores cancellation. The provider itself still must exit cooperatively; no force termination is attempted.
 
 Regression tests cover deterministic scheduling decisions, manual recovery, repeated enable/disable and bounded subscriber behavior. Long-running real-provider stress testing and fake-clock end-to-end timer tests remain necessary before production acceptance.
+
+## P1 runtime acceptance (third increment)
+
+The second increment (384dcc8) passed CI run 46437693125 and the Windows Release regression suite (13/13). New acceptance tests use an injected fake clock to drive actual automatic backoff, quota reset and deadline cancellation; exercise twelve synthetic agent/account sources over 100 manual refresh waves with three consumers per source; and verify that host shutdown cancels waiters and closes subscriptions even when a provider ignores cancellation. A stopped host cannot forcibly terminate arbitrary provider code. These tests are synthetic, not evidence of real provider reliability or long-duration memory stability. P1 acceptance requires green regression tests and separately recorded resource sampling; further real-provider soak testing remains necessary.
