@@ -48,3 +48,17 @@ dotnet run --project src/AIMonitoring.Cli -- codex-quota <absolute-codex-executa
 dotnet run --project src/AIMonitoring.Cli -- watch-quota <absolute-codex-executable> <codex-home> <account-key>
 ```
 Use an explicitly trusted native Codex executable and your existing authorized Codex home. The one-shot command returns quota and a pseudonymous account key when the server supplies account identity. If null, the preview is unbound and fixed-account monitoring is unavailable. No credentials are read or exported by AIMonitoring. Subscription usage is independent of the local token ledger; credits are not dollars. No reset redemption or account switching.
+
+## Account history
+
+Use a separate database from the agent ledger. Local config example (replace placeholders with the trusted executable path, authorized home and account key from codex-quota):
+
+```json
+{"accounts":[{"accountKey":"<64 hex characters>","executable":"<absolute executable path>","codexHome":"<absolute Codex home>","enabled":true,"intervalSeconds":300}]}
+```
+
+```sh
+dotnet run --project src/AIMonitoring.Cli -- watch-accounts accounts.json quota.db
+dotnet run --project src/AIMonitoring.Cli -- quota-history quota.db <account-key> 2026-11-01 2026-12-02
+```
+History is sampled and account-bound; dates are UTC and end exclusive. Config is loaded on startup, not hot-reloaded. Keep configuration and history local. No credentials or auto-switching are supported. No automatic deletion.

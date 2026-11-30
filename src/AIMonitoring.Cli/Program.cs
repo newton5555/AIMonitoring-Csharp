@@ -4,6 +4,7 @@ using AIMonitoring.Agents;
 using AIMonitoring.Agents.Codex;
 using AIMonitoring.Storage;
 using AIMonitoring.Subscriptions.Codex;
+using AIMonitoring.Subscriptions;
 using AIMonitoring.Core;
 using AIMonitoring.Host;
 using Microsoft.Extensions.DependencyInjection;
@@ -88,16 +89,67 @@ if (args is ["codex-quota", var executable, var quotaHome])
     }
     return;
 }
+if (args is ["quota-history", var historyPath, var accountKey, var historyFrom, var historyTo])
+{
+    try
+    {
+        if (!File.Exists(historyPath) || accountKey.Length != 64 || !accountKey.All(Uri.IsHexDigit) ||
+            !DateOnly.TryParseExact(historyFrom, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var from) ||
+            !DateOnly.TryParseExact(historyTo, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var to) ||
+            from >= to) throw new ArgumentException("Invalid history query.");
+        var store = new SqliteSubscriptionHistoryStore(historyPath);
+        var query = new SubscriptionHistoryQuery(new(MonitoringDomain.Subscription, "codex", accountKey.ToUpperInvariant()),
+            new DateTimeOffset(from.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero),
+            new DateTimeOffset(to.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero));
+        // Stream pages as NDJSON so long histories do not accumulate in memory.
+        while (true)
+        {
+            var page = store.Read(query);
+            foreach (var observation in page.Observations)
+                Console.WriteLine(JsonSerializer.Serialize(observation));
+            if (page.NextAfter is null) break;
+            query = query with { After = page.NextAfter };
+        }
+    }
+    catch (Exception error)
+    {
+        Console.Error.WriteLine("History query failed: " + error.GetType().Name);
+        Environment.ExitCode = 2;
+    }
+    return;
+}
+var configuredWatch = args.Length == 3 && args[0] == "watch-accounts";
 var quotaWatch = args.Length == 4 && args[0] == "watch-quota";
 var codexWatch = args.Length == 3 && args[0] == "watch-codex";
-if (!quotaWatch && !codexWatch && (args.Length != 1 || args[0] != "watch"))
+if (!configuredWatch && !quotaWatch && !codexWatch && (args.Length != 1 || args[0] != "watch"))
 {
-    Console.WriteLine("Usage: AIMonitoring.Cli watch | codex-scan <codex-home> <database-path> | watch-codex <codex-home> <database-path> | codex-report <db> <from-utc-date> <to-utc-date> <total|day|model|session|day-model|session-model> [prices.json] | codex-quota <codex-exe> <codex-home> | watch-quota <codex-exe> <codex-home> <account-key>");
+    Console.WriteLine("Usage: AIMonitoring.Cli watch | codex-scan <codex-home> <database-path> | watch-codex <codex-home> <database-path> | codex-report <db> <from-utc-date> <to-utc-date> <total|day|model|session|day-model|session-model> [prices.json] | codex-quota <codex-exe> <codex-home> | watch-quota <codex-exe> <codex-home> <account-key> | watch-accounts <config.json> <quota-db> | quota-history <quota-db> <account-key> <from-utc-date> <to-utc-date>");
     return;
 }
 var builder = Host.CreateApplicationBuilder();
 builder.Services.AddAIMonitoring();
-if (quotaWatch)
+if (configuredWatch)
+{
+    try
+    {
+        var config = CodexAccountsConfiguration.Load(args[1]);
+        var history = new SqliteSubscriptionHistoryStore(args[2]);
+        foreach (var account in config.Accounts.Where(a => a.Enabled))
+        {
+            var source = new CodexQuotaSource(account.AccountKey,
+                new CodexAppServerQuotaClient(account.Executable, account.CodexHome),
+                TimeSpan.FromSeconds(account.IntervalSeconds));
+            builder.Services.AddSingleton<IMonitoringSource>(new RecordedSubscriptionSource(source, history));
+        }
+    }
+    catch (Exception error)
+    {
+        Console.Error.WriteLine("Account configuration failed: " + error.GetType().Name);
+        Environment.ExitCode = 2;
+        return;
+    }
+}
+else if (quotaWatch)
 {
     builder.Services.AddSingleton<IMonitoringSource>(new CodexQuotaSource(args[3],
         new CodexAppServerQuotaClient(args[1], args[2])));
