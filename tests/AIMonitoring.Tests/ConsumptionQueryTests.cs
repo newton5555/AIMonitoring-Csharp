@@ -53,7 +53,7 @@ public sealed class ConsumptionQueryTests : IDisposable
     [Fact]
     public void CostUsesCachedDiscountAndDoesNotDoubleCountReasoning()
     {
-        var store = Seed(new("a", Day, "s1", "m", 1_000_000, 100_000, 800_000, 70_000));
+        var store = Seed(new ConsumptionEvent("a", Day, "s1", "m", 1_000_000, 100_000, 800_000, 70_000));
         var report = store.Query(new(Source, Day, Day.AddDays(1), ConsumptionGroup.Model));
         var estimate = ConsumptionPricing.Estimate(report, new("USD", [new("m", 2m, 0.5m, 8m)]));
         Assert.Equal(1.6m, estimate.EstimatedCost);
