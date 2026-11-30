@@ -138,11 +138,12 @@ if (args is ["quota-history", var historyPath, var accountKey, var historyFrom, 
 }
 var configuredWatch = args.Length == 3 && args[0] == "watch-accounts";
 var quotaWatch = args.Length == 4 && args[0] == "watch-quota";
+var dualWatch = args.Length == 4 && args[0] == "watch-agents";
 var claudeWatch = args.Length == 3 && args[0] == "watch-claude";
 var codexWatch = args.Length == 3 && args[0] == "watch-codex";
-if (!claudeWatch && !configuredWatch && !quotaWatch && !codexWatch && (args.Length != 1 || args[0] != "watch"))
+if (!dualWatch && !claudeWatch && !configuredWatch && !quotaWatch && !codexWatch && (args.Length != 1 || args[0] != "watch"))
 {
-    Console.WriteLine("Usage: AIMonitoring.Cli watch | codex-scan <codex-home> <database-path> | watch-codex <codex-home> <database-path> | codex-report <db> <from-utc-date> <to-utc-date> <total|day|model|session|day-model|session-model> [prices.json] | codex-quota <codex-exe> <codex-home> | watch-quota <codex-exe> <codex-home> <account-key> | watch-accounts <config.json> <quota-db> | quota-history <quota-db> <account-key> <from-utc-date> <to-utc-date> | claude-scan <claude-home> <db> | watch-claude <claude-home> <db> | claude-report <db> <from-utc-date> <to-utc-date> <group>");
+    Console.WriteLine("Usage: AIMonitoring.Cli watch | codex-scan <codex-home> <database-path> | watch-codex <codex-home> <database-path> | codex-report <db> <from-utc-date> <to-utc-date> <total|day|model|session|day-model|session-model> [prices.json] | codex-quota <codex-exe> <codex-home> | watch-quota <codex-exe> <codex-home> <account-key> | watch-accounts <config.json> <quota-db> | quota-history <quota-db> <account-key> <from-utc-date> <to-utc-date> | claude-scan <claude-home> <db> | watch-claude <claude-home> <db> | claude-report <db> <from-utc-date> <to-utc-date> <group> | watch-agents <codex-home> <claude-home> <usage-db>");
     return;
 }
 var builder = Host.CreateApplicationBuilder();
@@ -173,8 +174,18 @@ else if (quotaWatch)
     builder.Services.AddSingleton<IMonitoringSource>(new CodexQuotaSource(args[3],
         new CodexAppServerQuotaClient(args[1], args[2])));
 }
+else if (dualWatch)
+{
+    var subject = Environment.MachineName;
+    var store = new SqliteConsumptionStore(args[3]);
+    builder.Services.AddSingleton<IMonitoringSource>(new CodexSessionSource(args[1], subject));
+    builder.Services.AddSingleton<IMonitoringSource>(new CodexConsumptionSource(args[1], new(MonitoringDomain.Agent, "codex", subject), store));
+    builder.Services.AddSingleton<IMonitoringSource>(new ClaudeSessionSource(args[2], subject));
+    builder.Services.AddSingleton<IMonitoringSource>(new ClaudeConsumptionSource(args[2], new(MonitoringDomain.Agent, "claude", subject), store));
+}
 else if (claudeWatch)
 {
+    builder.Services.AddSingleton<IMonitoringSource>(new ClaudeSessionSource(args[1], Environment.MachineName));
     builder.Services.AddSingleton<IMonitoringSource>(new ClaudeConsumptionSource(args[1],
         new(MonitoringDomain.Agent, "claude", Environment.MachineName), new SqliteConsumptionStore(args[2])));
 }

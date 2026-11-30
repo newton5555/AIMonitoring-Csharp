@@ -75,3 +75,5 @@ dotnet run --project src/AIMonitoring.Cli -- claude-report <usage-db> 2026-11-01
 Consumption-only, including subagent transcripts. Input includes cache creation and cache reads; Claude pricing is not supported yet. Conflicting revisions are reported as failed files. No subscription or credentials are read.
 
 Consumption schema v3 independently records Claude cache creation as a subset of total input. Existing ledgers migrate without losing events or cursors; old unknown cache-write fields remain unknown unless a matching replay enriches them. Claude pricing remains unsupported.
+
+Initial Agent release scope: Codex and Claude Code. `watch-agents <codex-home> <claude-home> <usage-db>` monitors both with independent session and consumption sources. Claude session state is a bounded transcript inference, not guaranteed live activity.
