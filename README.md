@@ -38,3 +38,5 @@ Dates are UTC, with an exclusive end date. Grouping: total, day, model, session,
 {"currency":"USD","models":[{"model":"example-model","inputPerMillion":2,"cachedInputPerMillion":0.5,"outputPerMillion":8}]}
 ```
 Costs are estimates, not actual Codex subscription charges. Unknown models, rates or required cache metadata are unpriced and prevent a complete estimate. Results are local; session grouping contains session IDs.
+
+Scheduled consumption uses a round-robin batch budget (64 attempts, four per file, five-second soft ingestion budget) to reduce starvation. Coverage counters distinguish failed and deferred files; the totals may be incomplete until all backlog is processed. A one-shot scan is still available for explicit imports.

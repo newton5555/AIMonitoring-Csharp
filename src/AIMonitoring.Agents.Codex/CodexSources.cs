@@ -39,14 +39,17 @@ public sealed class CodexConsumptionSource : IAgentSource
     private readonly string _home;
     private readonly TimeProvider _clock;
     private readonly CodexConsumptionScanner _scanner;
+    private readonly CodexScanBudget _budget;
+    private string? _continuation;
     public CodexConsumptionSource(string codexHome, SourceKey key, IConsumptionStore store,
-        TimeProvider? clock = null, TimeSpan? interval = null)
+        TimeProvider? clock = null, TimeSpan? interval = null, CodexScanBudget? budget = null)
     {
         if (key.Domain != MonitoringDomain.Agent || key.Provider != "codex" ||
             string.IsNullOrWhiteSpace(key.Subject)) throw new ArgumentException("Codex source key required.", nameof(key));
         _home = Path.GetFullPath(codexHome);
         _clock = clock ?? TimeProvider.System;
         _scanner = new(store);
+        _budget = budget ?? new();
         Key = key;
         Interval = interval ?? TimeSpan.FromSeconds(60);
     }
@@ -55,7 +58,8 @@ public sealed class CodexConsumptionSource : IAgentSource
 
     public ValueTask<Observation> CollectAsync(CancellationToken cancellationToken)
     {
-        var scan = _scanner.Scan(_home, Key, maxBatchesPerFile: 4, cancellationToken: cancellationToken);
+        var scan = _scanner.ScanBudgeted(_home, Key, _budget, _continuation, cancellationToken);
+        _continuation = scan.Continuation;
         return ValueTask.FromResult<Observation>(new AgentObservation(_clock.GetUtcNow(), [],
             scan.Totals.InputTokens, scan.Totals.OutputTokens)
         {
