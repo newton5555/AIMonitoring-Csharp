@@ -3,6 +3,7 @@ using System.Globalization;
 using AIMonitoring.Agents;
 using AIMonitoring.Agents.Codex;
 using AIMonitoring.Storage;
+using AIMonitoring.Subscriptions.Codex;
 using AIMonitoring.Core;
 using AIMonitoring.Host;
 using Microsoft.Extensions.DependencyInjection;
@@ -65,15 +66,43 @@ if (args is ["codex-scan", var codexHome, var databasePath])
     finally { Console.CancelKeyPress -= handler; }
     return;
 }
-var codexWatch = args.Length == 3 && args[0] == "watch-codex";
-if (!codexWatch && (args.Length != 1 || args[0] != "watch"))
+if (args is ["codex-quota", var executable, var quotaHome])
 {
-    Console.WriteLine("Usage: AIMonitoring.Cli watch | codex-scan <codex-home> <database-path> | watch-codex <codex-home> <database-path> | codex-report <db> <from-utc-date> <to-utc-date> <total|day|model|session|day-model|session-model> [prices.json]");
+    try
+    {
+        using var cancellation = new CancellationTokenSource();
+        ConsoleCancelEventHandler handler = (_, e) => { e.Cancel = true; cancellation.Cancel(); };
+        Console.CancelKeyPress += handler;
+        try
+        {
+            var client = new CodexAppServerQuotaClient(executable, quotaHome);
+            var reading = await client.ReadAsync(cancellation.Token);
+            Console.WriteLine(JsonSerializer.Serialize(reading, jsonOptions));
+        }
+        finally { Console.CancelKeyPress -= handler; }
+    }
+    catch (Exception error)
+    {
+        Console.Error.WriteLine("Quota read failed: " + error.GetType().Name);
+        Environment.ExitCode = 2;
+    }
+    return;
+}
+var quotaWatch = args.Length == 4 && args[0] == "watch-quota";
+var codexWatch = args.Length == 3 && args[0] == "watch-codex";
+if (!quotaWatch && !codexWatch && (args.Length != 1 || args[0] != "watch"))
+{
+    Console.WriteLine("Usage: AIMonitoring.Cli watch | codex-scan <codex-home> <database-path> | watch-codex <codex-home> <database-path> | codex-report <db> <from-utc-date> <to-utc-date> <total|day|model|session|day-model|session-model> [prices.json] | codex-quota <codex-exe> <codex-home> | watch-quota <codex-exe> <codex-home> <account-key>");
     return;
 }
 var builder = Host.CreateApplicationBuilder();
 builder.Services.AddAIMonitoring();
-if (codexWatch)
+if (quotaWatch)
+{
+    builder.Services.AddSingleton<IMonitoringSource>(new CodexQuotaSource(args[3],
+        new CodexAppServerQuotaClient(args[1], args[2])));
+}
+else if (codexWatch)
 {
     var subject = Environment.MachineName;
     builder.Services.AddSingleton<IMonitoringSource>(new CodexSessionSource(args[1], subject));

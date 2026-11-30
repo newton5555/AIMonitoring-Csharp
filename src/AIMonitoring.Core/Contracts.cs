@@ -27,9 +27,21 @@ public sealed record AgentObservation(DateTimeOffset ObservedAt, ImmutableArray<
     public ConsumptionTotals? RecordedConsumption { get; init; }
     public ImmutableArray<AgentProcess> Processes { get; init; } = ImmutableArray<AgentProcess>.Empty;
 }
-public sealed record QuotaWindow(string Name, double? UsedPercent, DateTimeOffset? ResetsAt);
+/// <summary>UsedPercent is in percentage points (0–100); unknown is null.</summary>
+public sealed record QuotaWindow(string Name, double? UsedPercent, DateTimeOffset? ResetsAt)
+{
+    public TimeSpan? Duration { get; init; }
+    public string? LimitId { get; init; }
+    public string? Slot { get; init; }
+}
+public sealed record SubscriptionCredits(decimal? Balance, bool? HasCredits, bool? Unlimited);
 public sealed record SubscriptionObservation(DateTimeOffset ObservedAt, string? Plan,
-    ImmutableArray<QuotaWindow> Quotas, decimal? Balance, string? Currency) : Observation(ObservedAt);
+    ImmutableArray<QuotaWindow> Quotas, decimal? Balance, string? Currency) : Observation(ObservedAt)
+{
+    public SubscriptionCredits? Credits { get; init; }
+    public long? AvailableResetCredits { get; init; }
+    public bool? OrdinaryUsageAllowed { get; init; }
+}
 public sealed record SourceSnapshot(SourceKey Key, Observation? LastSuccess,
     DateTimeOffset? LastAttempt, string? Error, long Version)
 {

@@ -40,3 +40,11 @@ Dates are UTC, with an exclusive end date. Grouping: total, day, model, session,
 Costs are estimates, not actual Codex subscription charges. Unknown models, rates or required cache metadata are unpriced and prevent a complete estimate. Results are local; session grouping contains session IDs.
 
 Scheduled consumption uses a round-robin batch budget (64 attempts, four per file, five-second soft ingestion budget) to reduce starvation. Coverage counters distinguish failed and deferred files; the totals may be incomplete until all backlog is processed. A one-shot scan is still available for explicit imports.
+
+## Codex subscription quota (experimental, read-only RPC)
+
+```sh
+dotnet run --project src/AIMonitoring.Cli -- codex-quota <absolute-codex-executable> <codex-home>
+dotnet run --project src/AIMonitoring.Cli -- watch-quota <absolute-codex-executable> <codex-home> <account-key>
+```
+Use an explicitly trusted native Codex executable and your existing authorized Codex home. The one-shot command returns quota and a pseudonymous account key when the server supplies account identity. If null, the preview is unbound and fixed-account monitoring is unavailable. No credentials are read or exported by AIMonitoring. Subscription usage is independent of the local token ledger; credits are not dollars. No reset redemption or account switching.
