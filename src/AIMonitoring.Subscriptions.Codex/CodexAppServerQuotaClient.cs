@@ -5,6 +5,7 @@ using System.Text.Json;
 namespace AIMonitoring.Subscriptions.Codex;
 
 public sealed class CodexQuotaRpcException() : InvalidOperationException("Codex quota RPC failed.");
+public sealed class CodexQuotaCleanupException() : InvalidOperationException("Codex quota child cleanup failed.");
 public sealed class CodexQuotaProtocolException() : InvalidOperationException("Invalid Codex app-server response.");
 
 /// <summary>One explicitly authorized local app-server session per read. Invokes only initialize,
@@ -68,18 +69,33 @@ public sealed class CodexAppServerQuotaClient : ICodexQuotaClient
         {
             throw new TimeoutException("Codex quota read timed out.");
         }
+        catch (JsonException)
+        {
+            throw new CodexQuotaProtocolException();
+        }
         finally
         {
             // This child belongs only to this request; do not kill any existing
             // user-owned Codex app or CLI process.
-            drainStop.Cancel();
-            try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
-            catch (InvalidOperationException) when (process.HasExited) { }
             using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            await process.WaitForExitAsync(cleanup.Token).ConfigureAwait(false);
-            try { await drain.ConfigureAwait(false); }
-            catch (OperationCanceledException) when (drainStop.IsCancellationRequested) { }
-            catch (IOException) { }
+            try
+            {
+                try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
+                catch (InvalidOperationException) when (process.HasExited) { }
+                await process.WaitForExitAsync(cleanup.Token).ConfigureAwait(false);
+            }
+            catch (Exception error) when (error is System.ComponentModel.Win32Exception or
+                InvalidOperationException or OperationCanceledException or AggregateException)
+            {
+                throw new CodexQuotaCleanupException();
+            }
+            finally
+            {
+                drainStop.Cancel();
+                try { await drain.WaitAsync(cleanup.Token).ConfigureAwait(false); }
+                catch (OperationCanceledException) when (drainStop.IsCancellationRequested) { }
+                catch (IOException) { }
+            }
         }
     }
 

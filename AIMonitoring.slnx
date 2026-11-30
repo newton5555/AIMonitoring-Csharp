@@ -10,4 +10,5 @@
   <Project Path="tools/AIMonitoring.Storage.Probe/AIMonitoring.Storage.Probe.csproj" />
   <Project Path="src/AIMonitoring.Agents.Codex/AIMonitoring.Agents.Codex.csproj" />
   <Project Path="src/AIMonitoring.Subscriptions.Codex/AIMonitoring.Subscriptions.Codex.csproj" />
+  <Project Path="tools/AIMonitoring.Quota.Probe/AIMonitoring.Quota.Probe.csproj" />
 </Solution>
