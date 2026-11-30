@@ -56,6 +56,22 @@ public sealed class ClaudeConsumptionTests : IDisposable
     }
 
     [Fact]
+    public void AppendAndChangedModificationTimeReadOnlyNewLines()
+    {
+        var path = Write("project/main.jsonl", [Row("a")]);
+        var store = new SqliteConsumptionStore(Db);
+        var scanner = new ClaudeConsumptionScanner(store);
+        Assert.Equal(1L, scanner.Scan(Home, Key).CompleteLines);
+        File.AppendAllLines(path, [Row("b")]);
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(-1));
+        var next = new ClaudeConsumptionScanner(new SqliteConsumptionStore(Db)).Scan(Home, Key);
+        Assert.Equal(1L, next.CompleteLines);
+        Assert.Equal(1L, next.Inserted);
+        Assert.Equal(0L, next.Duplicates);
+        Assert.Equal(2L, next.Totals.EventCount);
+    }
+
+    [Fact]
     public void RepeatedMessageWithDifferentWriteTimestampIsIdempotentAcrossBatches()
     {
         var path = Write("project/main.jsonl", [Row("a"), Row("a", timestamp: At.AddSeconds(1))]);

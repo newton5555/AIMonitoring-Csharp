@@ -102,8 +102,13 @@ public sealed class IncrementalLogScanner(IConsumptionStore store, string provid
             var beforeAttempts = attempts;
             try
             {
-                // Creation time is a best-effort replacement hint, not an OS file ID.
-                var identity = candidate.Relative + ":" + File.GetCreationTimeUtc(candidate.Path).Ticks;
+                // On Linux GetCreationTimeUtc may fall back to a mutable inode timestamp
+                // when birth time is unavailable. An append must not invalidate the cursor.
+                // Use the logical path plus the ingestor's truncation/anchor checks there.
+                // On Windows/macOS creation time remains a best-effort replacement hint.
+                var identity = OperatingSystem.IsLinux()
+                    ? candidate.Relative + ":linux-path-anchor-v1"
+                    : candidate.Relative + ":" + File.GetCreationTimeUtc(candidate.Path).Ticks;
                 var stream = new ConsumptionStream(source, candidate.StreamId);
                 var drained = false;
                 for (var batch = 0; batch < maxBatchesPerFile && !Exhausted(); batch++)
