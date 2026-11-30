@@ -1,0 +1,233 @@
+using AIMonitoring.Core;
+using Microsoft.Data.Sqlite;
+
+namespace AIMonitoring.Storage;
+
+public sealed class CursorConflictException() : InvalidOperationException("Consumption cursor changed; reload and retry.");
+public sealed class EventConflictException() : InvalidOperationException("An event ID was reused with different consumption data.");
+
+/// <summary>Local append-only usage ledger. Each batch and its checkpoint commit atomically.
+/// SQLite operations are synchronous; use a background collector, not a UI thread.</summary>
+public sealed class SqliteConsumptionStore : IConsumptionStore
+{
+    private readonly string _connectionString;
+    public SqliteConsumptionStore(string databasePath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(databasePath);
+        var path = Path.GetFullPath(databasePath);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        _connectionString = new SqliteConnectionStringBuilder
+        {
+            DataSource = path, Mode = SqliteOpenMode.ReadWriteCreate,
+            Pooling = false, DefaultTimeout = 5
+        }.ToString();
+        using var connection = Open();
+        using (var wal = connection.CreateCommand())
+        {
+            wal.CommandText = "PRAGMA journal_mode=WAL;";
+            if (!string.Equals(wal.ExecuteScalar() as string, "wal", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("SQLite WAL mode unavailable.");
+        }
+        using var tx = connection.BeginTransaction(deferred: false);
+        using var cmd = connection.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = "PRAGMA user_version;";
+        var version = Convert.ToInt64(cmd.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
+        if (version == 0)
+        {
+            cmd.CommandText = """
+                CREATE TABLE consumption_events (
+                    provider TEXT NOT NULL, subject TEXT NOT NULL, event_id TEXT NOT NULL,
+                    occurred_ticks INTEGER NOT NULL, session_id TEXT NOT NULL, model TEXT,
+                    input_tokens INTEGER NOT NULL CHECK(input_tokens >= 0),
+                    output_tokens INTEGER NOT NULL CHECK(output_tokens >= 0),
+                    cached_input_tokens INTEGER CHECK(cached_input_tokens BETWEEN 0 AND input_tokens),
+                    reasoning_tokens INTEGER CHECK(reasoning_tokens BETWEEN 0 AND output_tokens),
+                    PRIMARY KEY(provider, subject, event_id)
+                ) WITHOUT ROWID;
+                CREATE INDEX consumption_by_time ON consumption_events(provider, subject, occurred_ticks);
+                CREATE TABLE consumption_cursors (
+                    provider TEXT NOT NULL, subject TEXT NOT NULL, stream_id TEXT NOT NULL,
+                    incarnation TEXT NOT NULL, byte_offset INTEGER NOT NULL CHECK(byte_offset >= 0),
+                    anchor TEXT NOT NULL, revision INTEGER NOT NULL CHECK(revision > 0),
+                    PRIMARY KEY(provider, subject, stream_id)
+                ) WITHOUT ROWID;
+                PRAGMA user_version=1;
+                """;
+            cmd.ExecuteNonQuery();
+        }
+        else if (version != 1)
+            throw new NotSupportedException("Unsupported consumption database schema version.");
+        tx.Commit();
+    }
+
+    private SqliteConnection Open()
+    {
+        var connection = new SqliteConnection(_connectionString);
+        try
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "PRAGMA synchronous=FULL;";
+            command.ExecuteNonQuery();
+            return connection;
+        }
+        catch { connection.Dispose(); throw; }
+    }
+
+    public ConsumptionCursor? ReadCursor(ConsumptionStream stream, CancellationToken cancellationToken = default)
+    {
+        ValidateStream(stream);
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = Open();
+        return ReadCursor(connection, null, stream);
+    }
+
+    private static ConsumptionCursor? ReadCursor(SqliteConnection connection, SqliteTransaction? tx, ConsumptionStream stream)
+    {
+        using var cmd = connection.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = """
+            SELECT incarnation, byte_offset, anchor, revision FROM consumption_cursors
+            WHERE provider=$p AND subject=$s AND stream_id=$stream;
+            """;
+        BindStream(cmd, stream);
+        using var reader = cmd.ExecuteReader();
+        return reader.Read() ? new(reader.GetString(0), reader.GetInt64(1), reader.GetString(2), reader.GetInt64(3)) : null;
+    }
+
+    public ConsumptionCommitResult Commit(ConsumptionStream stream, long expectedRevision, string incarnation,
+        long nextOffset, string anchor, IReadOnlyList<ConsumptionEvent> events,
+        CancellationToken cancellationToken = default)
+    {
+        ValidateStream(stream);
+        ArgumentException.ThrowIfNullOrWhiteSpace(incarnation);
+        ArgumentNullException.ThrowIfNull(anchor);
+        ArgumentNullException.ThrowIfNull(events);
+        if (expectedRevision < 0 || nextOffset < 0 || anchor.Length != 64 || !anchor.All(Uri.IsHexDigit))
+            throw new ArgumentException("Invalid cursor checkpoint.");
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = Open();
+        using var tx = connection.BeginTransaction(deferred: false);
+        var current = ReadCursor(connection, tx, stream);
+        if ((current?.Revision ?? 0) != expectedRevision) throw new CursorConflictException();
+        if (current is not null && current.Incarnation == incarnation && nextOffset < current.Offset)
+            throw new ArgumentException("Checkpoint moved backwards without a new incarnation.");
+
+        var inserted = 0;
+        var duplicates = 0;
+        foreach (var entry in events)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            ValidateEvent(entry);
+            using var cmd = connection.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = """
+                INSERT INTO consumption_events(provider,subject,event_id,occurred_ticks,session_id,model,
+                    input_tokens,output_tokens,cached_input_tokens,reasoning_tokens)
+                VALUES($p,$s,$id,$at,$session,$model,$input,$output,$cached,$reasoning)
+                ON CONFLICT(provider,subject,event_id) DO NOTHING;
+                """;
+            BindEvent(cmd, stream.Source, entry);
+            if (cmd.ExecuteNonQuery() == 1) { inserted++; continue; }
+            cmd.CommandText = """
+                SELECT COUNT(*) FROM consumption_events
+                WHERE provider=$p AND subject=$s AND event_id=$id AND occurred_ticks=$at
+                    AND session_id=$session AND model IS $model AND input_tokens=$input AND output_tokens=$output
+                    AND cached_input_tokens IS $cached AND reasoning_tokens IS $reasoning;
+                """;
+            if (Convert.ToInt64(cmd.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture) != 1)
+                throw new EventConflictException();
+            duplicates++;
+        }
+
+        var next = new ConsumptionCursor(incarnation, nextOffset, anchor, checked(expectedRevision + 1));
+        using (var cmd = connection.CreateCommand())
+        {
+            cmd.Transaction = tx;
+            cmd.CommandText = """
+                INSERT INTO consumption_cursors(provider,subject,stream_id,incarnation,byte_offset,anchor,revision)
+                VALUES($p,$s,$stream,$incarnation,$offset,$anchor,$revision)
+                ON CONFLICT(provider,subject,stream_id) DO UPDATE SET incarnation=excluded.incarnation,
+                    byte_offset=excluded.byte_offset, anchor=excluded.anchor, revision=excluded.revision;
+                """;
+            BindStream(cmd, stream);
+            cmd.Parameters.AddWithValue("$incarnation", next.Incarnation);
+            cmd.Parameters.AddWithValue("$offset", next.Offset);
+            cmd.Parameters.AddWithValue("$anchor", next.Anchor);
+            cmd.Parameters.AddWithValue("$revision", next.Revision);
+            cmd.ExecuteNonQuery();
+        }
+        cancellationToken.ThrowIfCancellationRequested();
+        tx.Commit();
+        return new(next, inserted, duplicates);
+    }
+
+    public ConsumptionTotals ReadTotals(SourceKey source, DateTimeOffset fromInclusive, DateTimeOffset toExclusive,
+        CancellationToken cancellationToken = default)
+    {
+        ValidateSource(source);
+        if (fromInclusive >= toExclusive) throw new ArgumentException("Invalid half-open time range.");
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = Open();
+        using var cmd = connection.CreateCommand();
+        cmd.CommandText = """
+            SELECT COUNT(*), COALESCE(SUM(input_tokens),0), COALESCE(SUM(output_tokens),0),
+                CASE WHEN COUNT(*)=COUNT(cached_input_tokens) THEN COALESCE(SUM(cached_input_tokens),0) END,
+                CASE WHEN COUNT(*)=COUNT(reasoning_tokens) THEN COALESCE(SUM(reasoning_tokens),0) END
+            FROM consumption_events WHERE provider=$p AND subject=$s
+                AND occurred_ticks >= $from AND occurred_ticks < $to;
+            """;
+        BindSource(cmd, source);
+        cmd.Parameters.AddWithValue("$from", fromInclusive.UtcTicks);
+        cmd.Parameters.AddWithValue("$to", toExclusive.UtcTicks);
+        using var reader = cmd.ExecuteReader();
+        reader.Read();
+        return new(reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2),
+            reader.IsDBNull(3) ? null : reader.GetInt64(3), reader.IsDBNull(4) ? null : reader.GetInt64(4));
+    }
+
+    private static void ValidateSource(SourceKey source)
+    {
+        if (source.Domain != MonitoringDomain.Agent || string.IsNullOrWhiteSpace(source.Provider) ||
+            string.IsNullOrWhiteSpace(source.Subject))
+            throw new ArgumentException("Consumption requires an agent source.");
+    }
+    private static void ValidateStream(ConsumptionStream stream)
+    {
+        ValidateSource(stream.Source);
+        ArgumentException.ThrowIfNullOrWhiteSpace(stream.StreamId);
+    }
+    private static void ValidateEvent(ConsumptionEvent entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        ArgumentException.ThrowIfNullOrWhiteSpace(entry.EventId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(entry.SessionId);
+        if (entry.InputTokens < 0 || entry.OutputTokens < 0 ||
+            entry.CachedInputTokens < 0 || entry.CachedInputTokens > entry.InputTokens ||
+            entry.ReasoningTokens < 0 || entry.ReasoningTokens > entry.OutputTokens)
+            throw new ArgumentException("Invalid token delta.");
+    }
+    private static void BindSource(SqliteCommand cmd, SourceKey source)
+    {
+        cmd.Parameters.AddWithValue("$p", source.Provider);
+        cmd.Parameters.AddWithValue("$s", source.Subject);
+    }
+    private static void BindStream(SqliteCommand cmd, ConsumptionStream stream)
+    {
+        BindSource(cmd, stream.Source);
+        cmd.Parameters.AddWithValue("$stream", stream.StreamId);
+    }
+    private static void BindEvent(SqliteCommand cmd, SourceKey source, ConsumptionEvent entry)
+    {
+        BindSource(cmd, source);
+        cmd.Parameters.AddWithValue("$id", entry.EventId);
+        cmd.Parameters.AddWithValue("$at", entry.OccurredAt.UtcTicks);
+        cmd.Parameters.AddWithValue("$session", entry.SessionId);
+        cmd.Parameters.AddWithValue("$model", (object?)entry.Model ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$input", entry.InputTokens);
+        cmd.Parameters.AddWithValue("$output", entry.OutputTokens);
+        cmd.Parameters.AddWithValue("$cached", (object?)entry.CachedInputTokens ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$reasoning", (object?)entry.ReasoningTokens ?? DBNull.Value);
+    }
+}
