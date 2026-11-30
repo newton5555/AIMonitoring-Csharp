@@ -162,10 +162,12 @@ public sealed class SqliteConsumptionStore : IConsumptionStore, IConsumptionQuer
             if (cmd.ExecuteNonQuery() == 1) { inserted++; continue; }
             cmd.CommandText = """
                 SELECT COUNT(*) FROM consumption_events
-                WHERE provider=$p AND subject=$s AND event_id=$id AND occurred_ticks=$at
+                WHERE provider=$p AND subject=$s AND event_id=$id AND ($keepFirst=1 OR occurred_ticks=$at)
                     AND session_id=$session AND model IS $model AND input_tokens=$input AND output_tokens=$output
                     AND cached_input_tokens IS $cached AND reasoning_tokens IS $reasoning;
                 """;
+            cmd.Parameters.AddWithValue("$keepFirst",
+                entry.ReplayTimestampPolicy == ConsumptionReplayTimestampPolicy.KeepFirstAccepted ? 1 : 0);
             if (Convert.ToInt64(cmd.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture) != 1)
                 throw new EventConflictException();
             duplicates++;
@@ -286,7 +288,7 @@ public sealed class SqliteConsumptionStore : IConsumptionStore, IConsumptionQuer
         ArgumentNullException.ThrowIfNull(entry);
         ArgumentException.ThrowIfNullOrWhiteSpace(entry.EventId);
         ArgumentException.ThrowIfNullOrWhiteSpace(entry.SessionId);
-        if (entry.InputTokens < 0 || entry.OutputTokens < 0 ||
+        if (!Enum.IsDefined(entry.ReplayTimestampPolicy) || entry.InputTokens < 0 || entry.OutputTokens < 0 ||
             entry.CachedInputTokens < 0 || entry.CachedInputTokens > entry.InputTokens ||
             entry.ReasoningTokens < 0 || entry.ReasoningTokens > entry.OutputTokens)
             throw new ArgumentException("Invalid token delta.");

@@ -13,8 +13,8 @@ public sealed class ClaudeConsumptionTests : IDisposable
     private static readonly DateTimeOffset At = DateTimeOffset.UnixEpoch.AddDays(1);
     private string Home => Path.Combine(_dir, "home");
     private string Db => Path.Combine(_dir, "ledger.db");
-    private static string Row(string id, string session = "s", int output = 5, string model = "claude-fixture") =>
-        JsonSerializer.Serialize(new { type = "assistant", sessionId = session, timestamp = At,
+    private static string Row(string id, string session = "s", int output = 5, string model = "claude-fixture", DateTimeOffset? timestamp = null) =>
+        JsonSerializer.Serialize(new { type = "assistant", sessionId = session, timestamp = timestamp ?? At,
             requestId = "req-" + id, message = new { id, model, usage = new
             { input_tokens = 10, output_tokens = output, cache_creation_input_tokens = 20, cache_read_input_tokens = 30 } } });
 
@@ -53,6 +53,39 @@ public sealed class ClaudeConsumptionTests : IDisposable
         Assert.Equal(180L, Assert.Single(report.Buckets).Totals.InputTokens);
         Assert.Throws<NotSupportedException>(() => ConsumptionPricing.Estimate(report,
             new("USD", [new("claude-fixture", 1, 1, 1)])));
+    }
+
+    [Fact]
+    public void RepeatedMessageWithDifferentWriteTimestampIsIdempotentAcrossBatches()
+    {
+        var path = Write("project/main.jsonl", [Row("a"), Row("a", timestamp: At.AddSeconds(1))]);
+        var store = new SqliteConsumptionStore(Db);
+        var first = new ClaudeConsumptionScanner(store).Scan(Home, Key);
+        Assert.Equal(1L, first.Inserted);
+        Assert.Equal(1L, first.Duplicates);
+        Assert.Equal(0, first.FailedFiles);
+        File.AppendAllLines(path, [Row("a", timestamp: At.AddDays(1)), Row("b", timestamp: At.AddDays(1))]);
+        var reopened = new SqliteConsumptionStore(Db);
+        var next = new ClaudeConsumptionScanner(reopened).Scan(Home, Key);
+        Assert.Equal(1L, next.Inserted);
+        Assert.Equal(1L, next.Duplicates);
+        Assert.Equal(0, next.FailedFiles);
+        Assert.Equal(1L, reopened.ReadTotals(Key, At, At.AddDays(1)).EventCount);
+        Assert.Equal(1L, reopened.ReadTotals(Key, At.AddDays(1), At.AddDays(2)).EventCount);
+    }
+
+    [Fact]
+    public void TimestampToleranceDoesNotHideSessionOrModelConflicts()
+    {
+        var path = Write("project/main.jsonl", [Row("a")]);
+        var scanner = new ClaudeConsumptionScanner(new SqliteConsumptionStore(Db));
+        Assert.Equal(1L, scanner.Scan(Home, Key).Inserted);
+        File.AppendAllLines(path, [Row("a", session: "other", timestamp: At.AddSeconds(1))]);
+        Write("project/other.jsonl", [Row("a", model: "different", timestamp: At.AddSeconds(2))]);
+        var next = scanner.Scan(Home, Key);
+        Assert.Equal(2, next.FailedFiles);
+        Assert.Equal(0L, next.Inserted);
+        Assert.Equal(1L, next.Totals.EventCount);
     }
 
     [Fact]

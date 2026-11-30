@@ -1,10 +1,18 @@
 namespace AIMonitoring.Core;
 
+public enum ConsumptionReplayTimestampPolicy { Exact, KeepFirstAccepted }
+
 /// <summary>One additive usage delta, never a cumulative counter. EventId must be stable across replay and file rotation.
 /// Cached input and reasoning tokens are optional subsets, not extra billable tokens.</summary>
 public sealed record ConsumptionEvent(string EventId, DateTimeOffset OccurredAt, string SessionId,
     string? Model, long InputTokens, long OutputTokens, long? CachedInputTokens = null,
-    long? ReasoningTokens = null);
+    long? ReasoningTokens = null)
+{
+    /// <summary>Opt in only for stable provider response identities whose repeated transcript
+    /// records may have different write timestamps. The first accepted timestamp is retained;
+    /// all other stored fields must match. Not a general update or correction policy.</summary>
+    public ConsumptionReplayTimestampPolicy ReplayTimestampPolicy { get; init; }
+}
 
 /// <summary>StreamId identifies a logical input within a source, independent of its physical file incarnation.</summary>
 public readonly record struct ConsumptionStream(SourceKey Source, string StreamId);

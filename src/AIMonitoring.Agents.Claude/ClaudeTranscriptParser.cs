@@ -60,7 +60,12 @@ public sealed class ClaudeTranscriptParser : IConsumptionLineParser
                     : "raw:" + Convert.ToHexString(SHA256.HashData(line.Span));
         var eventId = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("claude:" + identity)));
         return new(eventId, timestamp, session, string.IsNullOrWhiteSpace(model) ? null : model,
-            totalInput, output, read, null);
+            totalInput, output, read, null)
+        {
+            ReplayTimestampPolicy = !string.IsNullOrWhiteSpace(messageId) || !string.IsNullOrWhiteSpace(requestId)
+                ? ConsumptionReplayTimestampPolicy.KeepFirstAccepted
+                : ConsumptionReplayTimestampPolicy.Exact
+        };
     }
 
     private static JsonElement Property(JsonElement root, string key) =>

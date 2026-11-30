@@ -33,6 +33,17 @@ public sealed class ConsumptionTests : IDisposable
     }
 
     [Fact]
+    public void DefaultReplayStillRejectsChangedTimestamp()
+    {
+        var store = new SqliteConsumptionStore(Db);
+        store.Commit(Stream, 0, "v1", 10, Anchor, [Event("a")]);
+        Assert.Throws<EventConflictException>(() => store.Commit(Stream, 1, "v1", 20, Anchor,
+            [Event("a") with { OccurredAt = Now.AddSeconds(1) }]));
+        Assert.Equal(1L, store.ReadCursor(Stream)!.Revision);
+        Assert.Equal(1L, Totals(store).EventCount);
+    }
+
+    [Fact]
     public void FailedBatchRollsBackEventsAndCursor()
     {
         var store = new SqliteConsumptionStore(Db);
