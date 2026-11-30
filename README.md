@@ -62,3 +62,5 @@ dotnet run --project src/AIMonitoring.Cli -- watch-accounts accounts.json quota.
 dotnet run --project src/AIMonitoring.Cli -- quota-history quota.db <account-key> 2026-11-01 2026-12-02
 ```
 History is sampled and account-bound; dates are UTC and end exclusive. Config is loaded on startup, not hot-reloaded. Keep configuration and history local. No credentials or auto-switching are supported. No automatic deletion.
+
+Use `accounts.json` or `accounts.local.json` for local account configurations; these filenames are ignored by Git. Quota and consumption database types are validated independently.

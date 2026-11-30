@@ -56,6 +56,34 @@ public sealed class SubscriptionHistoryTests : IDisposable
     }
 
     [Fact]
+    public void ConsumptionStoreRejectsQuotaDatabaseWithoutChangingHistory()
+    {
+        var history = new SqliteSubscriptionHistoryStore(Db);
+        history.Append(A, Sample(0));
+        Assert.Throws<NotSupportedException>(() => new SqliteConsumptionStore(Db));
+        Assert.Equal(20d, Assert.Single(new SqliteSubscriptionHistoryStore(Db).Read(Query(A)).Observations).Quotas[0].UsedPercent);
+    }
+
+    [Fact]
+    public void UnmarkedVersionTwoLedgerIsAdoptedWithoutLosingEvents()
+    {
+        var ledger = Path.Combine(_dir, "legacy.db");
+        var source = new SourceKey(MonitoringDomain.Agent, "codex", "fixture");
+        var store = new SqliteConsumptionStore(ledger);
+        store.Commit(new(source,"log"), 0, "file", 1, new string('A',64), [new("event",At,"s","m",10,2)]);
+        using (var connection = new Microsoft.Data.Sqlite.SqliteConnection(
+            new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = ledger, Pooling = false }.ToString()))
+        {
+            connection.Open();
+            using var cmd = connection.CreateCommand();
+            cmd.CommandText = "PRAGMA application_id=0;";
+            cmd.ExecuteNonQuery();
+        }
+        var reopened = new SqliteConsumptionStore(ledger);
+        Assert.Equal(10L, reopened.ReadTotals(source, At, At.AddDays(1)).InputTokens);
+    }
+
+    [Fact]
     public async Task WrongAccountNeverEntersHistory()
     {
         var store = new SqliteSubscriptionHistoryStore(Db);

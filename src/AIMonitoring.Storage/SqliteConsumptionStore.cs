@@ -11,6 +11,7 @@ public sealed class EventConflictException() : InvalidOperationException("An eve
 /// SQLite operations are synchronous; use a background collector, not a UI thread.</summary>
 public sealed class SqliteConsumptionStore : IConsumptionStore, IConsumptionQueryReader
 {
+    private const int ApplicationId = 0x4149434c; // AICL
     private readonly string _connectionString;
     public SqliteConsumptionStore(string databasePath)
     {
@@ -23,19 +24,20 @@ public sealed class SqliteConsumptionStore : IConsumptionStore, IConsumptionQuer
             Pooling = false, DefaultTimeout = 5
         }.ToString();
         using var connection = Open();
-        using (var wal = connection.CreateCommand())
-        {
-            wal.CommandText = "PRAGMA journal_mode=WAL;";
-            if (!string.Equals(wal.ExecuteScalar() as string, "wal", StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException("SQLite WAL mode unavailable.");
-        }
         using var tx = connection.BeginTransaction(deferred: false);
         using var cmd = connection.CreateCommand();
         cmd.Transaction = tx;
+        cmd.CommandText = "PRAGMA application_id;";
+        var appId = Convert.ToInt64(cmd.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
+        if (appId != 0 && appId != ApplicationId)
+            throw new NotSupportedException("Not a consumption database.");
         cmd.CommandText = "PRAGMA user_version;";
         var version = Convert.ToInt64(cmd.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
         if (version == 0)
         {
+            cmd.CommandText = "SELECT COUNT(*) FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%';";
+            if (Convert.ToInt64(cmd.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture) != 0)
+                throw new InvalidOperationException("Not an empty consumption database.");
             cmd.CommandText = """
                 CREATE TABLE consumption_events (
                     provider TEXT NOT NULL, subject TEXT NOT NULL, event_id TEXT NOT NULL,
@@ -57,6 +59,19 @@ public sealed class SqliteConsumptionStore : IConsumptionStore, IConsumptionQuer
                 """;
             cmd.ExecuteNonQuery();
         }
+        if (version is 1 or 2)
+        {
+            // Adopt older unmarked ledgers only after verifying the expected table layouts.
+            cmd.CommandText = """
+                SELECT provider,subject,event_id,occurred_ticks,session_id,model,input_tokens,
+                    output_tokens,cached_input_tokens,reasoning_tokens FROM consumption_events LIMIT 0;
+                """;
+            using (var check = cmd.ExecuteReader()) { }
+            cmd.CommandText = version == 1
+                ? "SELECT provider,subject,stream_id,incarnation,byte_offset,anchor,revision FROM consumption_cursors LIMIT 0;"
+                : "SELECT provider,subject,stream_id,incarnation,byte_offset,anchor,revision,parser_state FROM consumption_cursors LIMIT 0;";
+            using (var check = cmd.ExecuteReader()) { }
+        }
         if (version is 0 or 1)
         {
             cmd.CommandText = "ALTER TABLE consumption_cursors ADD COLUMN parser_state TEXT; PRAGMA user_version=2;";
@@ -64,7 +79,15 @@ public sealed class SqliteConsumptionStore : IConsumptionStore, IConsumptionQuer
         }
         else if (version != 2)
             throw new NotSupportedException("Unsupported consumption database schema version.");
+        cmd.CommandText = "PRAGMA application_id=1095320396;";
+        cmd.ExecuteNonQuery();
         tx.Commit();
+        using (var wal = connection.CreateCommand())
+        {
+            wal.CommandText = "PRAGMA journal_mode=WAL;";
+            if (!string.Equals(wal.ExecuteScalar() as string, "wal", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("SQLite WAL mode unavailable.");
+        }
     }
 
     private SqliteConnection Open()
