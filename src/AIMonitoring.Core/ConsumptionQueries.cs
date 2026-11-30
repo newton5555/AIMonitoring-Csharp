@@ -41,6 +41,8 @@ public static class ConsumptionPricing
     {
         ArgumentNullException.ThrowIfNull(report);
         ArgumentNullException.ThrowIfNull(table);
+        if (string.Equals(report.Query.Source.Provider, "claude", StringComparison.OrdinalIgnoreCase))
+            throw new NotSupportedException("Claude pricing requires separate cache creation token accounting.");
         if (!report.Query.GroupBy.HasFlag(ConsumptionGroup.Model))
             throw new ArgumentException("Price estimation requires grouping by model.", nameof(report));
         if (table.Currency is not { Length: 3 } || !table.Currency.All(c => c is >= 'A' and <= 'Z') ||

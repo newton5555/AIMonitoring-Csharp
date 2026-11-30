@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Globalization;
 using AIMonitoring.Agents;
 using AIMonitoring.Agents.Codex;
+using AIMonitoring.Agents.Claude;
 using AIMonitoring.Storage;
 using AIMonitoring.Subscriptions.Codex;
 using AIMonitoring.Subscriptions;
@@ -11,13 +12,13 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
 var jsonOptions = new JsonSerializerOptions { WriteIndented = true };
-if (args.Length is 5 or 6 && args[0] == "codex-report")
+if (args.Length is 5 or 6 && args[0] is "codex-report" or "claude-report")
 {
     // Explicit UTC calendar dates, inclusive/exclusive; never reinterpret local time.
     if (!DateOnly.TryParseExact(args[2], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var from) ||
         !DateOnly.TryParseExact(args[3], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var to) ||
         from >= to || !TryGroup(args[4], out var group) ||
-        (args.Length == 6 && !group.HasFlag(ConsumptionGroup.Model)))
+        (args.Length == 6 && (args[0] == "claude-report" || !group.HasFlag(ConsumptionGroup.Model))))
     {
         Console.Error.WriteLine("Invalid report dates/grouping; pricing requires model grouping.");
         Environment.ExitCode = 2;
@@ -32,7 +33,7 @@ if (args.Length is 5 or 6 && args[0] == "codex-report")
     try
     {
         var store = new SqliteConsumptionStore(args[1]);
-        var query = new ConsumptionQuery(new(MonitoringDomain.Agent, "codex", Environment.MachineName),
+        var query = new ConsumptionQuery(new(MonitoringDomain.Agent, args[0] == "claude-report" ? "claude" : "codex", Environment.MachineName),
             new DateTimeOffset(from.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero),
             new DateTimeOffset(to.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero), group);
         var report = store.Query(query);
@@ -59,6 +60,23 @@ if (args is ["codex-scan", var codexHome, var databasePath])
     {
         var scanner = new CodexConsumptionScanner(new SqliteConsumptionStore(databasePath));
         var result = scanner.Scan(codexHome, new(MonitoringDomain.Agent, "codex", Environment.MachineName),
+            cancellationToken: cancellation.Token);
+        Console.WriteLine(JsonSerializer.Serialize(result, jsonOptions));
+        if (result.FailedFiles > 0 || result.DeferredFiles > 0) Environment.ExitCode = 2;
+    }
+    catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { Environment.ExitCode = 130; }
+    finally { Console.CancelKeyPress -= handler; }
+    return;
+}
+if (args is ["claude-scan", var claudeHome, var claudeDatabase])
+{
+    using var cancellation = new CancellationTokenSource();
+    ConsoleCancelEventHandler handler = (_, e) => { e.Cancel = true; cancellation.Cancel(); };
+    Console.CancelKeyPress += handler;
+    try
+    {
+        var scanner = new ClaudeConsumptionScanner(new SqliteConsumptionStore(claudeDatabase));
+        var result = scanner.Scan(claudeHome, new(MonitoringDomain.Agent, "claude", Environment.MachineName),
             cancellationToken: cancellation.Token);
         Console.WriteLine(JsonSerializer.Serialize(result, jsonOptions));
         if (result.FailedFiles > 0 || result.DeferredFiles > 0) Environment.ExitCode = 2;
@@ -120,10 +138,11 @@ if (args is ["quota-history", var historyPath, var accountKey, var historyFrom, 
 }
 var configuredWatch = args.Length == 3 && args[0] == "watch-accounts";
 var quotaWatch = args.Length == 4 && args[0] == "watch-quota";
+var claudeWatch = args.Length == 3 && args[0] == "watch-claude";
 var codexWatch = args.Length == 3 && args[0] == "watch-codex";
-if (!configuredWatch && !quotaWatch && !codexWatch && (args.Length != 1 || args[0] != "watch"))
+if (!claudeWatch && !configuredWatch && !quotaWatch && !codexWatch && (args.Length != 1 || args[0] != "watch"))
 {
-    Console.WriteLine("Usage: AIMonitoring.Cli watch | codex-scan <codex-home> <database-path> | watch-codex <codex-home> <database-path> | codex-report <db> <from-utc-date> <to-utc-date> <total|day|model|session|day-model|session-model> [prices.json] | codex-quota <codex-exe> <codex-home> | watch-quota <codex-exe> <codex-home> <account-key> | watch-accounts <config.json> <quota-db> | quota-history <quota-db> <account-key> <from-utc-date> <to-utc-date>");
+    Console.WriteLine("Usage: AIMonitoring.Cli watch | codex-scan <codex-home> <database-path> | watch-codex <codex-home> <database-path> | codex-report <db> <from-utc-date> <to-utc-date> <total|day|model|session|day-model|session-model> [prices.json] | codex-quota <codex-exe> <codex-home> | watch-quota <codex-exe> <codex-home> <account-key> | watch-accounts <config.json> <quota-db> | quota-history <quota-db> <account-key> <from-utc-date> <to-utc-date> | claude-scan <claude-home> <db> | watch-claude <claude-home> <db> | claude-report <db> <from-utc-date> <to-utc-date> <group>");
     return;
 }
 var builder = Host.CreateApplicationBuilder();
@@ -153,6 +172,11 @@ else if (quotaWatch)
 {
     builder.Services.AddSingleton<IMonitoringSource>(new CodexQuotaSource(args[3],
         new CodexAppServerQuotaClient(args[1], args[2])));
+}
+else if (claudeWatch)
+{
+    builder.Services.AddSingleton<IMonitoringSource>(new ClaudeConsumptionSource(args[1],
+        new(MonitoringDomain.Agent, "claude", Environment.MachineName), new SqliteConsumptionStore(args[2])));
 }
 else if (codexWatch)
 {

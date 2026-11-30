@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../AIMonitoring.Agents.Claude/AIMonitoring.Agents.Claude.csproj" />
     <ProjectReference Include="../AIMonitoring.Subscriptions.Codex/AIMonitoring.Subscriptions.Codex.csproj" />
     <ProjectReference Include="../AIMonitoring.Agents.Codex/AIMonitoring.Agents.Codex.csproj" />
     <ProjectReference Include="../AIMonitoring.Host/AIMonitoring.Host.csproj" />

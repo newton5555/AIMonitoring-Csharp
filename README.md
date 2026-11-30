@@ -64,3 +64,12 @@ dotnet run --project src/AIMonitoring.Cli -- quota-history quota.db <account-key
 History is sampled and account-bound; dates are UTC and end exclusive. Config is loaded on startup, not hot-reloaded. Keep configuration and history local. No credentials or auto-switching are supported. No automatic deletion.
 
 Use `accounts.json` or `accounts.local.json` for local account configurations; these filenames are ignored by Git. Quota and consumption database types are validated independently.
+
+## Claude Code local consumption (experimental)
+
+```sh
+dotnet run --project src/AIMonitoring.Cli -- claude-scan <claude-home> <usage-db>
+dotnet run --project src/AIMonitoring.Cli -- watch-claude <claude-home> <usage-db>
+dotnet run --project src/AIMonitoring.Cli -- claude-report <usage-db> 2026-11-01 2026-12-02 day-model
+```
+Consumption-only, including subagent transcripts. Input includes cache creation and cache reads; Claude pricing is not supported yet. Conflicting revisions are reported as failed files. No subscription or credentials are read.
