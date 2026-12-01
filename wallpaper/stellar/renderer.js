@@ -335,7 +335,7 @@
     if (rayT <= 0.0) return 0.0;
     float distance = length(pt - rd * rayT);
     float f = along / arm;
-    float width = mix(0.014, 0.0018, f);
+    float width = mix(0.008, 0.0011, f);
     float taper = pow(max(1.0 - f, 0.0), 0.65);
     float depthLight = 0.70 + 0.30 * dot(axis, normalize(ro - center));
     return (exp(-pow(distance / width, 2.0)) * 0.95
@@ -343,11 +343,11 @@
   }
   vec3 resetStar(vec3 center, float arm, vec3 ro, vec3 rd, vec3 color) {
     float halo;
-    float core = rayPointGlow(center, ro, rd, 145.0, 29.0, halo);
+    float core = rayPointGlow(center, ro, rd, 230.0, 56.0, halo);
     // Avoid six ray-segment calculations on pixels far from the marker.
     vec3 v = center - ro;
     float d = dot(v, rd);
-    if (d <= 0.0 || length(v - rd * d) > arm + 0.075) return vec3(0.0);
+    if (d <= 0.0 || length(v - rd * d) > arm * 1.16 + 0.035) return vec3(0.0);
     float spikes = 0.0;
     // Slightly cant the X/Z axes so the front/back pair remains legible
     // even at the default camera angle. All axes stay orthogonal.
@@ -360,7 +360,7 @@
     spikes += resetSpike(center, -y, arm * 1.16, ro, rd);
     spikes += resetSpike(center,  z, arm * 0.86, ro, rd);
     spikes += resetSpike(center, -z, arm * 0.86, ro, rd);
-    return color * (min(spikes, 1.3) * 0.88 + halo * 0.13)
+    return color * (min(spikes, 1.3) * 0.76 + halo * 0.075)
          + mix(color, vec3(1.0, 0.74, 0.83), 0.35) * core * 0.52;
   }
 
@@ -520,7 +520,7 @@
         }
       }
       // Draw the six-point 3D reset star last. Do not move its orbit anchor.
-      float arm = 0.105 + 0.022 * orbitHi;
+      float arm = 0.052 + 0.010 * orbitHi;
       col += resetStar(resetCenter, arm, ro, rd, resetCol) * known
            * (0.92 + 0.30 * nearReset + 0.26 * nodeVis)
            * uDimFactor * (1.0 + 0.38 * orbitHi);

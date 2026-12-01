@@ -283,5 +283,5 @@ body.pure-art #restoreBtn {visibility:visible;pointer-events:auto;}
 .orbit-legend[hidden] {display:none;}
 .orbit-legend span {display:flex;align-items:center;gap:5px;}
 .orbit-legend i {display:inline-block;width:8px;height:8px;border-radius:50%;}
-.orbit-legend .reset-marker {width:13px;height:13px;border-radius:0;background:#ff537d;clip-path:polygon(50% 0,58% 42%,100% 50%,58% 58%,50% 100%,42% 58%,0 50%,42% 42%);filter:drop-shadow(0 0 3px #ff537d);}
+.orbit-legend .reset-marker {width:9px;height:9px;border-radius:0;background:#ff537d;clip-path:polygon(50% 0,58% 42%,100% 50%,58% 58%,50% 100%,42% 58%,0 50%,42% 42%);filter:drop-shadow(0 0 3px #ff537d);}
 .running-marker {background:var(--running-point,#bfeeff);opacity:.65;box-shadow:0 0 3px var(--running-point,#bfeeff);}
