@@ -1,0 +1,61 @@
+# P8 local monitoring service — interface and acceptance
+
+## Scope
+
+Codex and Claude Code only. AgentIsland integration remains deferred. No wallpaper/UI changes.
+
+## Run
+
+`dotnet run --project src/AIMonitoring.Service -- --init <absolute path to monitoring.local.json>`
+
+Review the generated paths; quota sources are explicit opt-in. To start, set a strong random secret in AIMONITORING_API_TOKEN, then run the service with the config path as its single argument. The secret is removed from the service process environment before provider subprocesses start. Do not put it in a distributed client, URL, repository or logs. Exact loopback origins are optional via AIMONITORING_BROWSER_ORIGINS.
+
+- GET http://127.0.0.1:18765/api/v1/snapshot
+- GET http://127.0.0.1:18765/api/v1/stream (SSE)
+- Authorization: Bearer <local secret>
+- 503: initial frame not published; 401: missing/invalid secret; 403: unexpected host/origin; 429: stream limit.
+- Streaming fetch or a native client can send the Authorization header; native browser EventSource cannot. Frames are latest-state, not a durable event stream. Reconnect using the snapshot. No remote access, opaque file origins or wildcard CORS.
+
+## Data contract (version 1)
+
+| Field | Meaning |
+| --- | --- |
+| protocolVersion / generatedAt | Version and UTC frame generation time |
+| agents[].provider | codex or claude |
+| agents[].activity | Unknown, Idle, Working, NeedsUser; inferred session activity |
+| agents[].sessionCount / workingCount / needsUserCount | Nullable last collected counts |
+| agents[].sessions / consumption | Separate health: state, observedAt, lastAttempt, nextRefreshAt, consecutiveFailures |
+| agents[].coverage | Current scanner discoveredFiles, failedFiles, deferredFiles; not a guarantee of historical completeness |
+| agents[].recordedLifetime | Last collected persisted lifetime token totals |
+| agents[].statistics | Nullable: asOf, timeZoneId, localDate, today, yesterday, weekToDate, lastMinute, lastFiveMinutes, lastHour, recentTokensPerSecond |
+| each statistics period | fromInclusive, toExclusive, totals, totalTokens |
+| totals | eventCount, inputTokens, outputTokens, cachedInputTokens, reasoningTokens, cacheCreationTokens, cacheCreationOneHourTokens, cacheCreationFiveMinuteTokens; optional subsets remain null when unknown |
+| agents[].statisticsError | Null or sanitized StatisticsUnavailable |
+| quotas[].provider / sourceId | Independent subscription source identifier, not a local agent account attribution |
+| quotas[].accountVerified | Last successful identity-bound Codex observation; false for passive Claude |
+| quotas[].health | Same state/age contract; expired reset timestamp conservatively marks fresh sample stale |
+| quotas[].windows[] | name, limitId, slot, usedPercent, remainingPercent, resetsAt, durationSeconds |
+| quotas[].credits / ordinaryUsageAllowed / availableResetCredits | Optional reported subscription metadata; unknown remains null |
+
+Use fresh data only for live state changes; retain last-good data as explicitly stale/failed. No reset may be inferred solely from a countdown reaching zero. Identify the intended account and limit bucket explicitly before selecting five-hour or weekly windows (duration 18,000 or 604,800 seconds when reported). Do not silently combine different accounts or model buckets. For Claude, status-line capture can contain quota but is unbound and does not prove account ownership or fresh authenticated polling.
+
+Today is a local calendar day in the configured time zone; Monday starts the reporting week. Rolling periods use event timestamps, not ingestion time. Total tokens are normalized input plus output; cache and reasoning are subsets. Late imports can revise history and recent-window sums; recentTokensPerSecond is a 60-second event-time average, not measured real-time inference throughput. Individual period reads and provider observations are not an atomic global transaction. Existing UTC grouped historical reports remain available via CLI/SDK; no HTTP history-query endpoint in this increment.
+
+No project paths, raw transcripts, session IDs, credential material or local-machine subject are emitted by the service projection. Subscription source identifiers remain local pseudonymous IDs.
+
+## Verified baseline
+
+Code baseline: `0e3cb816a174b697248cb0e030c7666428263388`.
+
+- [CI run 46579950022](https://github.com/newton5555/AIMonitoring-Csharp/actions/runs/46579950022): all six OS/SDK combinations succeeded, including each local HTTP/SSE service process probe.
+- Windows Release build: zero warnings/errors, 97/97 tests.
+- Local process probe: fixture agents and passive quota, 401/403 boundaries, exact allowed origin/preflight, rejected extra endpoint configuration, two SSE snapshots and reconnect passed. Probe intentionally kills its own child; not a graceful shutdown test.
+- Real Windows service short smoke: 50.82 s measured, 10 distinct frames, 29 successful dual-agent reads, both session/consumption sources fresh, both statistics available, zero failed files. Codex backlog drained; Claude had eight deferred files at last sampled frame. One verified Codex quota source was fresh. Peak sampled service working set 115.68 MiB, private memory 81.4 MiB, cumulative service CPU 5.19 s. Child processes are not included in the resource totals. This is a short smoke, not a soak or full-backlog acceptance. Temporary databases removed and service stopped; no real usage values or account identifiers recorded.
+
+## Remaining P8 gates
+
+- Real Claude status-line producer/account verification: the checked user settings had no statusLine configured. Do not overwrite or enable it automatically. A passive feed remains unverified even if a live payload is available.
+- Config initialization and startup-only persistence implemented; no hot reload, service installer, settings UI or auto-account setup.
+- Long-duration resource/format drift, high-volume ingest, real multi-account behavior, graceful service shutdown and backpressure stress acceptance still required.
+- Actual Wallpaper Engine origin/client compatibility not verified. Do not weaken local authentication for a file-origin client.
+- Public NuGet release and AgentIsland integration deferred.
