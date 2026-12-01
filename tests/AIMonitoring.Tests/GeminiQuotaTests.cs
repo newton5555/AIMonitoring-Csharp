@@ -104,4 +104,73 @@ public sealed class GeminiQuotaTests
             """);
         Assert.Empty(GeminiStatuslineQuotaSource.Parse(expired.RootElement, Now)!.Quotas);
     }
+    private const string Headless = """
+        {"conversation_id":"","status":"SUCCESS","response":"ignored display text","num_turns":0,
+         "usage":{"input_tokens":0,"output_tokens":0,"thinking_tokens":0,"cache_read_tokens":0,"total_tokens":0},
+         "command":{"name":"usage","data":{"groups":[
+           {"name":"Gemini Models","buckets":[
+             {"id":"gemini-weekly","window":"weekly","remaining_fraction":0.74909508228302,"reset_time":"2026-12-08T07:48:32Z"},
+             {"id":"gemini-5h","window":"5h","remaining_fraction":1,"reset_time":"2026-12-01T18:46:09Z"}]},
+           {"name":"Third Party","buckets":[{"id":"3p-weekly","window":"weekly","remaining_fraction":0.9}]}]}}}
+        """;
+
+    private static SubscriptionObservation? ParseHeadless(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        return GeminiHeadlessQuotaSource.Parse(doc.RootElement, Now);
+    }
+
+    [Fact]
+    public void HeadlessOfficialEnvelopeKeepsExactFractionsAndAbsoluteResetTimes()
+    {
+        var result = Assert.IsType<SubscriptionObservation>(ParseHeadless(Headless));
+        Assert.Null(result.Plan);
+        Assert.Equal(Now, result.ObservedAt);
+        Assert.Equal(2, result.Quotas.Length);
+        var week = result.Quotas.Single(w => w.Duration == TimeSpan.FromDays(7));
+        var five = result.Quotas.Single(w => w.Duration == TimeSpan.FromHours(5));
+        Assert.Equal(25.090491771698, week.UsedPercent!.Value, 9);
+        Assert.Equal(0, five.UsedPercent);
+        Assert.Equal(DateTimeOffset.Parse("2026-12-08T07:48:32Z"), week.ResetsAt);
+        Assert.Equal(DateTimeOffset.Parse("2026-12-01T18:46:09Z"), five.ResetsAt);
+        Assert.All(result.Quotas, w => Assert.Equal("gemini", w.LimitId));
+        Assert.Equal(100, ParseHeadless(Headless.Replace("\"remaining_fraction\":1,", "\"remaining_fraction\":0,"))!
+            .Quotas.Single(w => w.Duration == TimeSpan.FromHours(5)).UsedPercent);
+    }
+
+    [Fact]
+    public void HeadlessRejectsNonReadOnlyOrNonUsageResponses()
+    {
+        foreach (var (from, to) in new[]
+        {
+            ("\"num_turns\":0", "\"num_turns\":1"),
+            ("\"total_tokens\":0", "\"total_tokens\":1"),
+            ("\"input_tokens\":0", "\"input_tokens\":1"),
+            ("\"name\":\"usage\"", "\"name\":\"model\""),
+            ("\"status\":\"SUCCESS\"", "\"status\":\"ERROR\""),
+            ("\"conversation_id\":\"\"", "\"conversation_id\":\"unexpected\"")
+        })
+            Assert.Null(ParseHeadless(Headless.Replace(from, to)));
+        Assert.Null(ParseHeadless("{}"));
+    }
+
+    [Fact]
+    public void HeadlessMissingInvalidExpiredAndDuplicateWindowsAreNotInvented()
+    {
+        Assert.Single(ParseHeadless(Headless.Replace("2026-12-01T18:46:09Z", "2026-12-01T07:59:00Z"))!.Quotas);
+        Assert.Single(ParseHeadless(Headless.Replace("\"remaining_fraction\":1,", "\"remaining_fraction\":1.1,"))!.Quotas);
+        Assert.Single(ParseHeadless(Headless.Replace("\"window\":\"5h\"", "\"window\":\"daily\""))!.Quotas);
+        Assert.Null(ParseHeadless(Headless.Replace("\"id\":\"3p-weekly\"", "\"id\":\"gemini-weekly\"")));
+        Assert.Empty(ParseHeadless(Headless.Replace("gemini-weekly", "other-weekly").Replace("gemini-5h", "other-5h"))!.Quotas);
+    }
+
+    [Theory]
+    [InlineData("1.1.10", false)]
+    [InlineData("1.1.11", true)]
+    [InlineData("1.5.20", true)]
+    [InlineData("1.5.20-preview", false)]
+    [InlineData("unknown", false)]
+    public void HeadlessRequiresKnownReadOnlyVersion(string version, bool expected) =>
+        Assert.Equal(expected, GeminiHeadlessQuotaSource.SupportsReadOnlyUsage(version));
+
 }

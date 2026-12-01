@@ -168,6 +168,9 @@ public sealed class SnapshotPublisher(IMonitoringReader reader, ConsumptionStati
             {
                 FailureCode = snapshot.Key.Provider == "antigravity" ? snapshot.Error switch
                 {
+                    "GeminiHeadlessNotInstalledException" => "cli-not-installed",
+                    "GeminiHeadlessUnsupportedVersionException" => "cli-version-unsupported",
+                    "GeminiHeadlessQueryException" => "headless-query-failed",
                     "GeminiQuotaAuthorizationRequiredException" => "authorization-required",
                     "GeminiQuotaNoListenerException" => "no-listener",
                     "GeminiQuotaEndpointUnavailableException" => "endpoint-unavailable",

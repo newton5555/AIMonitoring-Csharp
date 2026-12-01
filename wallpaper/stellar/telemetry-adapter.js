@@ -58,12 +58,13 @@
       const selected = settings.quotaSelection?.[provider];
       // Never choose arbitrarily between multiple accounts or quota buckets.
       let sources = frame.quotas.filter(q => q && q.provider === provider && q.health?.state === 'fresh' &&
-        (q.accountVerified === true || (provider === 'codex' && q.sourceId === 'current-cli') || (provider === 'claude' && settings.acceptUnboundClaudeQuota === true) || (provider === 'antigravity' && settings.acceptUnboundAntigravityQuota === true && ['current-cli','statusline','island-cache'].includes(q.sourceId))) &&
+        (q.accountVerified === true || (provider === 'codex' && q.sourceId === 'current-cli') || (provider === 'claude' && settings.acceptUnboundClaudeQuota === true) || (provider === 'antigravity' && settings.acceptUnboundAntigravityQuota === true && ['headless','current-cli','statusline','island-cache'].includes(q.sourceId))) &&
         (!selected?.sourceId || q.sourceId === selected.sourceId));
       // The cache is only a recent fallback, never a second account or a
       // substitute for a valid live reply (including a live empty pool).
       if (provider === 'antigravity') {
-        if (sources.some(q=>q.sourceId==='statusline')) sources = sources.filter(q=>q.sourceId==='statusline');
+        if (sources.some(q=>q.sourceId==='headless')) sources = sources.filter(q=>q.sourceId==='headless');
+        else if (sources.some(q=>q.sourceId==='statusline')) sources = sources.filter(q=>q.sourceId==='statusline');
         else if (sources.some(q=>q.sourceId==='current-cli')) sources = sources.filter(q=>q.sourceId==='current-cli');
       }
       const windows = sources.length === 1 && Array.isArray(sources[0].windows) ? sources[0].windows : [];
@@ -87,7 +88,7 @@
       const displayToday = useAccountToday ? accountToday : (provider === 'codex' && localToday === 0 ? null : localToday);
       agents[provider] = {weeklyRemainingPct, weeklyResetsAt, fiveHourRemainingPct, fiveHourResetsAt,
         quotaFailure: provider === 'antigravity' && sources.length === 0
-          ? (frame.quotas.find(q=>q?.provider==='antigravity' && q.sourceId==='current-cli')?.failureCode ?? null) : null,
+          ? ((frame.quotas.find(q=>q?.provider==='antigravity' && q.sourceId==='headless') ?? frame.quotas.find(q=>q?.provider==='antigravity' && q.sourceId==='current-cli'))?.failureCode ?? null) : null,
         quotaPlan: sources.length === 1 && typeof sources[0].plan === 'string' ? sources[0].plan.slice(0,100) : null,
         quotaSource: sources.length === 1 ? sources[0].sourceId : null,
         quotaObservedAt: sources.length === 1 && time(sources[0].health?.observedAt) !== null ? sources[0].health.observedAt : null,

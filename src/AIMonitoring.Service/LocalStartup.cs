@@ -78,8 +78,8 @@ public static class LocalStartup
                 statusline = Path.Combine(agyHome, "aimonitoring-gemini-quota.json");
             options = (options with { AntigravityAutoDiscover = exe is null, AntigravityIslandCachePath = cache,
                 AntigravityStatuslinePath = statusline }).Validate();
-            logger.LogInformation("AGY official statusline quota: {Enabled}", statusline is not null);
-            logger.LogInformation("AGY Gemini quota: native CLI discovery={Discovery}, Island cache={Cache}; no third-party pool.", exe is null ? "automatic" : "explicit", cache is not null);
+            logger.LogInformation("AGY optional statusline fallback: {Enabled}", statusline is not null);
+            logger.LogInformation("AGY Gemini quota: official headless CLI discovery={Discovery}, Island fallback={Cache}; no script required.", exe is null ? "automatic" : "explicit", cache is not null);
         }
         if (options.ClaudeStatuslinePath is null && options.Agents.ClaudeHome is { } claudeHome)
         {

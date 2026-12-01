@@ -110,7 +110,7 @@ public static class LocalMonitoring
         if (options.ClaudeStatuslinePath is { } path)
             services.AddSingleton<IMonitoringSource>(sp => new ClaudeStatuslineQuotaSource(path, clock: sp.GetRequiredService<TimeProvider>()));
         if (options.AntigravityCurrentExecutable is not null || options.AntigravityAutoDiscover)
-            services.AddSingleton<IMonitoringSource>(sp => new GeminiCliQuotaSource(options.AntigravityCurrentExecutable, sp.GetRequiredService<TimeProvider>()));
+            services.AddSingleton<IMonitoringSource>(sp => new GeminiHeadlessQuotaSource(options.AntigravityCurrentExecutable, sp.GetRequiredService<TimeProvider>()));
         if (options.AntigravityStatuslinePath is { } agyStatusline)
             services.AddSingleton<IMonitoringSource>(sp => new GeminiStatuslineQuotaSource(agyStatusline, sp.GetRequiredService<TimeProvider>()));
         if (options.AntigravityIslandCachePath is { } agyCache)

@@ -132,9 +132,9 @@
       const src = payload.agents[a.id] || {};
       const number = (v, max) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= max ? v : null;
       const stamp = v => typeof v === 'string' && Number.isFinite(Date.parse(v)) ? v : null;
-      a.quotaFailure = ['authorization-required','no-listener','endpoint-unavailable','cache-stale','ambiguous'].includes(src.quotaFailure) ? src.quotaFailure : null;
+      a.quotaFailure = ['cli-not-installed','cli-version-unsupported','headless-query-failed','authorization-required','no-listener','endpoint-unavailable','cache-stale','ambiguous'].includes(src.quotaFailure) ? src.quotaFailure : null;
       a.quotaPlan = typeof src.quotaPlan === 'string' ? src.quotaPlan.slice(0,100) : null;
-      a.quotaSource = ['current-cli','statusline','island-cache'].includes(src.quotaSource) ? src.quotaSource : null;
+      a.quotaSource = ['headless','current-cli','statusline','island-cache'].includes(src.quotaSource) ? src.quotaSource : null;
       a.quotaObservedAt = stamp(src.quotaObservedAt);
       a.quotaAccountVerified = typeof src.quotaAccountVerified === 'boolean' ? src.quotaAccountVerified : null;
       a.weeklyRemainingPct = number(src.weeklyRemainingPct, 100);
@@ -947,9 +947,10 @@
       notes.push('Gemini 模型池');
       if (a.quotaPlan) notes.push(a.quotaPlan);
       if (a.quotaSource === 'island-cache') notes.push('Island 近期缓存');
+      else if (a.quotaSource === 'headless') notes.push('CLI /usage');
       else if (a.quotaSource === 'statusline') notes.push('CLI Statusline');
       else if (a.quotaSource === 'current-cli') notes.push('CLI 当前账户');
-      else notes.push(({'authorization-required':'本地额度接口需授权','no-listener':'未发现 AGY 监听服务','endpoint-unavailable':'本地额度接口不可读','ambiguous':'多个额度源，请选择安装路径'})[a.quotaFailure] || '额度暂不可用');
+      else notes.push(({'cli-not-installed':'未安装 AGY CLI','cli-version-unsupported':'AGY CLI 版本过旧','headless-query-failed':'CLI /usage 查询失败','authorization-required':'本地额度接口需授权','no-listener':'未发现 AGY 监听服务','endpoint-unavailable':'本地额度接口不可读','ambiguous':'多个额度源，请选择安装路径'})[a.quotaFailure] || '额度暂不可用');
       if (a.quotaObservedAt) notes.push(new Date(a.quotaObservedAt).toLocaleString());
       if (a.todayTotalTokens === 0) notes.push('今日无本机记录');
     }
