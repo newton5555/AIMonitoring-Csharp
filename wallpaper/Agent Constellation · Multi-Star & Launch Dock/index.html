@@ -258,6 +258,18 @@
     align-items: center; justify-content: center; background: #020308; color: #dbe7ff;
     padding: 24px; text-align: center;
   }
+  /* Production desktop: configuration and simulated launch controls are preview-only. */
+  body:not(.preview-mode) .top-right,
+  body:not(.preview-mode) .drawer,
+  body:not(.preview-mode) .pop-actions,
+  body:not(.preview-mode) #restoreBtn,
+  body:not(.preview-mode) #eventToast,
+  body:not(.preview-mode) .brand-row { display: none !important; }
+  body:not(.preview-mode):not(.show-summary) .top-left { display: none; }
+  body:not(.preview-mode) .dock-zone { display: none !important; }
+  body:not(.preview-mode) .star-popover { bottom: 26px; }
+  body:not(.preview-mode) .agent-line { font-size: 12px; }
+  body:not(.preview-mode) .top-left { pointer-events: none; }
 </style>
 </head>
 <body>
@@ -381,10 +393,17 @@
   </div>
 </div>
 
+<script src="wallpaper-config.js"></script>
+<script src="telemetry-adapter.js"></script>
 <script>
 (() => {
   'use strict';
 
+  const previewMode = new URLSearchParams(location.hash.slice(1)).get('preview') === '1';
+  document.body.classList.toggle('preview-mode', previewMode);
+  const settings = window.STELLAR_SETTINGS || {};
+  const finite = (value, fallback, min, max) => typeof value === 'number' && Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback;
+  const oneOf = (v, values, fallback) => values.includes(v) ? v : fallback;
   const canvas = document.getElementById('gl');
   const gl = canvas.getContext('webgl2', {
     antialias: true, alpha: false, depth: false, stencil: false,
@@ -491,24 +510,33 @@
       weekly: 48, fiveH: 64, tokens: 214000, rate: 0.28, fiveHRem: 240, weeklyRem: 32, activity: 'idle', phaseOffset: 9.2
     })
   ];
-  const agentById = id => AGENTS.find(a => a.id === id) || AGENTS[0];
+  const agentById = id => AGENTS.find(a => a.id === id);
+  if (!previewMode) for (const a of AGENTS) {
+    Object.assign(a, { weeklyRemainingPct:null, fiveHourRemainingPct:null, todayTotalTokens:null,
+      recentRateNorm:null, fiveHourRemainingMin:null, weeklyRemainingHours:null, activity:'unknown',
+      curWeekly:0.62, curFiveH:0.22, curTokens:0, curRate:0, curUnknown:1,
+      curFiveHOrbKnown:0, curWeeklyOrbKnown:0, fiveHourResetsAt:null, weeklyResetsAt:null });
+  }
 
   const config = {
-    visibleCount: 2,      // Default Phase 1: 2 stars (Codex + Claude Code); supports 1..6
-    starScale: 1.0,
-    offsetY: 0.0,
-    dockMode: 0,          // 0: always visible, 1: auto-fade, 2: hidden
-    particleDensity: 0.80,
-    animSpeed: 1.0,
-    mouseMode: 'attract',
-    quality: 'high',
-    fpsLimit: 60,
-    showIcons: true,
+    visibleCount: finite(settings.visibleCount, 2, 1, previewMode ? 6 : 2) | 0,
+    starScale: finite(settings.starScale, 1, 0.65, 1.30),
+    offsetY: finite(settings.offsetY, 0, -0.2, 0.2),
+    dockMode: previewMode ? 0 : 2,
+    particleDensity: finite(settings.particleDensity, 0.8, 0.25, 1),
+    animSpeed: finite(settings.animSpeed, 1, 0.3, 2),
+    mouseMode: oneOf(settings.mouseMode, ['attract','repel','off'], 'attract'),
+    quality: oneOf(settings.quality, ['low','high','ultra'], 'high'),
+    fpsLimit: finite(settings.fps, 30, 1, 60),
+    showIcons: settings.showIcons === true,
+    showSummary: settings.showSummary === true,
+    showDetails: settings.showDetails !== false,
+    lastTelemetryAt: 0,
+    lastGeneratedAt: -Infinity,
     pureArt: false,
     paused: false,
     focusedId: null,
-    bridgeLaunchHandler: null, // Optional host/bridge callback: (agentId) => Promise<void>
-    lastEventSeq: 0,
+    // Launch integration intentionally deferred. No command execution in this version.
     rotX: 0.20, rotY: 0.0, targetRotX: 0.20, targetRotY: 0.0,
     mouseNDC: [0, 0], mouseActive: 0, mouseTargetActive: 0,
     isDragging: false, dragStartX: 0, dragStartY: 0, dragMoved: false
@@ -521,56 +549,42 @@
   // =========================================================================
   // Backend Bridge & Launch Contract (window.STELLAR_BRIDGE)
   // =========================================================================
+  // Full normalized snapshots replace, never merge, telemetry. No fake quota recovery.
   function applyBackendSnapshot(payload) {
-    if (!payload || typeof payload !== 'object') return;
-    const map = payload.agents || payload;
+    if (!payload || !payload.agents || Array.isArray(payload.agents)) return false;
+    const generated = Date.parse(payload.generatedAt);
+    if (!Number.isFinite(generated) || generated <= config.lastGeneratedAt || generated > Date.now() + 30000) return false;
+    config.lastGeneratedAt = generated;
+    config.lastTelemetryAt = Date.now();
     for (const a of AGENTS) {
-      const src = map[a.id];
-      if (!src) continue;
-      if ('weeklyRemainingPct' in src) a.weeklyRemainingPct = src.weeklyRemainingPct;
-      if ('fiveHourRemainingPct' in src) a.fiveHourRemainingPct = src.fiveHourRemainingPct;
-      if ('todayTotalTokens' in src) a.todayTotalTokens = src.todayTotalTokens;
-      if ('recentRateNorm' in src) a.recentRateNorm = src.recentRateNorm;
-      if ('fiveHourRemainingMin' in src) a.fiveHourRemainingMin = src.fiveHourRemainingMin;
-      if ('weeklyRemainingHours' in src) a.weeklyRemainingHours = src.weeklyRemainingHours;
-      if ('activity' in src) a.activity = src.activity;
+      const src = payload.agents[a.id] || {};
+      const number = (v, max) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= max ? v : null;
+      const stamp = v => typeof v === 'string' && Number.isFinite(Date.parse(v)) ? v : null;
+      a.weeklyRemainingPct = number(src.weeklyRemainingPct, 100);
+      a.fiveHourRemainingPct = number(src.fiveHourRemainingPct, 100);
+      a.todayTotalTokens = number(src.todayTotalTokens, Number.MAX_SAFE_INTEGER);
+      a.recentRateNorm = number(src.recentRateNorm, 1);
+      a.fiveHourResetsAt = stamp(src.fiveHourResetsAt);
+      a.weeklyResetsAt = stamp(src.weeklyResetsAt);
+      a.activity = oneOf(src.activity, ['idle','working','waiting','unknown'], 'unknown');
+      a.fiveHourRemainingMin = a.fiveHourResetsAt ? Math.max(0,(Date.parse(a.fiveHourResetsAt)-Date.now())/60000) : null;
+      a.weeklyRemainingHours = a.weeklyResetsAt ? Math.max(0,(Date.parse(a.weeklyResetsAt)-Date.now())/3600000) : null;
     }
-    if (Array.isArray(payload.events)) {
-      for (const ev of payload.events) {
-        if (ev && typeof ev.seq === 'number' && ev.seq > config.lastEventSeq) {
-          config.lastEventSeq = ev.seq;
-          triggerConfirmedReset(ev.agentId || 'codex', ev.type);
-        }
-      }
-    }
-    renderSummaryRows();
-    renderDock();
-    updatePopover();
+    // Events are animation-only. P8 currently has no confirmed-reset event stream.
+    renderSummaryRows(); renderDock(); updatePopover();
+    return true;
   }
 
   function launchAgent(agentId) {
-    const a = agentById(agentId);
-    // Visual ignition ripple on both dock icon and star core
-    a.igniteTimer = 0.0;
-    const iconBtn = document.querySelector(`.dock-item[data-id="${a.id}"]`);
-    if (iconBtn) {
-      iconBtn.classList.remove('launching');
-      void iconBtn.offsetWidth;
-      iconBtn.classList.add('launching');
-    }
-    if (typeof config.bridgeLaunchHandler === 'function') {
-      config.bridgeLaunchHandler(a.id);
-      showToast(`已向本地桥接服务发送启动指令：${a.name}`);
-    } else {
-      showToast(`启动 ${a.name}（模拟预览 · 接入本地桥接 POST /api/stellar/launch 后将拉起程序）`);
-    }
+    if (previewMode && agentById(agentId)) showToast('程序启动功能暂缓实现');
   }
 
   window.STELLAR_BRIDGE = {
     applySnapshot: applyBackendSnapshot,
-    triggerConfirmedReset,
-    launchAgent,
-    setLaunchHandler(fn) { config.bridgeLaunchHandler = fn; }
+    applyMonitoringFrame(frame) {
+      const adapted = window.STELLAR_TELEMETRY?.adapt(frame, settings);
+      return adapted ? applyBackendSnapshot(adapted) : false;
+    }
   };
 
   window.wallpaperPropertyListener = {
@@ -578,16 +592,18 @@
       if (props.visiblecount) setVisibleCount(parseInt(props.visiblecount.value, 10) || 2);
       if (props.starscale) { config.starScale = Number(props.starscale.value) || 1.0; syncConfigUI(); }
       if (props.offsety) { config.offsetY = Number(props.offsety.value) || 0.0; syncConfigUI(); }
-      if (props.dockmode) setDockMode(parseInt(props.dockmode.value, 10) || 0);
+      if (previewMode && props.dockmode) setDockMode(parseInt(props.dockmode.value, 10) || 0);
       if (props.particledensity) { config.particleDensity = Number(props.particledensity.value) || 0.8; syncConfigUI(); }
       if (props.animspeed) { config.animSpeed = Number(props.animspeed.value) || 1.0; syncConfigUI(); }
       if (props.mousemode) { config.mouseMode = props.mousemode.value; syncConfigUI(); }
       if (props.quality) setQuality(props.quality.value);
       if (props.showicons) { config.showIcons = Boolean(props.showicons.value); syncConfigUI(); }
       if (props.pureart) setPureArt(Boolean(props.pureart.value));
+      if (props.showsummary) { config.showSummary = Boolean(props.showsummary.value); document.body.classList.toggle('show-summary', config.showSummary); }
+      if (props.showdetails) { config.showDetails = Boolean(props.showdetails.value); if (!config.showDetails) clearFocus(); }
     },
     applyGeneralProperties(props) {
-      if (props.fps) config.fpsLimit = Math.max(15, parseInt(props.fps.value, 10) || 60);
+      if (props.fps) config.fpsLimit = Math.max(1, Math.min(60, parseInt(props.fps.value, 10) || 30));
     },
     setPaused(isPaused) { config.paused = Boolean(isPaused); }
   };
@@ -601,21 +617,19 @@
     toastTimer = setTimeout(() => el.classList.remove('show'), 3200);
   }
 
+  // Preview-only scenario buttons. Live data cannot be mutated by these controls.
   function triggerConfirmedReset(agentId, type) {
+    if (!previewMode) return;
     const a = agentById(agentId);
+    if (!a) return;
     if (type === 'fiveHourReset') {
-      const collapsed = a.weeklyRemainingPct !== null && a.weeklyRemainingPct <= 0.5;
-      a.fiveHourRemainingPct = 100; a.fiveHourRemainingMin = 300; a.igniteTimer = 0.0;
-      showToast(collapsed ? `${a.name}：5h 已恢复，但周额度坍缩无法复活` : `${a.name}：5h 重置 · 短期点火`);
-      if (!collapsed) a.activity = 'working';
+      a.fiveHourRemainingPct = 100; a.fiveHourRemainingMin = 300;
+      if (a.weeklyRemainingPct !== null && a.weeklyRemainingPct > 0) a.igniteTimer = 0.0;
     } else if (type === 'weeklyReset') {
       a.weeklyRemainingPct = 100; a.weeklyRemainingHours = 168;
-      if (a.fiveHourRemainingPct === null || a.fiveHourRemainingPct < 50) a.fiveHourRemainingPct = 100;
-      a.activity = 'working'; a.rebirthTimer = 0.0;
-      showToast(`${a.name}：周额度重置 · 核心聚合重生`);
+      if (a.fiveHourRemainingPct !== null && a.fiveHourRemainingPct > 0) a.rebirthTimer = 0.0;
     } else if (type === 'dailyRollover') {
-      a.todayTotalTokens = 0; a.recentRateNorm = 0.06; a.dailyDissipateTimer = 0.0;
-      showToast(`${a.name}：跨日清零 · 外围辐射云消散`);
+      a.todayTotalTokens = 0; a.recentRateNorm = 0; a.dailyDissipateTimer = 0.0;
     }
     renderSummaryRows(); renderDock(); updatePopover();
   }
@@ -1162,7 +1176,8 @@
     const ch = Math.max(1, canvas.clientHeight || window.innerHeight || 720);
     lastClientW = cw; lastClientH = ch;
     const q = QUALITY_PRESETS[config.quality] || QUALITY_PRESETS.high;
-    renderDpr = Math.min(window.devicePixelRatio || 1, q.maxDpr);
+    const cap = { low: [1920,1080], high: [2560,1440], ultra: [3840,2160] }[config.quality] || [2560,1440];
+    renderDpr = Math.min(window.devicePixelRatio || 1, q.maxDpr, cap[0]/cw, cap[1]/ch);
     renderW = Math.max(2, Math.floor(cw * renderDpr * q.scale));
     renderH = Math.max(2, Math.floor(ch * renderDpr * q.scale));
     canvas.width = renderW; canvas.height = renderH;
@@ -1195,9 +1210,9 @@
   const fmtMin = m => m == null ? '未知' : `${Math.floor(m / 60)}h ${String(Math.round(m % 60)).padStart(2, '0')}m`;
   const fmtHr  = h => h == null ? '未知' : `${Math.floor(h / 24)}d ${String(Math.round(h % 24)).padStart(2, '0')}h`;
   function getLifeClass(a) {
-    if (a.weeklyRemainingPct === null && a.fiveHourRemainingPct === null) return 'unknown';
-    if (a.weeklyRemainingPct !== null && a.weeklyRemainingPct <= 0.5) return 'collapsed';
-    if (a.fiveHourRemainingPct !== null && a.fiveHourRemainingPct <= 0.5) return 'dormant';
+    if (a.weeklyRemainingPct === 0) return 'collapsed';
+    if (a.fiveHourRemainingPct === 0) return 'dormant';
+    if (a.weeklyRemainingPct === null || a.fiveHourRemainingPct === null) return 'unknown';
     return 'active';
   }
   function getLifeLabel(a) {
@@ -1205,12 +1220,12 @@
     if (c === 'unknown') return 'Unknown · 待同步';
     if (c === 'collapsed') return 'Collapsed · 引力坍缩';
     if (c === 'dormant') return 'Dormant · 5h休眠';
-    return a.activity === 'idle' ? 'Idle' : (a.activity === 'burst' ? 'Burst' : 'Working');
+    return ({ idle:'Idle', working:'Working', waiting:'Waiting', burst:'Burst' })[a.activity] || 'Unknown';
   }
 
   function renderSummaryRows() {
     const vis = getVisibleAgents();
-    document.getElementById('modeBadge').textContent = `模拟数据 · ${vis.length} 星`;
+    document.getElementById('modeBadge').textContent = previewMode ? `模拟预览 · ${vis.length} 星` : (config.lastTelemetryAt ? '监控数据' : '待连接');
     const box = document.getElementById('agentSummaryRows');
     // Keep top-left minimal: show up to 3 lines cleanly when <=3 stars, compact 2-column grid when 4–6
     box.style.display = vis.length > 3 ? 'grid' : 'flex';
@@ -1219,7 +1234,7 @@
     box.innerHTML = vis.map(a => {
       const w = a.weeklyRemainingPct === null ? '未知' : Math.round(a.weeklyRemainingPct) + '%';
       const f = a.fiveHourRemainingPct === null ? '未知' : Math.round(a.fiveHourRemainingPct) + '%';
-      const t = a.todayTotalTokens === null ? '未知' : Math.round(a.todayTotalTokens / 1000) + 'K';
+      const t = a.todayTotalTokens === null ? '未知' : (a.todayTotalTokens >= 1000000 ? (a.todayTotalTokens / 1000000).toFixed(1) + 'M' : Math.round(a.todayTotalTokens / 1000) + 'K');
       return `<div class="agent-line ${config.focusedId === a.id ? 'focused' : ''}" data-open="${a.id}">
         <span class="name"><span class="dot" style="background:${a.dotHex};box-shadow:0 0 6px ${a.dotHex}"></span>${a.shortName}</span>
         <span>周<strong>${w}</strong></span>
@@ -1264,6 +1279,7 @@
   }
 
   function focusAgent(id) {
+    if ((!previewMode && !config.showDetails) || !agentById(id)) return;
     config.focusedId = id;
     renderSummaryRows();
     renderDock();
@@ -1291,7 +1307,7 @@
 
   // Controls Wiring
   function setVisibleCount(n) {
-    config.visibleCount = Math.max(1, Math.min(6, n));
+    config.visibleCount = Math.max(1, Math.min(previewMode ? 6 : 2, n));
     document.querySelectorAll('#countPill .cnt-btn').forEach(b => b.classList.toggle('active', parseInt(b.dataset.count, 10) === config.visibleCount));
     if (config.focusedId && !getVisibleAgents().some(a => a.id === config.focusedId)) clearFocus();
     renderSummaryRows();
@@ -1354,7 +1370,7 @@
   document.getElementById('btnResetCam').addEventListener('click', () => { config.targetRotX = 0.20; config.targetRotY = 0.0; });
 
   window.addEventListener('keydown', e => {
-    if (e.key === 'h' || e.key === 'H') setPureArt(!config.pureArt);
+    if (previewMode && (e.key === 'h' || e.key === 'H')) setPureArt(!config.pureArt);
     if (e.key === 'Escape') clearFocus();
   });
 
@@ -1393,9 +1409,26 @@
   });
   window.addEventListener('pointerleave', () => { config.mouseTargetActive = 0.0; });
 
+  document.body.classList.toggle('show-summary', config.showSummary);
+  setVisibleCount(config.visibleCount);
+  setDockMode(config.dockMode);
   syncConfigUI();
   renderSummaryRows();
   renderDock();
+  // Recalculate countdowns from absolute timestamps; never fabricate a reset.
+  if (!previewMode) setInterval(() => {
+    const now = Date.now();
+    const expired = config.lastTelemetryAt && (now - config.lastTelemetryAt > 20000 || now - config.lastGeneratedAt > 20000);
+    for (const a of AGENTS) {
+      if (expired) Object.assign(a, { weeklyRemainingPct:null, fiveHourRemainingPct:null, todayTotalTokens:null,
+        recentRateNorm:null, activity:'unknown', fiveHourResetsAt:null, weeklyResetsAt:null });
+      if (a.fiveHourResetsAt && Date.parse(a.fiveHourResetsAt) <= now) { a.fiveHourResetsAt = null; a.fiveHourRemainingPct = null; }
+      if (a.weeklyResetsAt && Date.parse(a.weeklyResetsAt) <= now) { a.weeklyResetsAt = null; a.weeklyRemainingPct = null; }
+      a.fiveHourRemainingMin = a.fiveHourResetsAt ? (Date.parse(a.fiveHourResetsAt)-now)/60000 : null;
+      a.weeklyRemainingHours = a.weeklyResetsAt ? (Date.parse(a.weeklyResetsAt)-now)/3600000 : null;
+    }
+    renderSummaryRows(); updatePopover();
+  }, 1000);
 
   // =========================================================================
   // Main Render Loop (Adaptive 1–6 Star GPU Budget)
@@ -1420,7 +1453,7 @@
     const dt = Math.min(dtMs / 1000, 0.05) || 0.016;
     simTime += dt * config.animSpeed;
 
-    fpsCount++; fpsTimer += dt;
+    fpsCount++; fpsTimer += Math.max(0,dtMs/1000);
     if (fpsTimer >= 0.5) {
       document.getElementById('fpsReadout').textContent = `FPS: ${Math.round(fpsCount / fpsTimer)}`;
       fpsCount = 0; fpsTimer = 0;
@@ -1453,16 +1486,16 @@
       const focusScale = !config.focusedId ? 1.0 : (config.focusedId === a.id ? 1.10 : 0.93);
       a.curScaleBoost = lerp(a.curScaleBoost, focusScale, k);
 
-      const isUnknown = (a.weeklyRemainingPct === null && a.fiveHourRemainingPct === null);
-      const weeklyCollapsed = (a.weeklyRemainingPct !== null && a.weeklyRemainingPct <= 0.5);
-      const fiveHDormant = (a.fiveHourRemainingPct !== null && a.fiveHourRemainingPct <= 0.5);
+      const isUnknown = (a.weeklyRemainingPct === null || a.fiveHourRemainingPct === null);
+      const weeklyCollapsed = (a.weeklyRemainingPct === 0);
+      const fiveHDormant = (a.fiveHourRemainingPct === 0);
 
       a.curWeekly  = lerp(a.curWeekly,  a.weeklyRemainingPct === null ? 0.62 : (a.weeklyRemainingPct / 100), k);
       a.curFiveH   = lerp(a.curFiveH,   weeklyCollapsed ? 0.05 : (a.fiveHourRemainingPct === null ? 0.45 : (a.fiveHourRemainingPct / 100)), k);
-      a.curTokens  = lerp(a.curTokens,  a.todayTotalTokens === null ? 0.28 : Math.min(1.0, a.todayTotalTokens / 765000), k);
-      a.curRate    = lerp(a.curRate,    (weeklyCollapsed || fiveHDormant) ? 0.0 : (a.recentRateNorm ?? 0.22), k);
+      a.curTokens  = lerp(a.curTokens,  a.todayTotalTokens === null ? 0 : Math.min(1, Math.log1p(a.todayTotalTokens / 1000000) / Math.log1p(finite(settings.dailyTokenCeiling, 1000000000, 1000000, 1000000000000) / 1000000)), k);
+      a.curRate    = lerp(a.curRate,    (weeklyCollapsed || fiveHDormant) ? 0.0 : (a.recentRateNorm ?? 0), k);
       a.curUnknown = lerp(a.curUnknown, isUnknown ? 1.0 : 0.0, k);
-      a.curFlowSpeed = lerp(a.curFlowSpeed, (weeklyCollapsed || fiveHDormant) ? 0.20 : isUnknown ? 0.48 : (a.activity === 'idle' ? 0.45 : (a.activity === 'burst' ? 1.85 : 1.0)), k);
+      a.curFlowSpeed = lerp(a.curFlowSpeed, (weeklyCollapsed || fiveHDormant) ? 0.20 : isUnknown ? 0.48 : (a.activity === 'idle' ? 0.45 : (a.activity === 'burst' ? 1.85 : a.activity === 'working' ? 1.0 : 0.35)), k);
 
       const fKnown = a.fiveHourRemainingMin !== null, wKnown = a.weeklyRemainingHours !== null;
       if (fKnown) a.curFiveHProg = lerp(a.curFiveHProg, Math.max(0, Math.min(0.999, 1.0 - a.fiveHourRemainingMin / 300)), k);
