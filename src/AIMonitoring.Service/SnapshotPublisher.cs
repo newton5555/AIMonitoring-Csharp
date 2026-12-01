@@ -6,11 +6,13 @@ namespace AIMonitoring.Service;
 
 public sealed record SourceHealth(string State, DateTimeOffset? ObservedAt, DateTimeOffset? LastAttempt,
     DateTimeOffset? NextRefreshAt, int ConsecutiveFailures);
-public sealed record AgentView(string Provider, int? SessionCount, int? WorkingCount, int? NeedsUserCount,
+public sealed record AgentView(string Provider, SessionActivity Activity, int? SessionCount, int? WorkingCount, int? NeedsUserCount,
     SourceHealth Sessions, SourceHealth Consumption, AgentCollectionCoverage? Coverage,
     ConsumptionTotals? RecordedLifetime, LocalConsumptionStatistics? Statistics, string? StatisticsError);
+public sealed record QuotaWindowView(string Name, string? LimitId, string? Slot, double? UsedPercent,
+    double? RemainingPercent, DateTimeOffset? ResetsAt, double? DurationSeconds);
 public sealed record QuotaView(string Provider, string SourceId, bool AccountVerified, SourceHealth Health,
-    string? Plan, ImmutableArray<QuotaWindow> Windows, SubscriptionCredits? Credits, bool? OrdinaryUsageAllowed,
+    string? Plan, ImmutableArray<QuotaWindowView> Windows, SubscriptionCredits? Credits, bool? OrdinaryUsageAllowed,
     long? AvailableResetCredits);
 public sealed record MonitoringFrame(int ProtocolVersion, DateTimeOffset GeneratedAt, ImmutableArray<AgentView> Agents,
     ImmutableArray<QuotaView> Quotas);
@@ -53,23 +55,34 @@ public sealed class SnapshotPublisher(IMonitoringReader reader, ConsumptionStati
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
                 catch (Exception) { error = "StatisticsUnavailable"; }
             }
-            agents.Add(new(provider, s?.Sessions.Length, s?.Sessions.Count(x => x.Activity == SessionActivity.Working),
+            var sessionHealth = Health(sessions, now, TimeSpan.FromMinutes(1));
+            var activity = sessionHealth.State != "fresh" || s is null ? SessionActivity.Unknown :
+                s.Sessions.Any(x => x.Activity == SessionActivity.Working) ? SessionActivity.Working :
+                s.Sessions.Any(x => x.Activity == SessionActivity.NeedsUser) ? SessionActivity.NeedsUser :
+                s.Sessions.Any(x => x.Activity == SessionActivity.Unknown) ? SessionActivity.Unknown : SessionActivity.Idle;
+            agents.Add(new(provider, activity, s?.Sessions.Length, s?.Sessions.Count(x => x.Activity == SessionActivity.Working),
                 s?.Sessions.Count(x => x.Activity == SessionActivity.NeedsUser),
-                Health(sessions, now, TimeSpan.FromMinutes(1)), Health(usage, now, TimeSpan.FromMinutes(3)),
+                sessionHealth, Health(usage, now, TimeSpan.FromMinutes(3)),
                 u?.Coverage, u?.RecordedConsumption, totals, error));
         }
         var quotas = ImmutableArray.CreateBuilder<QuotaView>();
         foreach (var snapshot in snapshots.Where(s => s.Key.Domain == MonitoringDomain.Subscription))
         {
             var q = snapshot.LastSuccess as SubscriptionObservation;
-            var verified = snapshot.Key.Provider == "codex" && q is not null;
+            var account = snapshot.Key.Provider == "codex"
+                ? options.CodexAccounts?.Accounts.FirstOrDefault(a => a.Enabled && a.AccountKey == snapshot.Key.Subject)
+                : null;
+            var verified = account is not null && q is not null;
             var maxAge = snapshot.Key.Provider == "claude" ? TimeSpan.FromMinutes(10) :
-                TimeSpan.FromSeconds((options.CodexAccounts?.Accounts.FirstOrDefault(a => a.AccountKey == snapshot.Key.Subject)?.IntervalSeconds ?? 300) * 2);
+                TimeSpan.FromSeconds((account?.IntervalSeconds ?? 300) * 2);
             var health = Health(snapshot, now, maxAge);
-            if (health.State == "fresh" && q!.Quotas.Any(w => w.ResetsAt is { } reset && reset <= now))
+            if (health.State == "fresh" && q is not null && q.Quotas.Any(w => w.ResetsAt is { } reset && reset <= now))
                 health = health with { State = "stale" };
             quotas.Add(new(snapshot.Key.Provider, snapshot.Key.Subject, verified, health, q?.Plan,
-                q?.Quotas ?? [], q?.Credits, q?.OrdinaryUsageAllowed, q?.AvailableResetCredits));
+                q?.Quotas.Select(w => new QuotaWindowView(w.Name, w.LimitId, w.Slot, w.UsedPercent,
+                    w.UsedPercent is { } used && double.IsFinite(used) && used is >= 0 and <= 100 ? 100 - used : null,
+                    w.ResetsAt, w.Duration?.TotalSeconds)).ToImmutableArray() ?? [],
+                q?.Credits, q?.OrdinaryUsageAllowed, q?.AvailableResetCredits));
         }
         return new(1, now, agents.ToImmutable(), quotas.ToImmutable());
     }

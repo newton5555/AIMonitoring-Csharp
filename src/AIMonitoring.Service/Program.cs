@@ -18,9 +18,17 @@ try
     if (token is not { Length: >= 32 and <= 256 } || token.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not '-' and not '_'))
         throw new ArgumentException("Set AIMONITORING_API_TOKEN to a random base64url or hex secret (32–256 characters).");
     var secret = SHA256.HashData(Encoding.UTF8.GetBytes(token));
-    var builder = WebApplication.CreateBuilder(Array.Empty<string>());
+    // Do not inherit the local API secret in provider subprocesses or ASP.NET configuration.
+    Environment.SetEnvironmentVariable("AIMONITORING_API_TOKEN", null);
+    var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = [], ContentRootPath = AppContext.BaseDirectory });
     // Explicit loopback listener; never honor arbitrary URL configuration.
-    builder.WebHost.ConfigureKestrel(server => { server.Listen(IPAddress.Loopback, 18765); server.AddServerHeader = false; });
+    builder.WebHost.ConfigureKestrel(server =>
+    {
+        // Replace default endpoint configuration (including environment-supplied Kestrel endpoints).
+        server.Configure(new ConfigurationBuilder().Build(), reloadOnChange: false);
+        server.Listen(IPAddress.Loopback, 18765);
+        server.AddServerHeader = false;
+    });
     builder.Logging.ClearProviders();
     builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
     builder.Services.AddAIMonitoringLocalMonitoring(options);

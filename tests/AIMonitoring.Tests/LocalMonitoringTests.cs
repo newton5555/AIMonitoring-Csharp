@@ -1,0 +1,151 @@
+using System.Collections.Immutable;
+using System.Text.Json;
+using AIMonitoring.Core;
+using AIMonitoring.Runtime;
+using AIMonitoring.Sdk;
+using AIMonitoring.Service;
+using AIMonitoring.Storage;
+using AIMonitoring.Subscriptions;
+using AIMonitoring.Subscriptions.Claude;
+using AIMonitoring.Subscriptions.Codex;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Time.Testing;
+using Xunit;
+
+namespace AIMonitoring.Tests;
+
+public sealed class LocalMonitoringTests : IDisposable
+{
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "aimonitoring-p8-" + Guid.NewGuid().ToString("N"));
+    private static readonly SourceKey Key = new(MonitoringDomain.Agent, "codex", "fixture");
+    private static readonly DateTimeOffset Now = new(2026, 11, 30, 12, 30, 0, TimeSpan.Zero);
+    private string Db => Path.Combine(_dir, "usage.db");
+    private LocalMonitoringOptions Options => new(new(Db, Path.Combine(_dir, "codex"), Path.Combine(_dir, "claude"), "fixture"),
+        ClaudeStatuslinePath: Path.Combine(_dir, "capture.json"), TimeZoneId: "UTC");
+
+    [Fact]
+    public void UnifiedHostRegistersIndependentSourcesAndSingleRuntime()
+    {
+        Directory.CreateDirectory(Options.Agents.CodexHome!);
+        Directory.CreateDirectory(Options.Agents.ClaudeHome!);
+        var exe = Environment.ProcessPath!;
+        var opts = Options with
+        {
+            CodexAccounts = new([new(new string('A', 64), exe, Options.Agents.CodexHome!)]),
+            QuotaHistoryPath = Path.Combine(_dir, "quota.db")
+        };
+        var builder = Microsoft.Extensions.Hosting.Host.CreateApplicationBuilder();
+        builder.Services.AddAIMonitoringLocalMonitoring(opts);
+        using var host = builder.Build();
+        var sources = host.Services.GetServices<IMonitoringSource>().ToArray();
+        Assert.Equal(6, sources.Length);
+        Assert.Equal(6, sources.Select(x => x.Key).Distinct().Count());
+        Assert.Equal(4, sources.Count(x => x.Key.Domain == MonitoringDomain.Agent));
+        Assert.Single(sources.OfType<RecordedSubscriptionSource>());
+        var passive = Assert.Single(sources.OfType<ClaudeStatuslineQuotaSource>());
+        Assert.False((IMonitoringSource)passive is ISubscriptionSource);
+        Assert.Single(host.Services.GetServices<IHostedService>().OfType<MonitoringRuntime>());
+        Assert.Same(host.Services.GetRequiredService<IConsumptionStore>(), host.Services.GetRequiredService<IConsumptionQueryReader>());
+        // Do not start this host: the executable is only a fixture for path validation.
+    }
+
+    [Fact]
+    public void ConfigurationRejectsPathCollisionsAndUnknownJsonFields()
+    {
+        Assert.Throws<ArgumentException>(() => (Options with { ClaudeStatuslinePath = Db }).Validate());
+        Assert.Throws<ArgumentException>(() => (Options with { Agents = Options.Agents with { DatabasePath = "relative.db" } }).Validate());
+        Assert.Throws<ArgumentException>(() => (Options with { CodexAccounts = new([new(new string('A', 64), Environment.ProcessPath!, Options.Agents.CodexHome!)]) }).Validate());
+        Directory.CreateDirectory(_dir);
+        var path = Path.Combine(_dir, "monitoring.local.json");
+        File.WriteAllText(path, """{"agents":{"databasePath":"x"},"unsupported":true}""");
+        Assert.Throws<JsonException>(() => LocalMonitoringOptions.Load(path));
+    }
+
+    [Theory]
+    [InlineData(2026, 4, 5, 25)]
+    [InlineData(2026, 10, 4, 23)]
+    public void SydneyDayLengthReflectsDstTransitions(int year, int month, int day, int hours)
+    {
+        var zone = TimeZoneInfo.FindSystemTimeZoneById("Australia/Sydney");
+        var date = new DateOnly(year, month, day);
+        var from = ConsumptionStatistics.StartOfDay(date, zone);
+        var to = ConsumptionStatistics.StartOfDay(date.AddDays(1), zone);
+        Assert.Equal(TimeSpan.FromHours(hours), to - from);
+    }
+
+    [Fact]
+    public void LocalDayRollingWindowsAndCacheSubsetsUseEventTime()
+    {
+        var store = new SqliteConsumptionStore(Db);
+        var zone = TimeZoneInfo.CreateCustomTimeZone("fixture-plus-eight", TimeSpan.FromHours(8), "fixture", "fixture");
+        var midnight = ConsumptionStatistics.StartOfDay(new DateOnly(2026, 11, 30), zone);
+        var events = new ConsumptionEvent[]
+        {
+            new("yesterday", midnight.AddTicks(-1), "s", "m", 5, 2),
+            new("today", midnight, "s", "m", 100, 10, 20, 5) { CacheCreationTokens = 30, CacheCreationOneHourTokens = 10 },
+            new("five", Now.AddMinutes(-4), "s", "m", 40, 4, 10, 1) { CacheCreationTokens = 0, CacheCreationOneHourTokens = 0 },
+            new("minute", Now.AddSeconds(-40), "s", "m", 20, 2, 5, 1) { CacheCreationTokens = 0, CacheCreationOneHourTokens = 0 },
+            new("future", Now, "s", "m", 999, 999)
+        };
+        store.Commit(new(Key, "fixture"), 0, "file", 10, new string('A', 64), events);
+        var statistics = new ConsumptionStatistics(store, new FakeTimeProvider(Now), zone);
+        var result = statistics.Read(Key);
+        Assert.Equal(new DateOnly(2026, 11, 30), result.LocalDate);
+        Assert.Equal(midnight, result.Today.FromInclusive);
+        Assert.Equal(176L, result.Today.TotalTokens);
+        Assert.Equal(7L, result.Yesterday.TotalTokens);
+        Assert.Equal(176L, result.WeekToDate.TotalTokens);
+        Assert.Equal(22L, result.LastMinute.TotalTokens);
+        Assert.Equal(66L, result.LastFiveMinutes.TotalTokens);
+        Assert.Equal(66L, result.LastHour.TotalTokens);
+        Assert.Equal(35L, result.Today.Totals.CachedInputTokens);
+        Assert.Equal(30L, result.Today.Totals.CacheCreationTokens);
+        Assert.Equal(10L, result.Today.Totals.CacheCreationOneHourTokens);
+        Assert.Equal(0L, statistics.Read(Key, midnight).Today.TotalTokens);
+        Assert.Throws<ArgumentException>(() => statistics.Read(Key with { Domain = MonitoringDomain.Subscription }));
+    }
+
+    [Fact]
+    public void ApiProjectionPreservesUnboundAndStaleQuotasAndOmitsPrivateSessionData()
+    {
+        var store = new SqliteConsumptionStore(Db);
+        var opts = Options with
+        {
+            CodexAccounts = new([new(new string('A', 64), Environment.ProcessPath!, Options.Agents.CodexHome!)]),
+            QuotaHistoryPath = Path.Combine(_dir, "quota.db")
+        };
+        var clock = new FakeTimeProvider(Now);
+        var publisher = new SnapshotPublisher(new EmptyReader(), new(store, clock, TimeZoneInfo.Utc), opts, clock);
+        var session = new AgentObservation(Now, [new("private-session", "private-project", SessionActivity.Working)], null, null);
+        var usage = new AgentObservation(Now, [], 0, 0) { RecordedConsumption = new(0, 0, 0, null, null), Coverage = new(4, 0, 1) };
+        var quota = new SubscriptionObservation(Now, "fixture", [new("weekly", 30, Now.AddDays(1)) { Duration = TimeSpan.FromDays(7) }], null, null);
+        var frame = publisher.Build([
+            new(Key with { Subject = "fixture/sessions" }, session, Now, null, 1),
+            new(Key, usage, Now, null, 1),
+            new(new(MonitoringDomain.Subscription, "codex", new string('A', 64)), quota, Now, null, 1),
+            new(new(MonitoringDomain.Subscription, "claude", "statusline/local"), quota with { ObservedAt = Now.AddMinutes(-11) }, Now, null, 1)
+        ], Now);
+        var codex = frame.Agents.Single(a => a.Provider == "codex");
+        Assert.Equal(SessionActivity.Working, codex.Activity);
+        Assert.Equal(1, codex.SessionCount);
+        Assert.Equal(1, codex.Coverage!.DeferredFiles);
+        Assert.NotNull(codex.Statistics);
+        Assert.Equal(SessionActivity.Unknown, frame.Agents.Single(a => a.Provider == "claude").Activity);
+        var bound = frame.Quotas.Single(q => q.Provider == "codex");
+        Assert.True(bound.AccountVerified);
+        Assert.Equal(70d, Assert.Single(bound.Windows).RemainingPercent);
+        var unbound = frame.Quotas.Single(q => q.Provider == "claude");
+        Assert.False(unbound.AccountVerified);
+        Assert.Equal("stale", unbound.Health.State);
+        var json = JsonSerializer.Serialize(frame);
+        Assert.DoesNotContain("private-session", json);
+        Assert.DoesNotContain("private-project", json);
+    }
+
+    private sealed class EmptyReader : IMonitoringReader
+    {
+        public ImmutableArray<SourceSnapshot> Read() => [];
+    }
+    public void Dispose() { if (Directory.Exists(_dir)) Directory.Delete(_dir, recursive: true); }
+}
