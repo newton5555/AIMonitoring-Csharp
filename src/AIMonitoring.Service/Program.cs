@@ -1,4 +1,5 @@
 using System.Net;
+using System.Diagnostics;
 using System.Text.Json.Serialization;
 using AIMonitoring.Sdk;
 using AIMonitoring.Service;
@@ -11,19 +12,24 @@ try
         Console.WriteLine("Created local configuration. Review it before starting monitoring; quota sources are opt-in.");
         return 0;
     }
+    var automatic = args.Length == 0 || args is ["--auto", _];
     var supervised = args is [_, "--stop-on-stdin-close"];
-    if (args.Length != 1 && !supervised)
+    if (!automatic && args.Length != 1 && !supervised)
     {
-        Console.Error.WriteLine("Usage: AIMonitoring.Service <absolute local config path> [--stop-on-stdin-close] | --init <absolute local config path>");
+        Console.Error.WriteLine("Usage: AIMonitoring.Service [--auto <local config path>] | <absolute local config path> [--stop-on-stdin-close] | --init <absolute local config path>");
         return 2;
     }
     if (supervised && !Console.IsInputRedirected)
         throw new ArgumentException("Supervised mode requires redirected stdin.");
-    var options = LocalMonitoringOptions.Load(args[0]);
-    var access = new LocalApiAccess(Environment.GetEnvironmentVariable("AIMONITORING_API_TOKEN"),
-        Environment.GetEnvironmentVariable("AIMONITORING_BROWSER_ORIGINS"));
+    var suppliedKey = Environment.GetEnvironmentVariable("AIMONITORING_API_TOKEN");
     // Do not inherit the local API secret in provider subprocesses or ASP.NET configuration.
     Environment.SetEnvironmentVariable("AIMONITORING_API_TOKEN", null);
+    var key = suppliedKey ?? LocalStartup.GetOrCreateKey(LocalStartup.StateDirectory);
+    var access = new LocalApiAccess(key, Environment.GetEnvironmentVariable("AIMONITORING_BROWSER_ORIGINS"));
+    var configPath = args.Length == 0 ? LocalStartup.DefaultConfig : automatic ? Path.GetFullPath(args[1]) : args[0];
+    var options = automatic ? await LocalStartup.PrepareAsync(configPath, true) : LocalMonitoringOptions.Load(configPath);
+    var pairing = new WallpaperPairing();
+    var sessions = new WallpaperSessionStore(key, suppliedKey is null ? LocalStartup.StateDirectory : null);
     var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = [], ContentRootPath = AppContext.BaseDirectory });
     builder.WebHost.ConfigureKestrel(server =>
     {
@@ -42,6 +48,8 @@ try
     builder.Services.AddSingleton<HistoryEndpoint>();
     builder.Services.AddSingleton<QuotaHistoryEndpoint>();
     builder.Services.AddSingleton(access);
+    builder.Services.AddSingleton(pairing);
+    builder.Services.AddSingleton(sessions);
     builder.Services.AddSingleton<WallpaperEndpoint>();
     await using var app = builder.Build();
     app.Use(async (context, next) =>
@@ -61,7 +69,20 @@ try
         SnapshotStream stream, IHostApplicationLifetime lifetime) =>
         stream.SendAsync(context, publisher, lifetime.ApplicationStopping));
     Console.WriteLine("AIMonitoring local API: http://127.0.0.1:18765/api/v1/snapshot (Bearer authentication required)");
-    Console.WriteLine("STELLAR: http://127.0.0.1:18765/wallpaper/setup");
+    Console.WriteLine("STELLAR: http://127.0.0.1:18765/wallpaper/");
+    if (automatic && OperatingSystem.IsWindows())
+    {
+        app.Lifetime.ApplicationStarted.Register(() =>
+        {
+            try
+            {
+                var url = "http://127.0.0.1:18765/wallpaper/setup#pair=" + pairing.Issue();
+                using var browser = Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+                Console.WriteLine("Opened STELLAR with one-time local authorization.");
+            }
+            catch (Exception) { Console.WriteLine("Could not open browser automatically. Use the setup page with your local key."); }
+        });
+    }
     if (supervised)
     {
         // Explicit parent-owned pipe. A blocked console read never occupies a hosted-service shutdown task.

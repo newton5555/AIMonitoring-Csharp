@@ -14,3 +14,16 @@ form.addEventListener('submit',async e=>{
 document.getElementById('disconnect').addEventListener('click',async()=>{
   try{const r=await fetch('/wallpaper/disconnect',{method:'POST',credentials:'same-origin',headers:{'X-Stellar-Client':'1'}});status.textContent=r.ok?'已断开此浏览器的壁纸授权。':'断开失败。';}catch{status.textContent='服务不可用。';}
 });
+
+// Native bootstrap: consume the fragment once, remove it before making any request.
+(async () => {
+  const pair = new URLSearchParams(location.hash.slice(1)).get('pair');
+  if (!pair) return;
+  history.replaceState(null,'',location.pathname);
+  try {
+    const response = await fetch('/wallpaper/pair',{method:'POST',credentials:'same-origin',
+      headers:{'X-Stellar-Client':'1','X-Stellar-Pair':pair}});
+    if (response.ok) location.replace('/wallpaper/');
+    else status.textContent = '自动授权未完成，请重新启动自动模式或使用本地 API 密钥。';
+  } catch { status.textContent = '无法连接本地服务。'; }
+})();

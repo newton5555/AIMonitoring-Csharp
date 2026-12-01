@@ -1,0 +1,115 @@
+using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using AIMonitoring.Sdk;
+using AIMonitoring.Subscriptions.Codex;
+
+namespace AIMonitoring.Service;
+
+/// <summary>Windows-first local bootstrap. No provider credential extraction or login mutation.</summary>
+public static class LocalStartup
+{
+    public static string StateDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AIMonitoring");
+    public static string DefaultConfig => Path.Combine(StateDirectory, "monitoring.local.json");
+    public static string GetOrCreateKey(string directory)
+    {
+        Directory.CreateDirectory(directory);
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        var path = Path.Combine(directory, "api-key");
+        if (!File.Exists(path))
+        {
+            var key = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+            var temp = Path.Combine(directory, ".key-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temp, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+                    using var writer = new StreamWriter(stream);
+                    writer.Write(key);
+                }
+                try { File.Move(temp, path, false); }
+                catch (IOException) when (File.Exists(path)) { }
+            }
+            finally { if (File.Exists(temp)) File.Delete(temp); }
+        }
+        if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) throw new IOException("Invalid local key file.");
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        if (new FileInfo(path).Length != 64) throw new InvalidDataException("Invalid local key.");
+        var result = File.ReadAllText(path);
+        if (result.Length != 64 || !result.All(Uri.IsHexDigit)) throw new InvalidDataException("Invalid local key.");
+        return result;
+    }
+
+    public static async Task<LocalMonitoringOptions> PrepareAsync(string path, bool discover)
+    {
+        if (!File.Exists(path)) LocalConfigInitializer.WriteDefaults(path);
+        var options = LocalMonitoringOptions.Load(path);
+        if (!discover || options.CodexAccounts is not null || options.Agents.CodexHome is not { } home) return options;
+        var executable = FindCodex();
+        if (executable is null) { Console.WriteLine("Codex quota: native CLI not discovered."); return options; }
+        try
+        {
+            var reading = await new CodexAppServerQuotaClient(executable, home).ReadAsync();
+            if (reading.AccountKey is not { } key || reading.Observation.Quotas.Length == 0)
+            { Console.WriteLine("Codex quota: no identity-bound subscription response."); return options; }
+            // Runtime-only auto-discovery; do not change explicitly configured accounts or local files.
+            Console.WriteLine("Codex quota: current CLI account discovered.");
+            return (options with
+            {
+                CodexAccounts = new([new(key, executable, home)]),
+                QuotaHistoryPath = options.QuotaHistoryPath ?? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, "quota.db")
+            }).Validate();
+        }
+        catch (Exception ex) { Console.WriteLine("Codex quota unavailable: " + ex.GetType().Name); return options; }
+    }
+
+    public static string? FindCodex()
+    {
+        // Explicit absolute override wins. Do not execute cmd/ps1 shims or search the current directory.
+        var configured = Environment.GetEnvironmentVariable("AIMONITORING_CODEX_EXE");
+        if (!string.IsNullOrWhiteSpace(configured))
+            return Path.IsPathFullyQualified(configured) && File.Exists(configured) &&
+                (!OperatingSystem.IsWindows() || Path.GetExtension(configured).Equals(".exe", StringComparison.OrdinalIgnoreCase)) ? configured : null;
+        var name = OperatingSystem.IsWindows() ? "codex.exe" : "codex";
+        var candidates = new List<string>();
+        if (OperatingSystem.IsWindows())
+        {
+            var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            candidates.Add(Path.Combine(local, "Programs", "OpenAI", "Codex", "resources", name));
+            var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "WindowsApps");
+            try
+            {
+                candidates.AddRange(Directory.EnumerateDirectories(root, "OpenAI.Codex_*")
+                    .OrderByDescending(x => Directory.GetLastWriteTimeUtc(x))
+                    .Select(x => Path.Combine(x, "app", "resources", name)));
+            }
+            catch (UnauthorizedAccessException) { }
+            catch (IOException) { }
+            // WindowsApps root can deny enumeration even though the registered package is executable.
+            if (!candidates.Any(File.Exists))
+            {
+                try
+                {
+                    var powershell = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe");
+                    var start = new ProcessStartInfo(powershell) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+                    foreach (var arg in new[] { "-NoProfile", "-NonInteractive", "-Command", "Get-AppxPackage -Name OpenAI.Codex | ForEach-Object { Join-Path $_.InstallLocation 'app\\resources\\codex.exe' }" }) start.ArgumentList.Add(arg);
+                    using var child = Process.Start(start);
+                    if (child is not null)
+                    {
+                        var output = child.StandardOutput.ReadToEndAsync();
+                        var error = child.StandardError.ReadToEndAsync();
+                        if (child.WaitForExit(5000) && child.ExitCode == 0)
+                            candidates.AddRange(output.GetAwaiter().GetResult().Split(['\r','\n'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
+                        else if (!child.HasExited) child.Kill(entireProcessTree:true);
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or System.ComponentModel.Win32Exception or InvalidOperationException) { }
+            }
+        }
+        foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            if (Path.IsPathFullyQualified(dir)) candidates.Add(Path.Combine(dir, name));
+        return candidates.FirstOrDefault(x => Path.IsPathFullyQualified(x) && File.Exists(x));
+    }
+}

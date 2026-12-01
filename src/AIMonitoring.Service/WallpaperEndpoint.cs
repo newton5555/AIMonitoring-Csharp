@@ -7,13 +7,10 @@ namespace AIMonitoring.Service;
 
 /// <summary>Fixed local asset allowlist plus short-lived, read-only browser sessions.
 /// The regular API never accepts these cookies. No filesystem paths or launch commands are exposed.</summary>
-public sealed class WallpaperEndpoint(LocalApiAccess access, SnapshotPublisher publisher)
+public sealed class WallpaperEndpoint(LocalApiAccess access, SnapshotPublisher publisher, WallpaperPairing pairing, WallpaperSessionStore sessions)
 {
     private const string Cookie = "StellarSession";
     private const string Origin = "http://127.0.0.1:18765";
-    private static readonly TimeSpan Lifetime = TimeSpan.FromHours(24);
-    private readonly object _gate = new();
-    private readonly Dictionary<string, DateTimeOffset> _sessions = new(StringComparer.Ordinal);
     private static readonly IReadOnlyDictionary<string, (string Name, string Type)> Assets =
         new Dictionary<string, (string, string)>(StringComparer.Ordinal)
         {
@@ -50,24 +47,18 @@ public sealed class WallpaperEndpoint(LocalApiAccess access, SnapshotPublisher p
             await stream.CopyToAsync(res.Body, context.RequestAborted);
             return;
         }
-        if (path is not ("/wallpaper/session" or "/wallpaper/disconnect" or "/wallpaper/telemetry"))
+        if (path is not ("/wallpaper/session" or "/wallpaper/pair" or "/wallpaper/disconnect" or "/wallpaper/telemetry"))
         { res.StatusCode = 404; return; }
         if (req.QueryString.HasValue || req.Headers["X-Stellar-Client"].ToString() != "1")
         { res.StatusCode = 403; return; }
-        if (path == "/wallpaper/session" && HttpMethods.IsPost(req.Method))
+        if ((path is "/wallpaper/session" or "/wallpaper/pair") && HttpMethods.IsPost(req.Method))
         {
             if (req.Headers.Origin.ToString() != Origin) { res.StatusCode = 403; return; }
-            if (!access.MatchesBearer(req.Headers.Authorization.ToString())) { res.StatusCode = 401; return; }
-            var session = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
-            lock (_gate)
-            {
-                var now = DateTimeOffset.UtcNow;
-                foreach (var expired in _sessions.Where(x => x.Value <= now).Select(x => x.Key).ToArray())
-                    _sessions.Remove(expired);
-                Revoke(req.Cookies[Cookie]);
-                if (_sessions.Count >= 16) { res.StatusCode = 429; return; }
-                _sessions[Hash(session)] = now + Lifetime;
-            }
+            if (path == "/wallpaper/session" ? !access.MatchesBearer(req.Headers.Authorization.ToString()) :
+                !pairing.Redeem(req.Headers["X-Stellar-Pair"].ToString()))
+            { res.StatusCode = 401; return; }
+            var session = sessions.Create(req.Cookies[Cookie]);
+            if (session is null) { res.StatusCode = 429; return; }
             res.Cookies.Append(Cookie, session, Options());
             res.StatusCode = 204;
             return;
@@ -75,19 +66,14 @@ public sealed class WallpaperEndpoint(LocalApiAccess access, SnapshotPublisher p
         if (path == "/wallpaper/disconnect" && HttpMethods.IsPost(req.Method))
         {
             if (req.Headers.Origin.ToString() != Origin) { res.StatusCode = 403; return; }
-            lock (_gate) Revoke(req.Cookies[Cookie]);
+            sessions.Revoke(req.Cookies[Cookie]);
             res.Cookies.Delete(Cookie, Options());
             res.StatusCode = 204;
             return;
         }
         if (path == "/wallpaper/telemetry" && HttpMethods.IsGet(req.Method))
         {
-            var session = req.Cookies[Cookie];
-            lock (_gate)
-            {
-                if (session is not { Length: 64 } || !_sessions.TryGetValue(Hash(session), out var until) || until <= DateTimeOffset.UtcNow)
-                { res.StatusCode = 401; return; }
-            }
+            if (!sessions.IsValid(req.Cookies[Cookie])) { res.StatusCode = 401; return; }
             var frame = publisher.Latest;
             if (frame is null) { res.StatusCode = 503; return; }
             await res.WriteAsJsonAsync(frame, cancellationToken: context.RequestAborted);
@@ -98,12 +84,7 @@ public sealed class WallpaperEndpoint(LocalApiAccess access, SnapshotPublisher p
     private static CookieOptions Options() => new()
     {
         HttpOnly = true, SameSite = SameSiteMode.Strict, Path = "/wallpaper",
-        MaxAge = Lifetime, IsEssential = true
+        MaxAge = WallpaperSessionStore.Lifetime, IsEssential = true
         // HTTP loopback only; not a remote TLS deployment.
     };
-    private static string Hash(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
-    private void Revoke(string? session)
-    {
-        if (session is { Length: 64 }) _sessions.Remove(Hash(session));
-    }
 }
