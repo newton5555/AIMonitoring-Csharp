@@ -40,12 +40,15 @@ try
     builder.Services.AddHostedService(sp => sp.GetRequiredService<SnapshotPublisher>());
     builder.Services.AddSingleton<SnapshotStream>();
     builder.Services.AddSingleton<HistoryEndpoint>();
+    builder.Services.AddSingleton<QuotaHistoryEndpoint>();
     await using var app = builder.Build();
     app.Use(access.InvokeAsync);
     app.MapGet("/api/v1/snapshot", (SnapshotPublisher publisher) =>
         publisher.Latest is { } snapshot ? Results.Ok(snapshot) : Results.StatusCode(503));
     app.MapGet("/api/v1/consumption/{provider}/days", (HttpContext context, HistoryEndpoint history,
         string provider, string? from, string? to) => history.ReadAsync(context, provider, from, to));
+    app.MapGet("/api/v1/quotas/history", (HttpContext context, QuotaHistoryEndpoint history) =>
+        history.ReadAsync(context));
     app.MapGet("/api/v1/stream", (HttpContext context, SnapshotPublisher publisher,
         SnapshotStream stream, IHostApplicationLifetime lifetime) =>
         stream.SendAsync(context, publisher, lifetime.ApplicationStopping));

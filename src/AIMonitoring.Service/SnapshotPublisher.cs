@@ -10,7 +10,12 @@ public sealed record AgentView(string Provider, SessionActivity Activity, int? S
     SourceHealth Sessions, SourceHealth Consumption, AgentCollectionCoverage? Coverage,
     ConsumptionTotals? RecordedLifetime, LocalConsumptionStatistics? Statistics, string? StatisticsError);
 public sealed record QuotaWindowView(string Name, string? LimitId, string? Slot, double? UsedPercent,
-    double? RemainingPercent, DateTimeOffset? ResetsAt, double? DurationSeconds);
+    double? RemainingPercent, DateTimeOffset? ResetsAt, double? DurationSeconds)
+{
+    public static QuotaWindowView From(QuotaWindow window) => new(window.Name, window.LimitId, window.Slot,
+        window.UsedPercent, window.UsedPercent is { } used && double.IsFinite(used) && used is >= 0 and <= 100 ? 100 - used : null,
+        window.ResetsAt, window.Duration?.TotalSeconds);
+}
 public sealed record QuotaView(string Provider, string SourceId, bool AccountVerified, SourceHealth Health,
     string? Plan, ImmutableArray<QuotaWindowView> Windows, SubscriptionCredits? Credits, bool? OrdinaryUsageAllowed,
     long? AvailableResetCredits);
@@ -79,9 +84,7 @@ public sealed class SnapshotPublisher(IMonitoringReader reader, ConsumptionStati
             if (health.State == "fresh" && q is not null && q.Quotas.Any(w => w.ResetsAt is { } reset && reset <= now))
                 health = health with { State = "stale" };
             quotas.Add(new(snapshot.Key.Provider, snapshot.Key.Subject, verified, health, q?.Plan,
-                q?.Quotas.Select(w => new QuotaWindowView(w.Name, w.LimitId, w.Slot, w.UsedPercent,
-                    w.UsedPercent is { } used && double.IsFinite(used) && used is >= 0 and <= 100 ? 100 - used : null,
-                    w.ResetsAt, w.Duration?.TotalSeconds)).ToImmutableArray() ?? [],
+                q?.Quotas.Select(QuotaWindowView.From).ToImmutableArray() ?? [],
                 q?.Credits, q?.OrdinaryUsageAllowed, q?.AvailableResetCredits));
         }
         return new(1, now, agents.ToImmutable(), quotas.ToImmutable());
