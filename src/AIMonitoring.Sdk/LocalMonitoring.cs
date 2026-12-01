@@ -2,6 +2,7 @@ using AIMonitoring.Core;
 using AIMonitoring.Storage;
 using AIMonitoring.Subscriptions;
 using AIMonitoring.Subscriptions.Claude;
+using AIMonitoring.Subscriptions.Antigravity;
 using AIMonitoring.Subscriptions.Codex;
 using Microsoft.Extensions.DependencyInjection;
 using System.Text.Json;
@@ -14,7 +15,9 @@ namespace AIMonitoring.Sdk;
 public sealed record LocalMonitoringOptions(LocalAgentOptions Agents,
     CodexAccountsConfiguration? CodexAccounts = null, string? QuotaHistoryPath = null,
     string? ClaudeStatuslinePath = null, string? TimeZoneId = null,
-    string? CodexCurrentExecutable = null)
+    string? CodexCurrentExecutable = null, string? AntigravityCurrentExecutable = null,
+    string? AntigravityIslandCachePath = null, bool AntigravityAutoDiscover = false,
+    string? AntigravityStatuslinePath = null)
 {
     public static LocalMonitoringOptions Load(string path)
     {
@@ -44,15 +47,24 @@ public sealed record LocalMonitoringOptions(LocalAgentOptions Agents,
         var history = OptionalAbsolute(QuotaHistoryPath);
         var claude = OptionalAbsolute(ClaudeStatuslinePath);
         var current = OptionalAbsolute(CodexCurrentExecutable);
+        var agy = OptionalAbsolute(AntigravityCurrentExecutable);
+        var agyCache = OptionalAbsolute(AntigravityIslandCachePath);
+        var agyStatusline = OptionalAbsolute(AntigravityStatuslinePath);
+        if (agy is not null && (!File.Exists(agy) ||
+            (OperatingSystem.IsWindows() && !Path.GetExtension(agy).Equals(".exe", StringComparison.OrdinalIgnoreCase)) ||
+            Path.GetFileNameWithoutExtension(agy).ToLowerInvariant() is not ("agy" or "antigravity" or "antigravity-cli")))
+            throw new ArgumentException("Use the installed native AGY CLI executable.");
+        if ((agy is not null || agyCache is not null || agyStatusline is not null || AntigravityAutoDiscover) && !agents.IsEnabled("antigravity"))
+            throw new ArgumentException("Enable local AGY monitoring before its quota sources.");
         if (current is not null && (agents.CodexHome is null || accounts is not null))
             throw new ArgumentException("Current CLI quota requires a Codex home and no explicit account list.");
         if (accounts is not null && accounts.Accounts.Any(a => a.Enabled) && history is null)
             throw new ArgumentException("Enabled Codex accounts require a separate quota history path.");
         var paths = new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
-        foreach (var path in new[] { agents.DatabasePath, history, claude })
+        foreach (var path in new[] { agents.DatabasePath, history, claude, agyCache, agyStatusline })
             if (path is not null && !paths.Add(path)) throw new ArgumentException("Usage, quota history and capture files must be distinct.");
         _ = ResolveTimeZone();
-        return this with { Agents = agents, CodexAccounts = accounts, QuotaHistoryPath = history, ClaudeStatuslinePath = claude, CodexCurrentExecutable = current };
+        return this with { Agents = agents, CodexAccounts = accounts, QuotaHistoryPath = history, ClaudeStatuslinePath = claude, CodexCurrentExecutable = current, AntigravityCurrentExecutable = agy, AntigravityIslandCachePath = agyCache, AntigravityStatuslinePath = agyStatusline };
     }
 
     public TimeZoneInfo ResolveTimeZone() => TimeZoneId is null ? TimeZoneInfo.Local : TimeZoneInfo.FindSystemTimeZoneById(TimeZoneId);
@@ -97,6 +109,12 @@ public static class LocalMonitoring
                 new CodexAppServerQuotaClient(executable, options.Agents.CodexHome!, clock: sp.GetRequiredService<TimeProvider>())));
         if (options.ClaudeStatuslinePath is { } path)
             services.AddSingleton<IMonitoringSource>(sp => new ClaudeStatuslineQuotaSource(path, clock: sp.GetRequiredService<TimeProvider>()));
+        if (options.AntigravityCurrentExecutable is not null || options.AntigravityAutoDiscover)
+            services.AddSingleton<IMonitoringSource>(sp => new GeminiCliQuotaSource(options.AntigravityCurrentExecutable, sp.GetRequiredService<TimeProvider>()));
+        if (options.AntigravityStatuslinePath is { } agyStatusline)
+            services.AddSingleton<IMonitoringSource>(sp => new GeminiStatuslineQuotaSource(agyStatusline, sp.GetRequiredService<TimeProvider>()));
+        if (options.AntigravityIslandCachePath is { } agyCache)
+            services.AddSingleton<IMonitoringSource>(sp => new GeminiIslandQuotaSource(agyCache, sp.GetRequiredService<TimeProvider>()));
         return services;
     }
 }

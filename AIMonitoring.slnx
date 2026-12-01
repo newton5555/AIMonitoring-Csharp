@@ -14,6 +14,7 @@
   <Project Path="src/AIMonitoring.Agents.Claude/AIMonitoring.Agents.Claude.csproj" />
   <Project Path="src/AIMonitoring.Agents.Antigravity/AIMonitoring.Agents.Antigravity.csproj" />
   <Project Path="src/AIMonitoring.Subscriptions.Claude/AIMonitoring.Subscriptions.Claude.csproj" />
+  <Project Path="src/AIMonitoring.Subscriptions.Antigravity/AIMonitoring.Subscriptions.Antigravity.csproj" />
   <Project Path="src/AIMonitoring.Sdk/AIMonitoring.Sdk.csproj" />
   <Project Path="src/AIMonitoring.Service/AIMonitoring.Service.csproj" />
   <Project Path="tools/AIMonitoring.Service.Probe/AIMonitoring.Service.Probe.csproj" />

@@ -18,5 +18,7 @@ window.STELLAR_SETTINGS = Object.freeze({
   maxFrameAgeMs: 75000,
   recentTokensPerSecondCeiling: 100000,
   // A configured local Claude statusline is opt-in; display live-only data with an unverified-account label.
-  acceptUnboundClaudeQuota: true
+  acceptUnboundClaudeQuota: true,
+  // AGY Gemini pool only; native current CLI or recent Island cache, live-only, unbound.
+  acceptUnboundAntigravityQuota: true
 });

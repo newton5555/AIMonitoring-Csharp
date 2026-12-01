@@ -59,8 +59,27 @@ public static class LocalStartup
             if (roots.Length > 0)
             {
                 options = (options with { Agents = options.Agents with { AntigravityRoots = roots } }).Validate();
-                logger.LogInformation("AGY: local conversation roots discovered; Token-only monitoring enabled.");
+                logger.LogInformation("AGY: local conversation roots discovered.");
             }
+        }
+        if (options.Agents.IsEnabled("antigravity"))
+        {
+            var exe = options.AntigravityCurrentExecutable;
+            var cache = options.AntigravityIslandCachePath;
+            if (cache is null)
+            {
+                var candidate = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AgentIsland", "settings.json");
+                if (File.Exists(candidate)) cache = candidate;
+            }
+            var statusline = options.AntigravityStatuslinePath;
+            var agyHome = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".gemini", "antigravity-cli");
+            if (statusline is null && (File.Exists(Path.Combine(agyHome, "aimonitoring-statusline.ps1")) ||
+                File.Exists(Path.Combine(agyHome, "aimonitoring-gemini-quota.json"))))
+                statusline = Path.Combine(agyHome, "aimonitoring-gemini-quota.json");
+            options = (options with { AntigravityAutoDiscover = exe is null, AntigravityIslandCachePath = cache,
+                AntigravityStatuslinePath = statusline }).Validate();
+            logger.LogInformation("AGY official statusline quota: {Enabled}", statusline is not null);
+            logger.LogInformation("AGY Gemini quota: native CLI discovery={Discovery}, Island cache={Cache}; no third-party pool.", exe is null ? "automatic" : "explicit", cache is not null);
         }
         if (options.ClaudeStatuslinePath is null && options.Agents.ClaudeHome is { } claudeHome)
         {

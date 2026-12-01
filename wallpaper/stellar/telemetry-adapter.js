@@ -57,13 +57,19 @@
       const ceiling = typeof settings.recentTokensPerSecondCeiling === 'number' && settings.recentTokensPerSecondCeiling > 0 ? settings.recentTokensPerSecondCeiling : 100000;
       const selected = settings.quotaSelection?.[provider];
       // Never choose arbitrarily between multiple accounts or quota buckets.
-      const sources = frame.quotas.filter(q => q && q.provider === provider && q.health?.state === 'fresh' &&
-        (q.accountVerified === true || (provider === 'codex' && q.sourceId === 'current-cli') || (provider === 'claude' && settings.acceptUnboundClaudeQuota === true)) &&
+      let sources = frame.quotas.filter(q => q && q.provider === provider && q.health?.state === 'fresh' &&
+        (q.accountVerified === true || (provider === 'codex' && q.sourceId === 'current-cli') || (provider === 'claude' && settings.acceptUnboundClaudeQuota === true) || (provider === 'antigravity' && settings.acceptUnboundAntigravityQuota === true && ['current-cli','statusline','island-cache'].includes(q.sourceId))) &&
         (!selected?.sourceId || q.sourceId === selected.sourceId));
+      // The cache is only a recent fallback, never a second account or a
+      // substitute for a valid live reply (including a live empty pool).
+      if (provider === 'antigravity') {
+        if (sources.some(q=>q.sourceId==='statusline')) sources = sources.filter(q=>q.sourceId==='statusline');
+        else if (sources.some(q=>q.sourceId==='current-cli')) sources = sources.filter(q=>q.sourceId==='current-cli');
+      }
       const windows = sources.length === 1 && Array.isArray(sources[0].windows) ? sources[0].windows : [];
       function choose(duration) {
         const same = windows.filter(w => w && w.durationSeconds === duration &&
-          (!selected?.limitId || w.limitId === selected.limitId));
+          (provider === 'antigravity' ? w.limitId === 'gemini' : (!selected?.limitId || w.limitId === selected.limitId)));
         if (same.length !== 1) return [null,null];
         const w = same[0], reset = time(w.resetsAt);
         if (reset !== null && reset <= now) return [null,null];
@@ -80,6 +86,11 @@
       const useAccountToday = !(localToday > 0) && accountToday !== null;
       const displayToday = useAccountToday ? accountToday : (provider === 'codex' && localToday === 0 ? null : localToday);
       agents[provider] = {weeklyRemainingPct, weeklyResetsAt, fiveHourRemainingPct, fiveHourResetsAt,
+        quotaFailure: provider === 'antigravity' && sources.length === 0
+          ? (frame.quotas.find(q=>q?.provider==='antigravity' && q.sourceId==='current-cli')?.failureCode ?? null) : null,
+        quotaPlan: sources.length === 1 && typeof sources[0].plan === 'string' ? sources[0].plan.slice(0,100) : null,
+        quotaSource: sources.length === 1 ? sources[0].sourceId : null,
+        quotaObservedAt: sources.length === 1 && time(sources[0].health?.observedAt) !== null ? sources[0].health.observedAt : null,
         quotaAccountVerified:sources.length === 1 && windows.length > 0 ? sources[0].accountVerified === true : null,
         localDate:typeof stats?.localDate === 'string' ? stats.localDate : null,
         todayTotalTokens:displayToday,

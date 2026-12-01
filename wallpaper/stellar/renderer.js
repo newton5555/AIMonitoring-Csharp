@@ -132,6 +132,10 @@
       const src = payload.agents[a.id] || {};
       const number = (v, max) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= max ? v : null;
       const stamp = v => typeof v === 'string' && Number.isFinite(Date.parse(v)) ? v : null;
+      a.quotaFailure = ['authorization-required','no-listener','endpoint-unavailable','cache-stale','ambiguous'].includes(src.quotaFailure) ? src.quotaFailure : null;
+      a.quotaPlan = typeof src.quotaPlan === 'string' ? src.quotaPlan.slice(0,100) : null;
+      a.quotaSource = ['current-cli','statusline','island-cache'].includes(src.quotaSource) ? src.quotaSource : null;
+      a.quotaObservedAt = stamp(src.quotaObservedAt);
       a.quotaAccountVerified = typeof src.quotaAccountVerified === 'boolean' ? src.quotaAccountVerified : null;
       a.weeklyRemainingPct = number(src.weeklyRemainingPct, 100);
       a.fiveHourRemainingPct = number(src.fiveHourRemainingPct, 100);
@@ -165,7 +169,7 @@
     disconnect() {
       config.lastTelemetryAt = 0;
       config.lastGeneratedAt = -Infinity;
-      for (const a of AGENTS) Object.assign(a, {weeklyRemainingPct:null, fiveHourRemainingPct:null, quotaAccountVerified:null, weeklyTotalTokens:null,
+      for (const a of AGENTS) Object.assign(a, {weeklyRemainingPct:null, fiveHourRemainingPct:null, quotaAccountVerified:null, quotaPlan:null, quotaSource:null, quotaObservedAt:null, quotaFailure:null, weeklyTotalTokens:null,
         todayTotalTokens:null, todayTokenScope:null, accountRecentSevenTokens:null, accountLastReportedDate:null, recentRateNorm:null, activity:'unknown', fiveHourResetsAt:null,
         weeklyResetsAt:null, fiveHourRemainingMin:null, weeklyRemainingHours:null});
       renderSummaryRows(); updatePopover();
@@ -932,12 +936,27 @@
     document.getElementById('pFiveH').textContent = a.fiveHourRemainingPct === null ? '未知' : Math.round(a.fiveHourRemainingPct) + '%';
     showTokenValue('pTokens', a.todayTotalTokens);
     showTokenValue('pWeekTokens', a.weeklyTotalTokens);
+    for (const [id,value] of [['pTokens',a.todayTotalTokens],['pWeekTokens',a.weeklyTotalTokens]]) {
+      const el = document.getElementById(id);
+      if (value === 0) el.title = '0 Tokens · 无已记录消耗，对应粒子环为空';
+      else if (value === null) el.title = '本地 Token 数据暂不可用';
+    }
     document.getElementById('pTokensLabel').textContent = a.todayTokenScope === 'account' ? '账户今日 Token' : '本机今日 Token';
     const notes = [];
-    if (a.id !== 'codex' && a.weeklyRemainingPct === null && a.fiveHourRemainingPct === null) notes.push('本地 Token 模式 · 订阅额度未接入');
+    if (a.id === 'antigravity') {
+      notes.push('Gemini 模型池');
+      if (a.quotaPlan) notes.push(a.quotaPlan);
+      if (a.quotaSource === 'island-cache') notes.push('Island 近期缓存');
+      else if (a.quotaSource === 'statusline') notes.push('CLI Statusline');
+      else if (a.quotaSource === 'current-cli') notes.push('CLI 当前账户');
+      else notes.push(({'authorization-required':'本地额度接口需授权','no-listener':'未发现 AGY 监听服务','endpoint-unavailable':'本地额度接口不可读','ambiguous':'多个额度源，请选择安装路径'})[a.quotaFailure] || '额度暂不可用');
+      if (a.quotaObservedAt) notes.push(new Date(a.quotaObservedAt).toLocaleString());
+      if (a.todayTotalTokens === 0) notes.push('今日无本机记录');
+    }
+    if (a.id === 'claude' && a.weeklyRemainingPct === null && a.fiveHourRemainingPct === null) notes.push('本地 Token 模式 · 订阅额度未接入');
     document.getElementById('orbitLegend').hidden = a.fiveHourRemainingMin === null && a.weeklyRemainingHours === null;
     document.getElementById('orbitLegend').style.setProperty('--agent-color', a.dotHex);
-    if (a.quotaAccountVerified === false && (a.weeklyRemainingPct !== null || a.fiveHourRemainingPct !== null)) notes.push('本地实时额度 · 账户未验证');
+    if (a.id !== 'antigravity' && a.quotaAccountVerified === false && (a.weeklyRemainingPct !== null || a.fiveHourRemainingPct !== null)) notes.push('本地实时额度 · 账户未验证');
     if (a.id === 'codex' && a.todayTotalTokens === null) notes.push('今日用量暂未记录');
     if (a.accountRecentSevenTokens !== null && a.accountRecentSevenTokens !== undefined)
       notes.push('账户近7日已报 ' + fmtTokens(a.accountRecentSevenTokens) + (a.accountLastReportedDate ? ' · ' + a.accountLastReportedDate : ''));

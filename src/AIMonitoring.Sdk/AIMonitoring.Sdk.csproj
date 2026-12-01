@@ -7,5 +7,6 @@
     <ProjectReference Include="../AIMonitoring.Agents.Antigravity/AIMonitoring.Agents.Antigravity.csproj" />
     <ProjectReference Include="../AIMonitoring.Subscriptions.Codex/AIMonitoring.Subscriptions.Codex.csproj" />
     <ProjectReference Include="../AIMonitoring.Subscriptions.Claude/AIMonitoring.Subscriptions.Claude.csproj" />
+    <ProjectReference Include="../AIMonitoring.Subscriptions.Antigravity/AIMonitoring.Subscriptions.Antigravity.csproj" />
   </ItemGroup>
 </Project>

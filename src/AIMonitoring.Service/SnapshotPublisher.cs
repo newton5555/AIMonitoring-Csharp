@@ -63,6 +63,7 @@ public sealed record QuotaView(string Provider, string SourceId, bool AccountVer
     long? AvailableResetCredits)
 {
     public AccountTokenUsageView? AccountTokenUsage { get; init; }
+    public string? FailureCode { get; init; }
 }
 public sealed record MonitoringFrame(int ProtocolVersion, DateTimeOffset GeneratedAt, ImmutableArray<AgentView> Agents,
     ImmutableArray<QuotaView> Quotas);
@@ -155,7 +156,7 @@ public sealed class SnapshotPublisher(IMonitoringReader reader, ConsumptionStati
                 ? options.CodexAccounts?.Accounts.FirstOrDefault(a => a.Enabled && a.AccountKey == snapshot.Key.Subject)
                 : null;
             var verified = account is not null && q is not null;
-            var maxAge = snapshot.Key.Provider == "claude" ? TimeSpan.FromMinutes(10) :
+            var maxAge = snapshot.Key.Provider is "claude" or "antigravity" ? TimeSpan.FromMinutes(10) :
                 TimeSpan.FromSeconds((account?.IntervalSeconds ?? 300) * 2);
             var health = Health(snapshot, now, maxAge);
             if (health.State == "fresh" && q is not null && q.Quotas.Length > 0 &&
@@ -165,6 +166,15 @@ public sealed class SnapshotPublisher(IMonitoringReader reader, ConsumptionStati
                 q?.Quotas.Select(QuotaWindowView.From).ToImmutableArray() ?? [],
                 q?.Credits, q?.OrdinaryUsageAllowed, q?.AvailableResetCredits)
             {
+                FailureCode = snapshot.Key.Provider == "antigravity" ? snapshot.Error switch
+                {
+                    "GeminiQuotaAuthorizationRequiredException" => "authorization-required",
+                    "GeminiQuotaNoListenerException" => "no-listener",
+                    "GeminiQuotaEndpointUnavailableException" => "endpoint-unavailable",
+                    "GeminiQuotaCacheUnavailableException" => "cache-stale",
+                    "GeminiQuotaAmbiguousException" => "ambiguous",
+                    _ => null
+                } : null,
                 AccountTokenUsage = verified && health.State == "fresh"
                     ? AccountTokenUsageView.From(q?.AccountTokenDays,
                         DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, options.ResolveTimeZone()).DateTime))
