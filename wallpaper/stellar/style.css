@@ -254,3 +254,14 @@
   }
 
 body:not(.show-summary) .top-left {display:none;} .top-left{pointer-events:none;} .star-popover{bottom:26px;} body.pure-art .hud-layer,body.pure-art .brand-anchors{visibility:hidden;pointer-events:none;}
+
+/* Design-stage visual controls; independent of live telemetry. */
+body.show-summary .top-left {pointer-events:auto;}
+.drawer {max-height:calc(100vh - 84px);width:min(312px,calc(100vw - 32px));}
+.toggle-row {display:flex;gap:12px;flex-wrap:wrap;font-size:11px;color:var(--muted);}
+.toggle-row label {display:flex;align-items:center;gap:5px;cursor:pointer;}
+.toggle-row input {accent-color:var(--codex);}
+#btnResetSettings {padding:7px;}
+body:not(.pure-art) #restoreBtn {visibility:hidden;}
+body.pure-art #restoreBtn {visibility:visible;pointer-events:auto;}
+@media(max-width:600px){.top-right{right:12px;top:12px}.top-left{left:12px;top:54px}.drawer{right:12px;top:54px}.star-popover{left:12px;width:min(312px,calc(100vw - 24px))}}

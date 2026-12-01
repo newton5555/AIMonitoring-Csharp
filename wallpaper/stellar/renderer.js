@@ -174,8 +174,9 @@
       if (props.pureart) setPureArt(val('pureart') === true);
       if (props.showsummary) { config.showSummary = val('showsummary') === true; document.body.classList.toggle('show-summary',config.showSummary); }
       if (props.showdetails) { config.showDetails = val('showdetails') === true; if (!config.showDetails) clearFocus(); }
+      syncConfigUI();
     },
-    applyGeneralProperties(props) { if (props.fps) config.fpsLimit = finite(Number(props.fps.value),30,1,60); },
+    applyGeneralProperties(props) { if (props.fps) { config.fpsLimit = finite(Number(props.fps.value),30,1,60); syncConfigUI(); } },
     setPaused(isPaused) { config.paused = Boolean(isPaused); }
   };
 
@@ -728,7 +729,7 @@
     fboScene = createFBO(renderW, renderH);
     fboBloomA = createFBO(Math.max(2, renderW >> 1), Math.max(2, renderH >> 1));
     fboBloomB = createFBO(Math.max(2, renderW >> 1), Math.max(2, renderH >> 1));
-    // Resolution is controlled by the external quality setting.
+    document.getElementById('resReadout').textContent = `Canvas: ${renderW}×${renderH}`;
   }
   window.addEventListener('resize', resize);
   if (typeof ResizeObserver !== 'undefined') new ResizeObserver(resize).observe(canvas);
@@ -822,15 +823,100 @@
   }
   function setQuality(q) {
     if (!QUALITY_PRESETS[q]) return;
+    if (config.quality === q) return;
     config.quality = q; resize();
   }
   function setPureArt(flag) {
     config.pureArt = flag;
     document.body.classList.toggle('pure-art',flag);
-    if(flag) clearFocus();
+    if(flag) { clearFocus(); setDrawer(false); }
+    document.getElementById('restoreBtn').tabIndex = flag ? 0 : -1;
+    document.querySelector('.hud-layer').inert = flag;
   }
-  document.getElementById('popClose').addEventListener('click',clearFocus);
-  window.addEventListener('keydown', e => { if (e.key === 'Escape') clearFocus(); });
+  // Browser design controls share the same config as Wallpaper Engine properties.
+  const byId = id => document.getElementById(id);
+  function setDrawer(open) {
+    byId('drawer').classList.toggle('open',open);
+    byId('btnDrawer').classList.toggle('active',open);
+    byId('btnDrawer').setAttribute('aria-expanded',String(open));
+  }
+  function syncConfigUI() {
+    byId('cScale').value = Math.round(config.starScale*100);
+    byId('vScale').textContent = Math.round(config.starScale*100)+'%';
+    byId('cOffsetY').value = Math.round(config.offsetY*100);
+    byId('vOffsetY').textContent = Math.round(config.offsetY*100)+'%';
+    byId('cParticles').value = Math.round(config.particleDensity*100);
+    byId('vParticles').textContent = Math.round(config.particleDensity*100)+'%';
+    byId('cSpeed').value = Math.round(config.animSpeed*100);
+    byId('vSpeed').textContent = config.animSpeed.toFixed(2)+'x';
+    byId('cFps').value = Math.round(config.fpsLimit);
+    byId('vFps').textContent = Math.round(config.fpsLimit)+' FPS';
+    byId('cSummary').checked = config.showSummary;
+    byId('cDetails').checked = config.showDetails;
+    byId('vMouseMode').textContent = {attract:'吸引',repel:'排斥',off:'关闭'}[config.mouseMode];
+    for (const [selector,active] of [
+      ['#countPill [data-count]',String(config.visibleCount)],
+      ['#mouseSeg [data-val]',config.mouseMode],
+      ['#qualSeg [data-val]',config.quality],
+      ['#iconSeg [data-val]',config.showIcons?'1':'0']
+    ]) document.querySelectorAll(selector).forEach(b=>{
+      const on=(b.dataset.count??b.dataset.val)===active;
+      b.classList.toggle('active',on); b.setAttribute('aria-pressed',String(on));
+    });
+  }
+  function setSummary(flag) { config.showSummary=flag; document.body.classList.toggle('show-summary',flag); }
+  function setDetails(flag) { config.showDetails=flag; if(!flag) clearFocus(); }
+  function resetCamera() { config.targetRotX=.2; config.targetRotY=0; }
+  const visualDefaults = Object.freeze({
+    visibleCount:config.visibleCount, starScale:config.starScale, offsetY:config.offsetY,
+    particleDensity:config.particleDensity, animSpeed:config.animSpeed, mouseMode:config.mouseMode,
+    quality:config.quality, fpsLimit:config.fpsLimit, showIcons:config.showIcons,
+    showSummary:config.showSummary, showDetails:config.showDetails
+  });
+  const storageKey='stellar.visual.v1';
+  function saveVisual() {
+    // Only explicitly allowed presentation settings; no telemetry, authentication or paths.
+    try { localStorage.setItem(storageKey,JSON.stringify(Object.fromEntries(Object.keys(visualDefaults).map(k=>[k,config[k]])))); } catch {}
+  }
+  function applyVisual(v) {
+    if(!v || typeof v!=='object') return;
+    const d=visualDefaults;
+    setVisibleCount(finite(v.visibleCount,d.visibleCount,1,2)|0);
+    config.starScale=finite(v.starScale,d.starScale,.65,1.3);
+    config.offsetY=finite(v.offsetY,d.offsetY,-.2,.2);
+    config.particleDensity=finite(v.particleDensity,d.particleDensity,.25,1);
+    config.animSpeed=finite(v.animSpeed,d.animSpeed,.3,2);
+    config.mouseMode=oneOf(v.mouseMode,['attract','repel','off'],d.mouseMode);
+    setQuality(oneOf(v.quality,['low','high','ultra'],d.quality));
+    config.fpsLimit=finite(v.fpsLimit,d.fpsLimit,1,60);
+    config.showIcons=typeof v.showIcons==='boolean'?v.showIcons:d.showIcons;
+    setSummary(typeof v.showSummary==='boolean'?v.showSummary:d.showSummary);
+    setDetails(typeof v.showDetails==='boolean'?v.showDetails:d.showDetails);
+    syncConfigUI();
+  }
+  try { const saved=localStorage.getItem(storageKey); if(saved) applyVisual(JSON.parse(saved)); } catch {}
+  function updateVisual(fn) { fn(); syncConfigUI(); saveVisual(); }
+  for (const [id,key,scale] of [['cScale','starScale',100],['cOffsetY','offsetY',100],['cParticles','particleDensity',100],['cSpeed','animSpeed',100],['cFps','fpsLimit',1]])
+    byId(id).addEventListener('input',e=>updateVisual(()=>{config[key]=Number(e.target.value)/scale;}));
+  document.querySelectorAll('#countPill [data-count]').forEach(b=>b.addEventListener('click',()=>updateVisual(()=>setVisibleCount(Number(b.dataset.count)))));
+  document.querySelectorAll('#mouseSeg [data-val]').forEach(b=>b.addEventListener('click',()=>updateVisual(()=>{config.mouseMode=b.dataset.val;})));
+  document.querySelectorAll('#qualSeg [data-val]').forEach(b=>b.addEventListener('click',()=>updateVisual(()=>setQuality(b.dataset.val))));
+  document.querySelectorAll('#iconSeg [data-val]').forEach(b=>b.addEventListener('click',()=>updateVisual(()=>{config.showIcons=b.dataset.val==='1';})));
+  byId('cSummary').addEventListener('change',e=>updateVisual(()=>setSummary(e.target.checked)));
+  byId('cDetails').addEventListener('change',e=>updateVisual(()=>setDetails(e.target.checked)));
+  byId('btnResetCam').addEventListener('click',resetCamera);
+  byId('btnResetSettings').addEventListener('click',()=>{applyVisual(visualDefaults); resetCamera();saveVisual();});
+  byId('btnDrawer').addEventListener('click',()=>setDrawer(!byId('drawer').classList.contains('open')));
+  byId('btnPureArt').addEventListener('click',()=>setPureArt(true));
+  byId('restoreBtn').addEventListener('click',()=>setPureArt(false));
+  byId('popClose').addEventListener('click',clearFocus);
+  window.addEventListener('keydown',e=>{
+    if (e.repeat || e.ctrlKey || e.altKey || e.metaKey || ['INPUT','TEXTAREA','SELECT'].includes(e.target?.tagName)) return;
+    if(e.key.toLowerCase()==='h') setPureArt(!config.pureArt);
+    if(e.key==='Escape') {if(config.pureArt)setPureArt(false);else if(byId('drawer').classList.contains('open'))setDrawer(false);else clearFocus();}
+  });
+  syncConfigUI();
+  setPureArt(false);
   
   canvas.addEventListener('pointerdown', e => {
     config.isDragging = true; config.dragMoved = false;
@@ -910,7 +996,7 @@
 
     fpsCount++; fpsTimer += Math.max(0,dtMs/1000);
     if (fpsTimer >= 0.5) {
-      // Keep performance counters out of the desktop.
+      document.getElementById('fpsReadout').textContent = `FPS: ${Math.round(fpsCount / fpsTimer)}`;
       fpsCount = 0; fpsTimer = 0;
     }
 

@@ -8,6 +8,15 @@
     <div class="agent-rows" id="agentSummaryRows"></div>
   </div>
 
+  <div class="top-right">
+    <div class="count-pill" id="countPill" title="实时监控 1–2 星">
+      <button class="cnt-btn" data-count="1" type="button">1</button>
+      <button class="cnt-btn active" data-count="2" type="button">2</button>
+    </div>
+    <button class="chip-btn" id="btnDrawer" type="button" aria-expanded="false" aria-controls="drawer">壁纸配置</button>
+    <button class="chip-btn" id="btnPureArt" type="button" title="快捷键 H">纯艺术</button>
+  </div>
+
   <div class="star-popover" id="starPopover">
     <div class="pop-head">
       <span class="pop-title" id="popTitle"></span>
@@ -22,7 +31,64 @@
       <div class="pop-cell"><label>周重置（外轨卫星）</label><strong id="pWeeklyReset">--</strong></div>
     </div>
   </div>
+  <div class="drawer" id="drawer">
+    <h3>构图与缩放</h3>
+    <div class="ctrl">
+      <div class="ctrl-head"><span>恒星全局缩放</span><span id="vScale">100%</span></div>
+      <input type="range" id="cScale" aria-label="恒星全局缩放" min="65" max="130" value="100">
+    </div>
+    <div class="ctrl">
+      <div class="ctrl-head"><span>垂直位置偏移</span><span id="vOffsetY">0%</span></div>
+      <input type="range" id="cOffsetY" aria-label="垂直位置偏移" min="-20" max="20" value="0">
+    </div>
+    <h3>粒子、流速与鼠标引力</h3>
+    <div class="ctrl">
+      <div class="ctrl-head"><span>粒子数量密度</span><span id="vParticles">80%</span></div>
+      <input type="range" id="cParticles" aria-label="粒子数量密度" min="25" max="100" value="80">
+    </div>
+    <div class="ctrl">
+      <div class="ctrl-head"><span>动画流速倍率</span><span id="vSpeed">1.0x</span></div>
+      <input type="range" id="cSpeed" aria-label="动画流速倍率" min="30" max="200" value="100">
+    </div>
+    <div class="ctrl">
+      <div class="ctrl-head"><span>鼠标引力交互</span><span id="vMouseMode">吸引</span></div>
+      <div class="seg-row" id="mouseSeg">
+        <button class="seg-btn active" data-val="attract" type="button">吸引</button>
+        <button class="seg-btn" data-val="repel" type="button">排斥</button>
+        <button class="seg-btn" data-val="off" type="button">关闭</button>
+      </div>
+    </div>
+
+    <h3>画质与品牌锚点</h3>
+    <div class="ctrl">
+      <div class="seg-row" id="qualSeg">
+        <button class="seg-btn" data-val="low" type="button">性能 1080p</button>
+        <button class="seg-btn active" data-val="high" type="button">均衡 1440p</button>
+        <button class="seg-btn" data-val="ultra" type="button">极清 4K</button>
+      </div>
+    </div>
+    <div class="ctrl">
+      <div class="seg-row" id="iconSeg">
+        <button class="seg-btn active" data-val="1" type="button">显示锚点</button>
+        <button class="seg-btn" data-val="0" type="button">隐藏锚点</button>
+        <button class="seg-btn" id="btnResetCam" type="button">重置视角</button>
+      </div>
+    </div>
+    <h3>显示与性能</h3>
+    <div class="ctrl">
+      <div class="ctrl-head"><span>帧率限制</span><span id="vFps">30 FPS</span></div>
+      <input type="range" id="cFps" min="1" max="60" value="30" aria-label="帧率限制">
+    </div>
+    <div class="toggle-row"><label><input type="checkbox" id="cSummary"> 显示监控摘要</label><label><input type="checkbox" id="cDetails"> 星体详情</label></div>
+    <button class="mini-btn" id="btnResetSettings" type="button">恢复默认视觉参数</button>
+    <div class="fps-note">
+      <span id="fpsReadout">FPS: --</span>
+      <span id="resReadout">Canvas: --</span>
+    </div>
+  </div>
+
 </div>
+<button id="restoreBtn" type="button">显示界面 (H)</button>
 <div id="fallbackNotice">
   <div>
     <h2 style="margin-bottom:8px;">渲染器初始化失败</h2>
