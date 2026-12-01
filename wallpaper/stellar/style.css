@@ -42,11 +42,19 @@
     transition: opacity 0.4s ease;
   }
   .star-emblem {
-    position: absolute; width: 40px; height: 40px; padding: 8px;
-    transform: translate(-50%, -50%); border-radius: 50%;
-    background: radial-gradient(circle, rgba(2,6,16,0.56) 0%, rgba(2,6,16,0.22) 56%, rgba(2,6,16,0) 76%);
-    filter: drop-shadow(0 0 8px currentColor) drop-shadow(0 0 2px rgba(2,4,12,0.9));
-    opacity: 0.78; transition: opacity 0.35s ease;
+    position: absolute; width: 32px; height: 32px; padding: 3px;
+    transform: translate(-50%, -50%);
+    background: none;
+    filter: drop-shadow(0 0 1.2px rgba(2, 6, 18, 0.88)) drop-shadow(0 0 9px currentColor);
+    opacity: 0.84; transition: opacity 0.35s ease;
+    will-change: transform, opacity;
+  }
+  .star-emblem g, .star-emblem path {
+    stroke: rgba(255, 255, 255, 0.90);
+  }
+  .star-emblem path[fill="currentColor"] {
+    fill: rgba(255, 255, 255, 0.88);
+    stroke: none;
   }
 
   .hud-layer {

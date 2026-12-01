@@ -20,7 +20,7 @@
   const CONSTELLATION_LAYOUTS = {
     1: { scale: 1.00, pts: [[0.00, 0.04]] },
     2: { scale: 0.86, pts: [[-0.44, 0.04], [0.44, 0.00]] },
-    3: { scale: 0.69, pts: [[-0.48, 0.21], [0.48, 0.18], [0.00, -0.43]] },
+    3: { scale: 0.70, pts: [[-0.48, 0.22], [0.48, 0.19], [0.00, -0.34]] },
   };
   
   const BRAND_SVGS = {
@@ -107,7 +107,7 @@
     lastGeneratedAt: -Infinity,
     pureArt: false,
     paused: false,
-    focusedId: null, hoverPart: 0, curHoverPart: 0, curHoverAmt: 0.0,
+    focusedId: null, hoverPart: 0, curHoverPart: 0, curHoverAmt: 0.0, stageAngle: 0.0, targetStageAngle: 0.0,
     // Launch integration intentionally deferred. No command execution in this version.
     rotX: 0.20, rotY: 0.0, targetRotX: 0.20, targetRotY: 0.0,
     mouseNDC: [0, 0], mouseActive: 0, mouseTargetActive: 0,
@@ -245,6 +245,7 @@
   uniform float uTime;
   uniform vec3 uNebLeft;
   uniform vec3 uNebRight;
+  uniform vec3 uNebBottom;
   ${GLSL_COMMON}
   float hash21(vec2 p) {
     p = fract(p * vec2(234.34, 435.345)); p += dot(p, p + 34.23); return fract(p.x * p.y);
@@ -256,7 +257,8 @@
     float n1 = fbm3(np) * 0.5 + 0.5;
     float n2 = gyroid(np * 1.5 + vec3(n1 * 1.3)) * 0.5 + 0.5;
     float nebMask = smoothstep(0.46, 0.94, n1 * 0.65 + n2 * 0.35) * 0.13;
-    col += mix(uNebLeft, uNebRight, smoothstep(-0.7, 0.7, uv.x)) * nebMask * 0.36;
+    vec3 topNeb = mix(uNebLeft, uNebRight, smoothstep(-0.7, 0.7, uv.x));
+    col += mix(uNebBottom, topNeb, smoothstep(-0.55, 0.25, uv.y)) * nebMask * 0.36;
     for (int i = 0; i < 2; i++) {
       float scale = (i == 0) ? 140.0 : 250.0;
       vec2 gv = fract(uv * scale) - 0.5;
@@ -427,7 +429,7 @@
     ro.yz = rot2(uRot.x) * ro.yz; rd.yz = rot2(uRot.x) * rd.yz;
     ro.xz = rot2(uRot.y) * ro.xz; rd.xz = rot2(uRot.y) * rd.xz;
 
-    float radius = mix(0.18, 0.72, pow(clamp(uWeekly, 0.0, 1.0), 0.65));
+    float radius = mix(0.18, 0.72, pow(clamp(uWeekly, 0.0, 1.0), 0.65)) * ((uHoverPart == 1) ? (1.0 + 0.07 * uHoverAmt * (0.85 + 0.15 * sin(uTime * 5.0))) : 1.0);
     if (uRebirth > 0.0) {
       radius *= (1.0 - 0.28 * exp(-pow((uRebirth - 0.22) * 5.0, 2.0)) + 0.16 * exp(-pow((uRebirth - 0.55) * 3.5, 2.0)));
     }
@@ -586,15 +588,15 @@
     vec2 perp = (len > 0.00001) ? vec2(-dir.y, dir.x) / len : vec2(0.0, 1.0);
     float aspect = uRes.x / uRes.y;
     vec2 aspectFix = (aspect > 1.0) ? vec2(1.0 / aspect, 1.0) : vec2(1.0, aspect);
-    float pulse = pow(0.5 + 0.5 * sin((t * 6.28318 * 1.5) - animT * (1.35 + seed * 1.1) + seed * 24.0), 3.0);
+    float magHi = (uHoverPart == 2) ? uHoverAmt : 0.0;
+    float pulse = pow(0.5 + 0.5 * sin((t * 6.28318 * 1.5) - animT * (1.35 + seed * 1.1 + 1.8 * magHi) + seed * 24.0), 3.0);
     float burst = (uIgnite > 0.0 ? exp(-uIgnite * 2.5) * 0.7 : 0.0) + (uRebirth > 0.3 ? sin(uRebirth * 3.14159) * 0.8 : 0.0);
     float taper = sin(t * 3.14159265);
-    float width = (0.0020 + 0.0036 * clamp(pulse + burst, 0.0, 1.2)) * (0.35 + 0.65 * taper) * clamp(4.8 / max(camZ0, 1.5), 0.45, 1.35) * uStarScale;
+    float width = (0.0020 + 0.0036 * clamp(pulse + burst, 0.0, 1.2) + 0.0028 * magHi) * (0.35 + 0.65 * taper) * clamp(4.8 / max(camZ0, 1.5), 0.45, 1.35) * uStarScale;
     gl_Position = vec4(ndc0 + perp * aspectFix * side * width, 0.0, 1.0);
     vSide = side;
-    float magHi = (uHoverPart == 2) ? uHoverAmt : 0.0;
-    vEnergy = clamp(pulse + burst * 0.6 + 0.65 * magHi, 0.0, 1.0);
-    vAlpha = taper * clamp(1.32 - (camZ0 - 4.0) * 0.26, 0.16, 1.15) * (0.12 + 0.88 * uFiveH + burst * 0.45) * (0.16 + 0.84 * smoothstep(0.02, 0.25, uWeekly)) * (1.0 - 0.35 * uUnknown) * uDimFactor;
+    vEnergy = clamp(pulse + burst * 0.6 + 0.70 * magHi, 0.0, 1.0);
+    vAlpha = taper * clamp(1.32 - (camZ0 - 4.0) * 0.26, 0.16, 1.15) * (0.12 + 0.88 * uFiveH + burst * 0.45 + 0.75 * magHi) * (0.16 + 0.84 * smoothstep(0.02, 0.25, uWeekly)) * (1.0 - 0.35 * uUnknown) * uDimFactor;
   }`;
 
   const RIBBON_FS = `#version 300 es
@@ -674,8 +676,9 @@
     gl_Position = vec4(ndc, 0.0, 1.0);
     float dof = clamp(abs(camZ - 5.3) * 0.45, 0.0, 1.0);
     vBokeh = dof;
-    gl_PointSize = clamp(((isJet ? 2.4 : 2.0) + dof * 2.0) * (0.55 + 0.85 * fract(a0 * 7.3)) * clamp(4.6 / max(camZ, 1.5), 0.35, 1.75) * (0.65 + 0.35 * uStarScale) * uDpr, 1.0, 7.5);
     float inHi = (uHoverPart == 3) ? uHoverAmt : 0.0; float outHi = (uHoverPart == 4) ? uHoverAmt : 0.0;
+    float sizeHi = isJet ? 1.0 : (kind < 0.40 ? (1.0 + 0.36 * inHi) : (1.0 + 0.36 * outHi));
+    gl_PointSize = clamp(((isJet ? 2.4 : 2.0) * sizeHi + dof * 2.0) * (0.55 + 0.85 * fract(a0 * 7.3)) * clamp(4.6 / max(camZ, 1.5), 0.35, 1.75) * (0.65 + 0.35 * uStarScale) * uDpr, 1.0, 8.2);
     float ringBoost = isJet ? (0.24 + 0.76 * uFiveH) : (kind < 0.40 ? (0.86 + 0.85 * inHi - 0.42 * outHi) : (0.68 + 0.90 * outHi - 0.42 * inHi));
     vAlpha = vis * (0.66 + 0.34 * sin(uTime * (1.2 + rSeed * 2.5) + a1 * 12.0)) * (1.0 - dof * 0.35) * clamp(1.22 - (camZ - 4.0) * 0.22, 0.14, 1.0) * ringBoost * uDimFactor;
   }`;
@@ -740,7 +743,7 @@
   }
 
   const getU = (p, ns) => Object.fromEntries(ns.map(n => [n, gl.getUniformLocation(p, n)]));
-  const uBg = getU(progBg, ['uRes','uTime','uNebLeft','uNebRight']);
+  const uBg = getU(progBg, ['uRes','uTime','uNebLeft','uNebRight','uNebBottom']);
   const uStar = getU(progStar, ['uRes','uTime','uStarOffset','uStarScale','uDimFactor','uWeekly','uFiveH','uTokens','uRate','uFlowSpeed','uUnknown','uFiveHProg','uWeeklyProg','uFiveHKnown','uWeeklyKnown','uHoverPart','uHoverAmt','uIgnite','uRebirth','uRot','uMouse','uMouseActive','uMouseSign','uColCore','uColMid','uColOut','uSteps']);
   const uRib = getU(progRib, ['uRes','uTime','uStarOffset','uStarScale','uDimFactor','uWeekly','uFiveH','uFlowSpeed','uUnknown','uHoverPart','uHoverAmt','uIgnite','uRebirth','uRot','uMouse','uMouseActive','uMouseSign','uColCore','uColMid','uColOut']);
   const uPart = getU(progPart, ['uRes','uTime','uStarOffset','uStarScale','uDimFactor','uWeekly','uFiveH','uTokens','uWeekTokens','uRate','uFlowSpeed','uUnknown','uHoverPart','uHoverAmt','uDailyDissipate','uRot','uMouse','uMouseActive','uMouseSign','uDpr','uColCore','uColMid','uColOut']);
@@ -1169,13 +1172,21 @@
     config.curHoverAmt = lerp(config.curHoverAmt, config.hoverPart > 0 ? 1.0 : 0.0, k * 1.4);
     if (config.curHoverAmt < 0.01 && config.hoverPart === 0) config.curHoverPart = 0;
     const focusIdx = config.focusedId ? visible.findIndex(x => x.id === config.focusedId) : -1;
+    config.targetStageAngle = focusIdx < 0 ? 0.0 : ((focusIdx - (nVis - 1) * 0.5) * -0.22);
+    config.stageAngle = lerp(config.stageAngle, config.targetStageAngle, k * 0.85);
+    const arcLift = Math.sin(Math.min(1.0, Math.abs(config.stageAngle - config.targetStageAngle) * 4.5) * 3.14159) * 0.07;
 
     visible.forEach((a, idx) => {
       const pt = preset.pts[idx] || [0, 0];
       let tgtX = pt[0], tgtY = pt[1] + config.offsetY, tgtScale = 1.0, tgtDim = 1.0;
       if (focusIdx >= 0) {
-        if (idx === focusIdx) { tgtX = 0.0; tgtY = 0.02 + config.offsetY; tgtScale = 1.22; tgtDim = 1.10; }
-        else { const side = nVis === 3 ? (visible.filter((_,j)=>j!==focusIdx).indexOf(a)===0 ? -1.0 : 1.0) : (idx < focusIdx ? -1.0 : 1.0); tgtX = side * 0.66; tgtY = 0.16 + config.offsetY; tgtScale = 0.56; tgtDim = 0.36; }
+        if (idx === focusIdx) { tgtX = 0.0; tgtY = 0.02 + config.offsetY - arcLift; tgtScale = 1.22; tgtDim = 1.10; }
+        else {
+          const others = visible.filter((_, j) => j !== focusIdx);
+          const oIdx = others.indexOf(a);
+          const side = nVis === 3 ? (oIdx === 0 ? -1.0 : 1.0) : (idx < focusIdx ? -1.0 : 1.0);
+          tgtX = side * 0.66; tgtY = 0.17 + config.offsetY + arcLift * 0.8; tgtScale = 0.55; tgtDim = 0.36;
+        }
       }
       a.posX = tgtX; a.posY = tgtY;
       a.curPosX = lerp(a.curPosX, tgtX, k * 0.9);
@@ -1190,7 +1201,7 @@
       a.curWeekly  = lerp(a.curWeekly,  a.weeklyRemainingPct === null ? 0.62 : (a.weeklyRemainingPct / 100), k);
       a.curFiveH   = lerp(a.curFiveH,   weeklyCollapsed ? 0.05 : (a.fiveHourRemainingPct === null ? 0.46 : (a.fiveHourRemainingPct / 100)), k);
       a.curTokens  = lerp(a.curTokens,  a.todayTotalTokens === null ? 0 : Math.min(1, Math.log1p(a.todayTotalTokens / 120000) / Math.log1p(finite(settings.dailyTokenCeiling, 30000000, 1000000, 1000000000000) / 120000)), k);
-      a.curWeekTokens = lerp(a.curWeekTokens, a.weeklyTotalTokens === null ? 0 : Math.min(1, Math.log1p(a.weeklyTotalTokens / 120000) / Math.log1p(finite(settings.weeklyTokenCeiling, 150000000, 1000000, 1000000000000) / 120000)), k);
+      a.curWeekTokens = lerp(a.curWeekTokens, a.weeklyTotalTokens === null ? 0 : Math.min(1, Math.log1p(a.weeklyTotalTokens / 800000) / Math.log1p(finite(settings.weeklyTokenCeiling, 150000000, 1000000, 1000000000000) / 800000)), k);
       a.curRate    = lerp(a.curRate,    (weeklyCollapsed || fiveHDormant) ? 0.0 : (a.recentRateNorm ?? 0), k);
       a.curUnknown = lerp(a.curUnknown, isUnknown ? 1.0 : 0.0, k);
       a.curFlowSpeed = lerp(a.curFlowSpeed, (weeklyCollapsed || fiveHDormant) ? 0.20 : isUnknown ? 0.48 : (a.activity === 'idle' ? 0.45 : (a.activity === 'burst' ? 1.85 : a.activity === 'working' ? 1.0 : 0.35)), k);
@@ -1211,7 +1222,8 @@
       if (visible.includes(a) && config.showIcons && !config.pureArt) {
         el.style.left = ((a.curPosX * 0.5 + 0.5) * 100) + '%';
         el.style.top  = ((0.5 - a.curPosY * 0.5) * 100) + '%';
-        el.style.opacity = (!config.focusedId || config.focusedId === a.id) ? '0.78' : '0.35';
+        el.style.opacity = (!config.focusedId || config.focusedId === a.id) ? '0.86' : '0.28';
+        el.style.transform = `translate(-50%, -50%) scale(${(0.72 + 0.28 * a.curScaleBoost).toFixed(2)})`;
       } else {
         el.style.opacity = '0';
       }
@@ -1229,6 +1241,8 @@
     const rPal = visible[Math.min(1, nVis - 1)]?.palette.outer ?? quietNebula;
     gl.uniform3f(uBg.uNebLeft, lPal[0] * 0.6, lPal[1] * 0.6, lPal[2] * 0.6);
     gl.uniform3f(uBg.uNebRight, rPal[0] * 0.6, rPal[1] * 0.6, rPal[2] * 0.6);
+    const bPal = nVis >= 3 ? (visible[2]?.palette.outer ?? quietNebula) : [ (lPal[0]+rPal[0])*0.5, (lPal[1]+rPal[1])*0.5, (lPal[2]+rPal[2])*0.5 ];
+    gl.uniform3f(uBg.uNebBottom, bPal[0] * 0.55, bPal[1] * 0.55, bPal[2] * 0.55);
     gl.bindVertexArray(emptyVao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
@@ -1264,7 +1278,7 @@
       gl.uniform1f(uStar.uWeeklyKnown, a.curWeeklyOrbKnown); gl.uniform1i(uStar.uHoverPart, hPart); gl.uniform1f(uStar.uHoverAmt, hAmt);
       gl.uniform1f(uStar.uIgnite, igniteNorm);
       gl.uniform1f(uStar.uRebirth, rebirthNorm);
-      gl.uniform2f(uStar.uRot, config.rotX, config.rotY + a.phaseOffset * 0.4);
+      gl.uniform2f(uStar.uRot, config.rotX, config.rotY + config.stageAngle + a.phaseOffset * 0.4);
       gl.uniform2f(uStar.uMouse, config.mouseNDC[0], config.mouseNDC[1]);
       gl.uniform1f(uStar.uMouseActive, config.mouseActive);
       gl.uniform1f(uStar.uMouseSign, mouseSign);
@@ -1287,7 +1301,7 @@
       gl.uniform1f(uRib.uUnknown, a.curUnknown); gl.uniform1i(uRib.uHoverPart, hPart); gl.uniform1f(uRib.uHoverAmt, hAmt);
       gl.uniform1f(uRib.uIgnite, igniteNorm);
       gl.uniform1f(uRib.uRebirth, rebirthNorm);
-      gl.uniform2f(uRib.uRot, config.rotX, config.rotY + a.phaseOffset * 0.4);
+      gl.uniform2f(uRib.uRot, config.rotX, config.rotY + config.stageAngle + a.phaseOffset * 0.4);
       gl.uniform2f(uRib.uMouse, config.mouseNDC[0], config.mouseNDC[1]);
       gl.uniform1f(uRib.uMouseActive, config.mouseActive);
       gl.uniform1f(uRib.uMouseSign, mouseSign);
@@ -1311,7 +1325,7 @@
       gl.uniform1f(uPart.uFlowSpeed, a.curFlowSpeed);
       gl.uniform1f(uPart.uUnknown, a.curUnknown); gl.uniform1i(uPart.uHoverPart, hPart); gl.uniform1f(uPart.uHoverAmt, hAmt);
       gl.uniform1f(uPart.uDailyDissipate, dailyNorm);
-      gl.uniform2f(uPart.uRot, config.rotX, config.rotY + a.phaseOffset * 0.4);
+      gl.uniform2f(uPart.uRot, config.rotX, config.rotY + config.stageAngle + a.phaseOffset * 0.4);
       gl.uniform2f(uPart.uMouse, config.mouseNDC[0], config.mouseNDC[1]);
       gl.uniform1f(uPart.uMouseActive, config.mouseActive);
       gl.uniform1f(uPart.uMouseSign, mouseSign);
