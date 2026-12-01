@@ -2,6 +2,20 @@
 (function(root){
   'use strict';
   const nonnegative = v => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : null;
+  // Compact decimal SI display; original integer values stay in telemetry.
+  function formatTokens(value) {
+    const n = nonnegative(value);
+    if (n === null) return '未知';
+    if (n < 1000) return String(n);
+    const units = ['K','M','B','T','P'];
+    let scaled = n / 1000, unit = 0;
+    while (unit < units.length - 1 && (scaled >= 1000 || Math.round(scaled * 100) >= 100000)) {
+      scaled /= 1000;
+      unit++;
+    }
+    return String(Math.round(scaled * 100) / 100) + units[unit];
+  }
+  const exactTokens = v => nonnegative(v) === null ? '' : v.toLocaleString('en-US') + ' Tokens';
   const pct = v => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100 ? v : null;
   const time = v => typeof v === 'string' && Number.isFinite(Date.parse(v)) ? Date.parse(v) : null;
   function adapt(frame, settings = {}, now = Date.now()) {
@@ -33,17 +47,28 @@
       }
       const [weeklyRemainingPct, weeklyResetsAt] = choose(604800);
       const [fiveHourRemainingPct, fiveHourResetsAt] = choose(18000);
+      const accountUsage = provider === 'codex' && sources.length === 1 && sources[0].accountVerified === true
+        ? sources[0].accountTokenUsage : null;
+      const localToday = nonnegative(stats?.today?.totalTokens);
+      const accountToday = nonnegative(accountUsage?.todayTokens);
+      // Never add account and local values: they may overlap. A missing account date
+      // is not zero. Prefer nonzero local telemetry; otherwise use an explicit account bucket.
+      const useAccountToday = !(localToday > 0) && accountToday !== null;
+      const displayToday = useAccountToday ? accountToday : (provider === 'codex' && localToday === 0 ? null : localToday);
       agents[provider] = {weeklyRemainingPct, weeklyResetsAt, fiveHourRemainingPct, fiveHourResetsAt,
         quotaAccountVerified:sources.length === 1 && windows.length > 0 ? sources[0].accountVerified === true : null,
         localDate:typeof stats?.localDate === 'string' ? stats.localDate : null,
-        todayTotalTokens:nonnegative(stats?.today?.totalTokens),
+        todayTotalTokens:displayToday,
+        todayTokenScope:useAccountToday ? 'account' : 'local',
+        accountRecentSevenTokens:nonnegative(accountUsage?.recentSevenTokens),
+        accountLastReportedDate:typeof accountUsage?.lastReportedDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(accountUsage.lastReportedDate) ? accountUsage.lastReportedDate : null,
         weeklyTotalTokens:nonnegative(stats?.week?.totalTokens ?? stats?.weekly?.totalTokens),
         recentRateNorm:typeof rate === 'number' && Number.isFinite(rate) && rate >= 0 ? Math.min(1,Math.log1p(rate)/Math.log1p(ceiling)) : null,
         activity:a?.sessions?.state === 'fresh' ? ({Working:'working',Idle:'idle',NeedsUser:'waiting',Unknown:'unknown'})[a.activity] || 'unknown' : 'unknown'};
     }
     return {generatedAt:frame.generatedAt,agents};
   }
-  const api = Object.freeze({adapt});
+  const api = Object.freeze({adapt,formatTokens,exactTokens});
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.STELLAR_TELEMETRY = api;
 })(typeof window === 'undefined' ? globalThis : window);

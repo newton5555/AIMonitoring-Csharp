@@ -133,6 +133,9 @@
         a.dailyDissipateTimer = 0;
       a.localDate = newDay;
       a.todayTotalTokens = Number.isSafeInteger(src.todayTotalTokens) ? number(src.todayTotalTokens, Number.MAX_SAFE_INTEGER) : null;
+      a.todayTokenScope = src.todayTokenScope === 'account' ? 'account' : 'local';
+      a.accountRecentSevenTokens = Number.isSafeInteger(src.accountRecentSevenTokens) && src.accountRecentSevenTokens >= 0 ? src.accountRecentSevenTokens : null;
+      a.accountLastReportedDate = typeof src.accountLastReportedDate === 'string' ? src.accountLastReportedDate : null;
       a.weeklyTotalTokens = Number.isSafeInteger(src.weeklyTotalTokens) ? number(src.weeklyTotalTokens, Number.MAX_SAFE_INTEGER) : null;
       a.recentRateNorm = number(src.recentRateNorm, 1);
       a.fiveHourResetsAt = stamp(src.fiveHourResetsAt);
@@ -156,7 +159,7 @@
       config.lastTelemetryAt = 0;
       config.lastGeneratedAt = -Infinity;
       for (const a of AGENTS) Object.assign(a, {weeklyRemainingPct:null, fiveHourRemainingPct:null, quotaAccountVerified:null, weeklyTotalTokens:null,
-        todayTotalTokens:null, recentRateNorm:null, activity:'unknown', fiveHourResetsAt:null,
+        todayTotalTokens:null, todayTokenScope:null, accountRecentSevenTokens:null, accountLastReportedDate:null, recentRateNorm:null, activity:'unknown', fiveHourResetsAt:null,
         weeklyResetsAt:null, fiveHourRemainingMin:null, weeklyRemainingHours:null});
       renderSummaryRows(); updatePopover();
     }
@@ -777,6 +780,13 @@
   // =========================================================================
   // UI Rendering (Summary + Constellation Launch Dock + Popover)
   // =========================================================================
+  const fmtTokens = window.STELLAR_TELEMETRY.formatTokens;
+  const exactTokens = window.STELLAR_TELEMETRY.exactTokens;
+  function showTokenValue(id, value) {
+    const el = document.getElementById(id);
+    el.textContent = fmtTokens(value);
+    el.title = exactTokens(value);
+  }
   const fmtMin = m => m == null ? '未知' : `${Math.floor(Math.round(m) / 60)}h ${String(Math.round(m) % 60).padStart(2, '0')}m`;
   const fmtHr  = h => h == null ? '未知' : `${Math.floor(Math.round(h) / 24)}d ${String(Math.round(h) % 24).padStart(2, '0')}h`;
   function getLifeClass(a) {
@@ -804,12 +814,12 @@
     box.innerHTML = vis.map(a => {
       const w = a.weeklyRemainingPct === null ? '未知' : Math.round(a.weeklyRemainingPct) + '%';
       const f = a.fiveHourRemainingPct === null ? '未知' : Math.round(a.fiveHourRemainingPct) + '%';
-      const t = a.todayTotalTokens === null ? '未知' : (a.todayTotalTokens >= 1000000 ? (a.todayTotalTokens / 1000000).toFixed(1) + 'M' : Math.round(a.todayTotalTokens / 1000) + 'K');
+      const t = fmtTokens(a.todayTotalTokens);
       return `<div class="agent-line ${config.focusedId === a.id ? 'focused' : ''}" data-open="${a.id}">
         <span class="name"><span class="dot" style="background:${a.dotHex};box-shadow:0 0 6px ${a.dotHex}"></span>${a.shortName}</span>
         <span>周<strong>${w}</strong></span>
         <span>5h<strong>${f}</strong></span>
-        <span>今<strong>${t}</strong></span>
+        <span>今<strong title="${exactTokens(a.todayTotalTokens)}">${t}</strong></span>
       </div>`;
     }).join('');
     box.querySelectorAll('.agent-line').forEach(el => {
@@ -837,9 +847,16 @@
       `<span class="dot" style="background:${a.dotHex};box-shadow:0 0 7px ${a.dotHex}"></span>${a.name} · 恒星状态`;
     document.getElementById('pWeekly').textContent = a.weeklyRemainingPct === null ? '未知' : Math.round(a.weeklyRemainingPct) + '%';
     document.getElementById('pFiveH').textContent = a.fiveHourRemainingPct === null ? '未知' : Math.round(a.fiveHourRemainingPct) + '%';
-    document.getElementById('pTokens').textContent = a.todayTotalTokens === null ? '未知' : a.todayTotalTokens.toLocaleString();
-    document.getElementById('pWeekTokens').textContent = a.weeklyTotalTokens === null ? '\u672a\u77e5' : a.weeklyTotalTokens.toLocaleString();
-    document.getElementById('quotaSourceNote').textContent = a.quotaAccountVerified === false && (a.weeklyRemainingPct !== null || a.fiveHourRemainingPct !== null) ? '\u672c\u5730\u5b9e\u65f6\u989d\u5ea6 \u00b7 \u8d26\u6237\u672a\u9a8c\u8bc1' : '';
+    showTokenValue('pTokens', a.todayTotalTokens);
+    showTokenValue('pWeekTokens', a.weeklyTotalTokens);
+    document.getElementById('pTokensLabel').textContent = a.todayTokenScope === 'account' ? '账户今日 Token' : '本机今日 Token';
+    const notes = [];
+    if (a.quotaAccountVerified === false && (a.weeklyRemainingPct !== null || a.fiveHourRemainingPct !== null)) notes.push('本地实时额度 · 账户未验证');
+    if (a.id === 'codex' && a.todayTotalTokens === null) notes.push('今日用量暂未记录');
+    if (a.accountRecentSevenTokens !== null && a.accountRecentSevenTokens !== undefined)
+      notes.push('账户近7日已报 ' + fmtTokens(a.accountRecentSevenTokens) + (a.accountLastReportedDate ? ' · ' + a.accountLastReportedDate : ''));
+    document.getElementById('quotaSourceNote').textContent = notes.join(' | ');
+    document.getElementById('quotaSourceNote').title = exactTokens(a.accountRecentSevenTokens);
     document.getElementById('pState').textContent = getLifeLabel(a);
     document.getElementById('pFiveHReset').textContent = fmtMin(a.fiveHourRemainingMin);
     document.getElementById('pWeeklyReset').textContent = fmtHr(a.weeklyRemainingHours);

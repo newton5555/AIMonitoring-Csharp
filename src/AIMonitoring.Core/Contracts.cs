@@ -35,11 +35,15 @@ public sealed record QuotaWindow(string Name, double? UsedPercent, DateTimeOffse
     public string? Slot { get; init; }
 }
 public sealed record SubscriptionCredits(decimal? Balance, bool? HasCredits, bool? Unlimited);
+public sealed record AccountTokenDay(DateOnly Date, long Tokens);
 public sealed record SubscriptionObservation(DateTimeOffset ObservedAt, string? Plan,
     ImmutableArray<QuotaWindow> Quotas, decimal? Balance, string? Currency) : Observation(ObservedAt)
 {
     public SubscriptionCredits? Credits { get; init; }
     public long? AvailableResetCredits { get; init; }
+    // Live account usage is not quota history or a local consumption event.
+    [JsonIgnore]
+    public ImmutableArray<AccountTokenDay>? AccountTokenDays { get; init; }
     public bool? OrdinaryUsageAllowed { get; init; }
 }
 public sealed record SourceSnapshot(SourceKey Key, Observation? LastSuccess,

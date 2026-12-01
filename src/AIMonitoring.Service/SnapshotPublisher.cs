@@ -20,10 +20,14 @@ public sealed record AgentStatisticsView(DateTimeOffset? AsOf, string? TimeZoneI
         long? week = null;
         if (completeWeek && stats is not null)
         {
-            try { var total = stats.WeekToDate.TotalTokens; if (total >= 0) week = total; }
+            try { var total = stats.LastSevenCalendarDays?.TotalTokens; if (total >= 0) week = total; }
             catch (OverflowException) { }
         }
-        return new(stats?.AsOf, stats?.TimeZoneId, stats?.LocalDate, stats?.Today, stats?.Yesterday, stats?.WeekToDate,
+        // A bounded or failed scan cannot establish a genuine zero. Keep recorded nonzero totals
+        // visible, but report an empty daily period as unknown until scan coverage is complete.
+        var today = stats?.Today;
+        if (!completeWeek && today?.TotalTokens == 0) today = null;
+        return new(stats?.AsOf, stats?.TimeZoneId, stats?.LocalDate, today, stats?.Yesterday, stats?.WeekToDate,
             stats?.LastMinute, stats?.LastFiveMinutes, stats?.LastHour, stats?.ConsistentRead,
             stats?.RecentTokensPerSecond, new(week));
     }
@@ -39,9 +43,27 @@ public sealed record QuotaWindowView(string Name, string? LimitId, string? Slot,
         window.UsedPercent, window.UsedPercent is { } used && double.IsFinite(used) && used is >= 0 and <= 100 ? 100 - used : null,
         window.ResetsAt, window.Duration?.TotalSeconds);
 }
+public sealed record AccountTokenUsageView(long? TodayTokens, long? RecentSevenTokens,
+    DateOnly? LastReportedDate, int ReportedDays)
+{
+    public static AccountTokenUsageView? From(ImmutableArray<AccountTokenDay>? days, DateOnly today)
+    {
+        if (days is not { } values || values.IsDefault) return null;
+        var reported = values.Where(d => d.Date <= today).ToArray();
+        var recent = reported.Where(d => d.Date >= today.AddDays(-6)).ToArray();
+        long? sum = null;
+        try { if (recent.Length != 0) sum = recent.Sum(d => d.Tokens); }
+        catch (OverflowException) { }
+        return new(reported.SingleOrDefault(d => d.Date == today)?.Tokens, sum,
+            reported.Length == 0 ? null : reported.Max(d => d.Date), recent.Length);
+    }
+}
 public sealed record QuotaView(string Provider, string SourceId, bool AccountVerified, SourceHealth Health,
     string? Plan, ImmutableArray<QuotaWindowView> Windows, SubscriptionCredits? Credits, bool? OrdinaryUsageAllowed,
-    long? AvailableResetCredits);
+    long? AvailableResetCredits)
+{
+    public AccountTokenUsageView? AccountTokenUsage { get; init; }
+}
 public sealed record MonitoringFrame(int ProtocolVersion, DateTimeOffset GeneratedAt, ImmutableArray<AgentView> Agents,
     ImmutableArray<QuotaView> Quotas);
 
@@ -71,12 +93,15 @@ public sealed class SnapshotPublisher(IMonitoringReader reader, ConsumptionStati
                 {
                     lastReport = now;
                     foreach (var agent in frame.Agents)
-                        logger.LogDebug("Snapshot {Provider}: sessions={SessionHealth}, consumption={ConsumptionHealth}, activity={Activity}, dailyInput={Input}, dailyOutput={Output}, statisticsError={StatisticsError}.",
+                        logger.LogDebug("Snapshot {Provider}: sessions={SessionHealth}, consumption={ConsumptionHealth}, activity={Activity}, dailyInput={Input}, dailyOutput={Output}, localRecentSevenTokens={RecentSeven}, statisticsError={StatisticsError}.",
                             agent.Provider, agent.Sessions.State, agent.Consumption.State, agent.Activity,
-                            agent.Statistics.Today?.Totals.InputTokens, agent.Statistics.Today?.Totals.OutputTokens, agent.StatisticsError);
+                            agent.Statistics.Today?.Totals.InputTokens, agent.Statistics.Today?.Totals.OutputTokens,
+                            agent.Statistics.Week.TotalTokens, agent.StatisticsError);
                     foreach (var quota in frame.Quotas)
-                        logger.LogDebug("Snapshot {Provider} quota: health={Health}, account bound={Bound}, windows={Windows}.",
-                            quota.Provider, quota.Health.State, quota.AccountVerified, quota.Windows.Length);
+                        logger.LogDebug("Snapshot {Provider} quota: health={Health}, account bound={Bound}, windows={Windows}, accountTodayTokens={AccountToday}, accountRecentSevenReportedTokens={AccountSeven}, accountLastReportedDate={AccountDate}.",
+                            quota.Provider, quota.Health.State, quota.AccountVerified, quota.Windows.Length,
+                            quota.AccountTokenUsage?.TodayTokens, quota.AccountTokenUsage?.RecentSevenTokens,
+                            quota.AccountTokenUsage?.LastReportedDate);
                 }
                 await Task.Delay(TimeSpan.FromSeconds(5), clock, stoppingToken);
             }
@@ -138,7 +163,13 @@ public sealed class SnapshotPublisher(IMonitoringReader reader, ConsumptionStati
                 health = health with { State = "stale" };
             quotas.Add(new(snapshot.Key.Provider, snapshot.Key.Subject, verified, health, q?.Plan,
                 q?.Quotas.Select(QuotaWindowView.From).ToImmutableArray() ?? [],
-                q?.Credits, q?.OrdinaryUsageAllowed, q?.AvailableResetCredits));
+                q?.Credits, q?.OrdinaryUsageAllowed, q?.AvailableResetCredits)
+            {
+                AccountTokenUsage = verified && health.State == "fresh"
+                    ? AccountTokenUsageView.From(q?.AccountTokenDays,
+                        DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, options.ResolveTimeZone()).DateTime))
+                    : null
+            });
         }
         return new(1, now, agents.ToImmutable(), quotas.ToImmutable());
     }

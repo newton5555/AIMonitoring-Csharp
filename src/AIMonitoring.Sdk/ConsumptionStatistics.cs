@@ -15,6 +15,7 @@ public sealed record LocalConsumptionStatistics(DateTimeOffset AsOf, string Time
     ConsumptionPeriod LastMinute, ConsumptionPeriod LastFiveMinutes, ConsumptionPeriod LastHour)
 {
     public bool ConsistentRead { get; init; }
+    public ConsumptionPeriod? LastSevenCalendarDays { get; init; }
     public double RecentTokensPerSecond => LastMinute.TotalTokens / 60d;
 }
 
@@ -36,11 +37,12 @@ public sealed class ConsumptionStatistics(IConsumptionStore store, TimeProvider 
         ConsumptionRange[] ranges =
         [
             new(today, asOf), new(yesterday, today), new(monday, asOf),
-            new(asOf.AddMinutes(-1), asOf), new(asOf.AddMinutes(-5), asOf), new(asOf.AddHours(-1), asOf)
+            new(asOf.AddMinutes(-1), asOf), new(asOf.AddMinutes(-5), asOf), new(asOf.AddHours(-1), asOf),
+            new(StartOfDay(date.AddDays(-6), zone), asOf)
         ];
         var (periods, consistent) = ReadPeriods(source, ranges, cancellationToken);
         return new(asOf, zone.Id, date, periods[0], periods[1], periods[2], periods[3], periods[4], periods[5])
-        { ConsistentRead = consistent };
+        { ConsistentRead = consistent, LastSevenCalendarDays = periods[6] };
     }
 
     /// <summary>Bounded local calendar history; includes empty dates and excludes future event timestamps.

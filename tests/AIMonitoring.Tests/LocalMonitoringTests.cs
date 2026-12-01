@@ -96,6 +96,8 @@ public sealed class LocalMonitoringTests : IDisposable
         Assert.Equal(176L, result.Today.TotalTokens);
         Assert.Equal(7L, result.Yesterday.TotalTokens);
         Assert.Equal(176L, result.WeekToDate.TotalTokens);
+        Assert.Equal(183L, result.LastSevenCalendarDays!.TotalTokens);
+        Assert.Equal(ConsumptionStatistics.StartOfDay(result.LocalDate.AddDays(-6), zone), result.LastSevenCalendarDays.FromInclusive);
         Assert.Equal(22L, result.LastMinute.TotalTokens);
         Assert.Equal(66L, result.LastFiveMinutes.TotalTokens);
         Assert.Equal(66L, result.LastHour.TotalTokens);
@@ -154,10 +156,14 @@ public sealed class LocalMonitoringTests : IDisposable
         var snapshot = new SourceSnapshot(Key, usage, Now, null, 1);
         AgentStatisticsView Read(SourceSnapshot s) => publisher.Build([s], Now).Agents.Single(a => a.Provider == "codex").Statistics;
         Assert.Equal(0L, Read(snapshot).Week.TotalTokens);
+        Assert.Equal(0L, Read(snapshot).Today!.TotalTokens);
+        Assert.Null(Read(snapshot with { LastSuccess = usage with { Coverage = new(1, 0, 1) } }).Today);
+        Assert.Null(Read(snapshot with { LastSuccess = usage with { Coverage = new(1, 1, 0) } }).Today);
         store.Commit(new(Key, "weekly-fixture"), 0, "file", 10, new string('A', 64),
             [new("week-event", Now.AddMinutes(-10), "s", "m", 100, 25),
-             new("prior-week", Now.AddDays(-1), "s", "m", 1000, 500)]);
-        Assert.Equal(125L, Read(snapshot).Week.TotalTokens);
+             new("prior-week", Now.AddDays(-1), "s", "m", 1000, 500),
+             new("outside-window", Now.AddDays(-7), "s", "m", 5000, 1000)]);
+        Assert.Equal(1625L, Read(snapshot).Week.TotalTokens);
         Assert.Equal(125L, Read(snapshot).WeekToDate!.TotalTokens);
         Assert.Null(Read(snapshot with { Error = "FixtureFailure" }).Week.TotalTokens);
         Assert.Null(Read(snapshot with { LastSuccess = null }).Week.TotalTokens);
@@ -174,7 +180,7 @@ public sealed class LocalMonitoringTests : IDisposable
         var agents = json.RootElement.GetProperty("agents");
         var codex = agents.EnumerateArray().Single(a => a.GetProperty("provider").GetString() == "codex");
         var claude = agents.EnumerateArray().Single(a => a.GetProperty("provider").GetString() == "claude");
-        Assert.Equal(125L, codex.GetProperty("statistics").GetProperty("week").GetProperty("totalTokens").GetInt64());
+        Assert.Equal(1625L, codex.GetProperty("statistics").GetProperty("week").GetProperty("totalTokens").GetInt64());
         Assert.Equal(JsonValueKind.Null, claude.GetProperty("statistics").GetProperty("week").GetProperty("totalTokens").ValueKind);
     }
 

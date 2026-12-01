@@ -9,7 +9,7 @@ public sealed class CodexQuotaCleanupException() : InvalidOperationException("Co
 public sealed class CodexQuotaProtocolException() : InvalidOperationException("Invalid Codex app-server response.");
 
 /// <summary>One explicitly authorized local app-server session per read. Invokes only initialize,
-/// initialized and account/rateLimits/read. No login, token extraction, thread start or reset redemption.
+/// initialized, account/rateLimits/read and optional account/usage/read. No login, token extraction, thread start or reset redemption.
 /// Caller chooses a trusted native executable and Codex home. No raw responses or stderr are logged.</summary>
 public sealed class CodexAppServerQuotaClient : ICodexQuotaClient
 {
@@ -63,7 +63,26 @@ public sealed class CodexAppServerQuotaClient : ICodexQuotaClient
             await SendAsync(process.StandardInput, new { method = "initialized" }, ct);
             await SendAsync(process.StandardInput, new { id = 2, method = "account/rateLimits/read" }, ct);
             var result = await reader.ReadResultAsync(2, ct);
-            return CodexQuotaParser.Parse(result, _clock.GetUtcNow());
+            var reading = CodexQuotaParser.Parse(result, _clock.GetUtcNow());
+            // Optional read-only endpoint on newer desktop builds. Older builds, delayed data
+            // or errors must never break the independent quota sample.
+            if (reading.AccountKey is not null)
+            {
+                using var usageDeadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                usageDeadline.CancelAfter(TimeSpan.FromSeconds(5));
+                try
+                {
+                    await SendAsync(process.StandardInput, new { id = 3, method = "account/usage/read" }, usageDeadline.Token);
+                    var usage = await reader.ReadResultAsync(3, usageDeadline.Token);
+                    var days = CodexAccountUsageParser.Parse(usage);
+                    reading = reading with { Observation = reading.Observation with { AccountTokenDays = days } };
+                }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { }
+                catch (Exception error) when (error is CodexQuotaRpcException or CodexQuotaProtocolException or
+                    JsonException or InvalidDataException or OverflowException or IOException) { }
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+            return reading;
         }
         catch (OperationCanceledException) when (deadline.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
