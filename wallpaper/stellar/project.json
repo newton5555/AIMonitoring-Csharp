@@ -1,0 +1,137 @@
+{
+  "contentrating": "Everyone",
+  "description": "STELLAR — Agent Constellation: local data-driven WebGL2 wallpaper. Initial live scope Codex and Claude Code. Hosted HTTP entry required for live data. Launch integration deferred.",
+  "file": "index.html",
+  "general": {
+    "properties": {
+      "visiblecount": {
+        "index": 0,
+        "order": 100,
+        "text": "Visible agents (1–2)",
+        "type": "slider",
+        "min": 1,
+        "max": 2,
+        "precision": 0,
+        "step": 1,
+        "value": 2
+      },
+      "starscale": {
+        "index": 1,
+        "order": 101,
+        "text": "Star Scale",
+        "type": "slider",
+        "min": 0.65,
+        "max": 1.3,
+        "precision": 2,
+        "step": 0.05,
+        "value": 1
+      },
+      "offsety": {
+        "index": 2,
+        "order": 102,
+        "text": "Vertical Offset",
+        "type": "slider",
+        "min": -0.2,
+        "max": 0.2,
+        "precision": 2,
+        "step": 0.02,
+        "value": 0
+      },
+      "particledensity": {
+        "index": 4,
+        "order": 104,
+        "text": "Particle Density",
+        "type": "slider",
+        "min": 0.25,
+        "max": 1,
+        "precision": 2,
+        "step": 0.05,
+        "value": 0.8
+      },
+      "animspeed": {
+        "index": 5,
+        "order": 105,
+        "text": "Animation Speed",
+        "type": "slider",
+        "min": 0.3,
+        "max": 2,
+        "precision": 1,
+        "step": 0.1,
+        "value": 1
+      },
+      "mousemode": {
+        "index": 6,
+        "order": 106,
+        "text": "Mouse Gravity Interaction",
+        "type": "combo",
+        "value": "attract",
+        "options": [
+          {
+            "label": "Attract",
+            "value": "attract"
+          },
+          {
+            "label": "Repel",
+            "value": "repel"
+          },
+          {
+            "label": "Off",
+            "value": "off"
+          }
+        ]
+      },
+      "quality": {
+        "index": 7,
+        "order": 107,
+        "text": "Render Quality Tier",
+        "type": "combo",
+        "value": "high",
+        "options": [
+          {
+            "label": "Performance (1080p)",
+            "value": "low"
+          },
+          {
+            "label": "Balanced (1440p)",
+            "value": "high"
+          },
+          {
+            "label": "Ultra (4K)",
+            "value": "ultra"
+          }
+        ]
+      },
+      "showicons": {
+        "index": 8,
+        "order": 108,
+        "text": "Show Core Brand Anchors",
+        "type": "bool",
+        "value": false
+      },
+      "pureart": {
+        "index": 9,
+        "order": 109,
+        "text": "Pure Art Mode (Hide All UI)",
+        "type": "bool",
+        "value": false
+      },
+      "showsummary": {
+        "index": 10,
+        "order": 110,
+        "text": "Show compact monitoring summary",
+        "type": "bool",
+        "value": false
+      },
+      "showdetails": {
+        "index": 11,
+        "order": 111,
+        "text": "Click stars to show monitoring details",
+        "type": "bool",
+        "value": true
+      }
+    }
+  },
+  "title": "STELLAR — Agent Constellation",
+  "type": "web",
+  "version": 1
+}

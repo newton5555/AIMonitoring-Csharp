@@ -41,8 +41,16 @@ try
     builder.Services.AddSingleton<SnapshotStream>();
     builder.Services.AddSingleton<HistoryEndpoint>();
     builder.Services.AddSingleton<QuotaHistoryEndpoint>();
+    builder.Services.AddSingleton(access);
+    builder.Services.AddSingleton<WallpaperEndpoint>();
     await using var app = builder.Build();
-    app.Use(access.InvokeAsync);
+    app.Use(async (context, next) =>
+    {
+        if (context.Request.Path.StartsWithSegments("/wallpaper"))
+            await context.RequestServices.GetRequiredService<WallpaperEndpoint>().InvokeAsync(context);
+        else
+            await access.InvokeAsync(context, next);
+    });
     app.MapGet("/api/v1/snapshot", (SnapshotPublisher publisher) =>
         publisher.Latest is { } snapshot ? Results.Ok(snapshot) : Results.StatusCode(503));
     app.MapGet("/api/v1/consumption/{provider}/days", (HttpContext context, HistoryEndpoint history,
@@ -53,6 +61,7 @@ try
         SnapshotStream stream, IHostApplicationLifetime lifetime) =>
         stream.SendAsync(context, publisher, lifetime.ApplicationStopping));
     Console.WriteLine("AIMonitoring local API: http://127.0.0.1:18765/api/v1/snapshot (Bearer authentication required)");
+    Console.WriteLine("STELLAR: http://127.0.0.1:18765/wallpaper/setup");
     if (supervised)
     {
         // Explicit parent-owned pipe. A blocked console read never occupies a hosted-service shutdown task.

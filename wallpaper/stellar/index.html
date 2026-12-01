@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>STELLAR</title><link rel="stylesheet" href="style.css"></head><body>
+<canvas id="gl"></canvas>
+<div class="brand-anchors" id="brandAnchors"></div>
+
+<div class="hud-layer">
+  <div class="top-left">
+    <div class="agent-rows" id="agentSummaryRows"></div>
+  </div>
+
+  <div class="star-popover" id="starPopover">
+    <div class="pop-head">
+      <span class="pop-title" id="popTitle"></span>
+      <button class="pop-close" id="popClose" type="button" aria-label="关闭">×</button>
+    </div>
+    <div class="pop-grid">
+      <div class="pop-cell"><label>周剩余额度（核心质量）</label><strong id="pWeekly">--</strong></div>
+      <div class="pop-cell"><label>5h 剩余额度（光度活性）</label><strong id="pFiveH">--</strong></div>
+      <div class="pop-cell"><label>今日累计 Token</label><strong id="pTokens">--</strong></div>
+      <div class="pop-cell"><label>生命周期状态</label><strong id="pState">--</strong></div>
+      <div class="pop-cell"><label>5h 重置（内轨卫星）</label><strong id="pFiveHReset">--</strong></div>
+      <div class="pop-cell"><label>周重置（外轨卫星）</label><strong id="pWeeklyReset">--</strong></div>
+    </div>
+  </div>
+</div>
+<div id="fallbackNotice">
+  <div>
+    <h2 style="margin-bottom:8px;">渲染器初始化失败</h2>
+    <p id="fallbackMsg" style="opacity:0.75;font-size:14px;">当前环境未启用 WebGL2。</p>
+  </div>
+</div>
+
+
+<script src="wallpaper-config.js"></script><script src="telemetry-adapter.js"></script><script src="renderer.js"></script><script src="connection.js"></script>
+</body></html>

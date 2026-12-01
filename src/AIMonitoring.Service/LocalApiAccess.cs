@@ -27,6 +27,10 @@ public sealed class LocalApiAccess
         }
     }
 
+    public bool MatchesBearer(string auth) =>
+        auth.StartsWith("Bearer ", StringComparison.Ordinal) && auth.Length <= 263 &&
+        CryptographicOperations.FixedTimeEquals(_secret, SHA256.HashData(Encoding.UTF8.GetBytes(auth[7..])));
+
     public async Task InvokeAsync(HttpContext context, RequestDelegate next)
     {
         context.Response.Headers.CacheControl = "no-store";
@@ -64,8 +68,7 @@ public sealed class LocalApiAccess
             }
         }
         var auth = context.Request.Headers.Authorization.ToString();
-        if (!auth.StartsWith("Bearer ", StringComparison.Ordinal) || auth.Length > 263 ||
-            !CryptographicOperations.FixedTimeEquals(_secret, SHA256.HashData(Encoding.UTF8.GetBytes(auth[7..]))))
+        if (!MatchesBearer(auth))
         {
             context.Response.StatusCode = 401;
             return;

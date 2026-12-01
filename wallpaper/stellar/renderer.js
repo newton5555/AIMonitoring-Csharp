@@ -1,0 +1,1119 @@
+(() => {
+  'use strict';
+
+  const settings = window.STELLAR_SETTINGS || {};
+  const finite = (value, fallback, min, max) => typeof value === 'number' && Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback;
+  const oneOf = (v, values, fallback) => values.includes(v) ? v : fallback;
+  const canvas = document.getElementById('gl');
+  const gl = canvas.getContext('webgl2', {
+    antialias: true, alpha: false, depth: false, stencil: false,
+    powerPreference: 'high-performance', preserveDrawingBuffer: false
+  });
+  if (!gl) {
+    document.getElementById('fallbackNotice').style.display = 'flex';
+    return;
+  }
+
+  // =========================================================================
+  // 1–6 Star Staggered Constellation Presets (Astronomical Balance + Negative Space)
+  // =========================================================================
+  const CONSTELLATION_LAYOUTS = {
+    1: { scale: 1.00, pts: [[0.00, 0.04]] },
+    2: { scale: 0.86, pts: [[-0.44, 0.04], [0.44, 0.00]] },
+  };
+  
+  const BRAND_SVGS = {
+    codex: `<g stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" fill="none">
+      <circle cx="32" cy="32" r="7.5" fill="currentColor" fill-opacity="0.16"/>
+      <path d="M32 10 L43 16.5 L43 29.5 M51 21 L51 34 L39.5 40.5 M51 43 L39.5 49.5 L28 43 M32 54 L21 47.5 L21 34.5 M13 43 L13 30 L24.5 23.5 M13 21 L24.5 14.5 L36 21"/>
+    </g>`,
+    claude: `<g stroke="currentColor" stroke-width="2.4" stroke-linecap="round" fill="none">
+      <line x1="32" y1="10" x2="32" y2="54"/><line x1="10" y1="32" x2="54" y2="32"/>
+      <line x1="16.4" y1="16.4" x2="47.6" y2="47.6"/><line x1="47.6" y1="16.4" x2="16.4" y2="47.6"/>
+      <circle cx="32" cy="32" r="4.5" fill="currentColor" stroke="none"/>
+    </g>`,
+  };
+
+  function createAgentStar(cfg) {
+    return {
+      id: cfg.id, name: cfg.name, shortName: cfg.shortName || cfg.name,
+      dotHex: cfg.dotHex, palette: cfg.palette,
+      launchCmdHint: cfg.launchCmdHint,
+      weeklyRemainingPct: cfg.weekly,
+      fiveHourRemainingPct: cfg.fiveH,
+      todayTotalTokens: cfg.tokens,
+      recentRateNorm: cfg.rate,
+      fiveHourRemainingMin: cfg.fiveHRem,
+      weeklyRemainingHours: cfg.weeklyRem,
+      activity: cfg.activity,
+      posX: 0, posY: 0, curPosX: 0, curPosY: 0,
+      curScaleBoost: 1.0,
+      curWeekly: (cfg.weekly ?? 62) / 100,
+      curFiveH: (cfg.fiveH ?? 45) / 100,
+      curTokens: Math.min(1, (cfg.tokens ?? 200000) / 765000),
+      curRate: cfg.rate ?? 0.25,
+      curFlowSpeed: 1.0,
+      curUnknown: 0.0,
+      curFiveHProg: 1.0 - (cfg.fiveHRem ?? 150) / 300,
+      curWeeklyProg: 1.0 - (cfg.weeklyRem ?? 84) / 168,
+      curFiveHOrbKnown: 1.0,
+      curWeeklyOrbKnown: 1.0,
+      igniteTimer: -1, rebirthTimer: -1, dailyDissipateTimer: -1,
+      phaseOffset: cfg.phaseOffset
+    };
+  }
+
+  // Phase 1 active pair: Codex + Claude Code; slots 3–6 demonstrate future 6-agent constellation scaling
+  const AGENTS = [
+    createAgentStar({
+      id: 'codex', name: 'Codex', dotHex: '#52e5ff', launchCmdHint: 'codex',
+      palette: { core: [0.86, 0.98, 1.00], mid: [0.14, 0.74, 1.00], outer: [0.04, 0.24, 0.72] },
+      weekly: null, fiveH: null, tokens: null, rate: null, fiveHRem: null, weeklyRem: null, activity: 'unknown', phaseOffset: 0.0
+    }),
+    createAgentStar({
+      id: 'claude', name: 'Claude Code', shortName: 'Claude', dotHex: '#ffb85c', launchCmdHint: 'claude',
+      palette: { core: [1.00, 0.95, 0.82], mid: [1.00, 0.60, 0.18], outer: [0.68, 0.20, 0.05] },
+      weekly: null, fiveH: null, tokens: null, rate: null, fiveHRem: null, weeklyRem: null, activity: 'unknown', phaseOffset: 2.3
+    }),
+  ];
+  const agentById = id => AGENTS.find(a => a.id === id);
+  for (const a of AGENTS) {
+    Object.assign(a, { weeklyRemainingPct:null, fiveHourRemainingPct:null, todayTotalTokens:null,
+      recentRateNorm:null, fiveHourRemainingMin:null, weeklyRemainingHours:null, activity:'unknown',
+      curWeekly:0.62, curFiveH:0.22, curTokens:0, curRate:0, curUnknown:1,
+      curFiveHOrbKnown:0, curWeeklyOrbKnown:0, fiveHourResetsAt:null, weeklyResetsAt:null });
+  }
+
+  const config = {
+    visibleCount: finite(settings.visibleCount, 2, 1, 2) | 0,
+    starScale: finite(settings.starScale, 1, 0.65, 1.30),
+    offsetY: finite(settings.offsetY, 0, -0.2, 0.2),
+    particleDensity: finite(settings.particleDensity, 0.8, 0.25, 1),
+    animSpeed: finite(settings.animSpeed, 1, 0.3, 2),
+    mouseMode: oneOf(settings.mouseMode, ['attract','repel','off'], 'attract'),
+    quality: oneOf(settings.quality, ['low','high','ultra'], 'high'),
+    fpsLimit: finite(settings.fps, 30, 1, 60),
+    showIcons: settings.showIcons === true,
+    showSummary: settings.showSummary === true,
+    showDetails: settings.showDetails !== false,
+    lastTelemetryAt: 0,
+    lastGeneratedAt: -Infinity,
+    pureArt: false,
+    paused: false,
+    focusedId: null,
+    // Launch integration intentionally deferred. No command execution in this version.
+    rotX: 0.20, rotY: 0.0, targetRotX: 0.20, targetRotY: 0.0,
+    mouseNDC: [0, 0], mouseActive: 0, mouseTargetActive: 0,
+    isDragging: false, dragStartX: 0, dragStartY: 0, dragMoved: false
+  };
+
+  function getVisibleAgents() {
+    return AGENTS.slice(0, Math.max(1, Math.min(2, config.visibleCount)));
+  }
+
+  // =========================================================================
+  // Backend Bridge & Launch Contract (window.STELLAR_BRIDGE)
+  // =========================================================================
+  // Full normalized snapshots replace, never merge, telemetry. No fake quota recovery.
+  function applyBackendSnapshot(payload) {
+    if (!payload || !payload.agents || Array.isArray(payload.agents)) return false;
+    const generated = Date.parse(payload.generatedAt);
+    if (!Number.isFinite(generated) || generated <= config.lastGeneratedAt || generated > Date.now() + 30000) return false;
+    config.lastGeneratedAt = generated;
+    config.lastTelemetryAt = Date.now();
+    for (const a of AGENTS) {
+      const src = payload.agents[a.id] || {};
+      const number = (v, max) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= max ? v : null;
+      const stamp = v => typeof v === 'string' && Number.isFinite(Date.parse(v)) ? v : null;
+      a.weeklyRemainingPct = number(src.weeklyRemainingPct, 100);
+      a.fiveHourRemainingPct = number(src.fiveHourRemainingPct, 100);
+      const newDay = typeof src.localDate === 'string' ? src.localDate : null;
+      if (a.localDate && newDay && newDay > a.localDate && a.todayTotalTokens !== null && a.todayTotalTokens > 0)
+        a.dailyDissipateTimer = 0;
+      a.localDate = newDay;
+      a.todayTotalTokens = number(src.todayTotalTokens, Number.MAX_SAFE_INTEGER);
+      a.recentRateNorm = number(src.recentRateNorm, 1);
+      a.fiveHourResetsAt = stamp(src.fiveHourResetsAt);
+      a.weeklyResetsAt = stamp(src.weeklyResetsAt);
+      a.activity = oneOf(src.activity, ['idle','working','waiting','unknown'], 'unknown');
+      a.fiveHourRemainingMin = a.fiveHourResetsAt ? Math.max(0,(Date.parse(a.fiveHourResetsAt)-Date.now())/60000) : null;
+      a.weeklyRemainingHours = a.weeklyResetsAt ? Math.max(0,(Date.parse(a.weeklyResetsAt)-Date.now())/3600000) : null;
+    }
+    // Events are animation-only. P8 currently has no confirmed-reset event stream.
+    renderSummaryRows(); updatePopover();
+    return true;
+  }
+
+  window.STELLAR_BRIDGE = {
+    applySnapshot: applyBackendSnapshot,
+    applyMonitoringFrame(frame) {
+      const adapted = window.STELLAR_TELEMETRY?.adapt(frame, settings);
+      return adapted ? applyBackendSnapshot(adapted) : false;
+    },
+    disconnect() {
+      config.lastTelemetryAt = 0;
+      config.lastGeneratedAt = -Infinity;
+      for (const a of AGENTS) Object.assign(a, {weeklyRemainingPct:null, fiveHourRemainingPct:null,
+        todayTotalTokens:null, recentRateNorm:null, activity:'unknown', fiveHourResetsAt:null,
+        weeklyResetsAt:null, fiveHourRemainingMin:null, weeklyRemainingHours:null});
+      renderSummaryRows(); updatePopover();
+    }
+  };
+
+  window.wallpaperPropertyListener = {
+    applyUserProperties(props) {
+      const val = k => props[k]?.value;
+      if (props.visiblecount) setVisibleCount(finite(Number(val('visiblecount')),2,1,2)|0);
+      if (props.starscale) config.starScale = finite(Number(val('starscale')),1,.65,1.3);
+      if (props.offsety) config.offsetY = finite(Number(val('offsety')),0,-.2,.2);
+      if (props.particledensity) config.particleDensity = finite(Number(val('particledensity')),.8,.25,1);
+      if (props.animspeed) config.animSpeed = finite(Number(val('animspeed')),1,.3,2);
+      if (props.mousemode) config.mouseMode = oneOf(val('mousemode'),['attract','repel','off'],'attract');
+      if (props.quality) setQuality(val('quality'));
+      if (props.showicons) config.showIcons = val('showicons') === true;
+      if (props.pureart) setPureArt(val('pureart') === true);
+      if (props.showsummary) { config.showSummary = val('showsummary') === true; document.body.classList.toggle('show-summary',config.showSummary); }
+      if (props.showdetails) { config.showDetails = val('showdetails') === true; if (!config.showDetails) clearFocus(); }
+    },
+    applyGeneralProperties(props) { if (props.fps) config.fpsLimit = finite(Number(props.fps.value),30,1,60); },
+    setPaused(isPaused) { config.paused = Boolean(isPaused); }
+  };
+
+  const GLSL_COMMON = `
+  float gyroid(vec3 p) { return dot(sin(p), cos(p.yzx)); }
+  float fbm3(vec3 p) {
+    float v = 0.0, a = 0.54;
+    for (int i = 0; i < 3; i++) {
+      v += a * gyroid(p);
+      p = p * 1.96 + vec3(1.73, 2.31, -1.42);
+      a *= 0.48;
+    }
+    return v * 0.56;
+  }
+  vec3 smoothCurl(vec3 p, float t) {
+    vec3 q = p * 1.1;
+    return vec3(
+      sin(q.y * 1.35 + t * 0.52) * cos(q.z * 1.15 - t * 0.34),
+      sin(q.z * 1.25 - t * 0.40) * cos(q.x * 1.35 + t * 0.46),
+      sin(q.x * 1.15 + t * 0.36) * cos(q.y * 1.25 - t * 0.48)
+    );
+  }
+  mat2 rot2(float a) { float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
+  `;
+
+  const FULLSCREEN_VS = `#version 300 es
+  out vec2 vUv;
+  void main() {
+    vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+    vUv = p;
+    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+  }`;
+
+  const BG_FS = `#version 300 es
+  precision highp float;
+  precision highp int;
+  in vec2 vUv;
+  out vec4 fragColor;
+  uniform vec2 uRes;
+  uniform float uTime;
+  uniform vec3 uNebLeft;
+  uniform vec3 uNebRight;
+  ${GLSL_COMMON}
+  float hash21(vec2 p) {
+    p = fract(p * vec2(234.34, 435.345)); p += dot(p, p + 34.23); return fract(p.x * p.y);
+  }
+  void main() {
+    vec2 uv = (gl_FragCoord.xy - 0.5 * uRes) / min(uRes.x, uRes.y);
+    vec3 col = mix(vec3(0.004, 0.006, 0.013), vec3(0.001, 0.002, 0.004), clamp(length(uv) * 0.85, 0.0, 1.0));
+    vec3 np = vec3(uv * 1.85, uTime * 0.008);
+    float n1 = fbm3(np) * 0.5 + 0.5;
+    float n2 = gyroid(np * 1.5 + vec3(n1 * 1.3)) * 0.5 + 0.5;
+    float nebMask = smoothstep(0.46, 0.94, n1 * 0.65 + n2 * 0.35) * 0.13;
+    col += mix(uNebLeft, uNebRight, smoothstep(-0.7, 0.7, uv.x)) * nebMask * 0.36;
+    for (int i = 0; i < 2; i++) {
+      float scale = (i == 0) ? 140.0 : 250.0;
+      vec2 gv = fract(uv * scale) - 0.5;
+      vec2 id = floor(uv * scale);
+      float h = hash21(id + float(i) * 97.0);
+      if (h > 0.9935) {
+        vec2 offs = vec2(hash21(id * 1.3), hash21(id * 2.1)) - 0.5;
+        float d = length(gv - offs * 0.72);
+        float twinkle = 0.68 + 0.32 * sin(uTime * (0.9 + fract(h * 31.0) * 1.7) + h * 60.0);
+        col += vec3(0.84, 0.90, 1.0) * smoothstep(0.08, 0.0, d) * twinkle * (i == 0 ? 0.42 : 0.22);
+      }
+    }
+    fragColor = vec4(col, 1.0);
+  }`;
+
+  const STAR_FS = `#version 300 es
+  precision highp float;
+  precision highp int;
+  in vec2 vUv;
+  out vec4 fragColor;
+
+  uniform vec2 uRes;
+  uniform float uTime;
+  uniform vec2 uStarOffset;
+  uniform float uStarScale;
+  uniform float uDimFactor;
+  uniform float uWeekly;
+  uniform float uFiveH;
+  uniform float uTokens;
+  uniform float uRate;
+  uniform float uFlowSpeed;
+  uniform float uUnknown;
+  uniform float uFiveHProg;
+  uniform float uWeeklyProg;
+  uniform float uFiveHKnown;
+  uniform float uWeeklyKnown;
+  uniform float uIgnite;
+  uniform float uRebirth;
+  uniform vec2 uRot;
+  uniform vec2 uMouse;
+  uniform float uMouseActive;
+  uniform float uMouseSign;
+  uniform vec3 uColCore;
+  uniform vec3 uColMid;
+  uniform vec3 uColOut;
+  uniform int uSteps;
+
+  ${GLSL_COMMON}
+
+  vec3 orbitPoint(float orbR, float prog, float tiltX, float tiltZ) {
+    float a = prog * 6.2831853;
+    vec3 p = vec3(sin(a) * orbR, cos(a) * orbR, 0.0);
+    p.yz = rot2(tiltX) * p.yz; p.xz = rot2(tiltZ) * p.xz;
+    return p;
+  }
+  float rayPointGlow(vec3 pt, vec3 ro, vec3 rd, float sharp, float softSharp, out float soft) {
+    vec3 toP = pt - ro;
+    float proj = dot(toP, rd);
+    if (proj <= 0.0) { soft = 0.0; return 0.0; }
+    float perp = length(toP - rd * proj);
+    soft = exp(-perp * softSharp);
+    return exp(-perp * sharp);
+  }
+
+  void evalStellarVolume(vec3 p, float radius, float t, out float dens, out vec3 emit) {
+    float r = length(p);
+    float rn = r / max(radius, 0.08);
+    float lum = 0.22 + 0.78 * uFiveH;
+    float alive = smoothstep(0.03, 0.22, uWeekly);
+    float rebirthPulse = (uRebirth > 0.0) ? sin(uRebirth * 3.14159265) * 0.75 : 0.0;
+    float ignitePulse  = (uIgnite > 0.0)  ? exp(-uIgnite * 3.2) * 0.75 : 0.0;
+
+    vec3 q = p * (3.6 / max(radius, 0.22));
+    float w1 = gyroid(q * 0.78 + vec3(0.0, t * 0.26, -t * 0.18));
+    float f = fbm3(q + vec3(w1 * 0.85, -w1 * 0.65 + t * 0.22, w1 * 0.55));
+    float filaments = pow(clamp(1.0 - abs(f) * 1.45, 0.0, 1.0), 2.8);
+
+    float rOrganic = rn + f * 0.11 * alive;
+    float heart  = exp(-rOrganic * rOrganic * 5.8);
+    float veins  = exp(-pow((rOrganic - 0.62) * 3.0, 2.0)) * (0.14 + 0.86 * filaments);
+    float corona = exp(-max(rOrganic - 0.72, 0.0) * 3.1) * (0.10 + 0.58 * filaments) * (0.35 + 0.65 * alive);
+
+    vec3 tp = p; tp.yz = rot2(0.38) * tp.yz; tp.xy = rot2(-0.14) * tp.xy;
+    float diskR = length(tp.xz) / max(radius, 0.16);
+    float diskY = abs(tp.y) / max(radius, 0.16);
+    float swirl = atan(tp.z, tp.x) + 2.2 / (diskR + 0.45) - t * 0.34;
+    float mist = fbm3(vec3(cos(swirl) * diskR, tp.y * 2.4, sin(swirl) * diskR) * 1.75) * 0.5 + 0.5;
+    float veil = exp(-diskY * 9.0) * smoothstep(0.65, 1.25, diskR) * exp(-max(diskR - 1.15, 0.0) * 1.45)
+               * (0.15 + 0.65 * mist) * (0.72 * uTokens);
+    float polar = pow(abs(tp.y) / max(r, 0.001), 6.5) * exp(-max(rn - 0.45, 0.0) * 1.8)
+                * (0.58 * uRate) * (0.4 + 0.6 * filaments) * alive;
+
+    dens = heart * 0.44 + veins * 0.58 + corona * 0.34 + veil * 0.28 + polar * 0.22;
+
+    vec3 cCore = mix(uColCore, vec3(0.84, 0.88, 0.94), uUnknown * 0.55);
+    vec3 cMid  = mix(uColMid,  vec3(0.42, 0.52, 0.66), uUnknown * 0.60);
+    vec3 cOut  = mix(uColOut,  vec3(0.18, 0.24, 0.34), uUnknown * 0.65);
+
+    vec3 cHeart  = mix(cMid, cCore, clamp(heart * 0.92 + filaments * 0.45, 0.0, 1.0));
+    vec3 cVeins  = mix(cOut, cMid, clamp(filaments * 0.95 + 0.15, 0.0, 1.0));
+    vec3 cCorona = mix(cOut, cMid, clamp(filaments * 0.72, 0.0, 1.0));
+
+    float lumScale = (mix(0.24, 1.0, alive) * lum + rebirthPulse + ignitePulse) * uDimFactor;
+    emit = (cHeart * heart * 0.72 + cVeins * veins * 0.78 + cCorona * corona * 0.52
+          + cCorona * veil * 0.48 + mix(cMid, cCore, 0.4) * polar * 0.55) * lumScale;
+  }
+
+  void main() {
+    float aspect = uRes.x / uRes.y;
+    vec2 ndc = (gl_FragCoord.xy / uRes) * 2.0 - 1.0;
+    vec2 localNdc = (ndc - uStarOffset) / max(uStarScale, 0.18);
+    vec2 uv = (aspect > 1.0) ? vec2(localNdc.x * aspect * 0.5, localNdc.y * 0.5)
+                             : vec2(localNdc.x * 0.5, (localNdc.y / aspect) * 0.5);
+
+    float distCenter = length(uv);
+    if (distCenter > 0.76) discard;
+
+    vec3 ro = vec3(0.0, 0.0, 5.5);
+    vec3 rd = normalize(vec3(uv, -1.78));
+    ro.yz = rot2(uRot.x) * ro.yz; rd.yz = rot2(uRot.x) * rd.yz;
+    ro.xz = rot2(uRot.y) * ro.xz; rd.xz = rot2(uRot.y) * rd.xz;
+
+    float radius = mix(0.18, 0.72, pow(clamp(uWeekly, 0.0, 1.0), 0.65));
+    if (uRebirth > 0.0) {
+      radius *= (1.0 - 0.28 * exp(-pow((uRebirth - 0.22) * 5.0, 2.0)) + 0.16 * exp(-pow((uRebirth - 0.55) * 3.5, 2.0)));
+    }
+
+    vec3 col = vec3(0.0);
+    float boundR = radius * 2.85;
+    float b = dot(ro, rd), c = dot(ro, ro) - boundR * boundR, h = b * b - c;
+
+    if (h > 0.0) {
+      float sq = sqrt(h);
+      float tNear = max(-b - sq, 0.0), tFar = -b + sq;
+      float dt = (tFar - tNear) / float(uSteps);
+      float tRay = tNear + dt * fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+      float transmittance = 1.0, animT = uTime * uFlowSpeed;
+      vec2 mLocal = (uMouse - uStarOffset) / max(uStarScale, 0.18);
+
+      for (int i = 0; i < 44; i++) {
+        if (i >= uSteps || transmittance < 0.04) break;
+        vec3 p = ro + rd * tRay;
+        if (uMouseActive > 0.01 && abs(uMouseSign) > 0.1) {
+          vec3 mPos = vec3(mLocal * 2.2, 0.0);
+          mPos.yz = rot2(uRot.x) * mPos.yz; mPos.xz = rot2(uRot.y) * mPos.xz;
+          vec3 toM = p - mPos;
+          p -= normalize(toM + 0.001) * exp(-length(toM) * 2.0) * 0.12 * uMouseActive * uMouseSign;
+        }
+        float dens; vec3 emit;
+        evalStellarVolume(p, radius, animT, dens, emit);
+        float alpha = 1.0 - exp(-dens * dt * 1.1);
+        col += transmittance * emit * dt * 1.32;
+        transmittance *= (1.0 - alpha * 0.48);
+        tRay += dt;
+      }
+    }
+
+    if (uIgnite > 0.0) {
+      float sw = exp(-pow((distCenter - (0.05 + uIgnite * 0.56)) * 28.0, 2.0)) * exp(-uIgnite * 2.6);
+      col += mix(uColMid, uColCore, 0.6) * sw * 0.72;
+    }
+    if (uRebirth > 0.30) {
+      float rt = (uRebirth - 0.30) / 0.70;
+      float sw = exp(-pow((distCenter - (0.05 + rt * 0.68)) * 20.0, 2.0)) * exp(-rt * 2.2);
+      col += uColCore * sw * 0.85;
+    }
+
+    float edgeMask = smoothstep(0.74, 0.30, distCenter);
+    float angGlow = gyroid(vec3(uv * 3.5, uTime * 0.08)) * 0.12 + 0.88;
+    col += mix(uColOut, uColMid, 0.28) * exp(-distCenter * 4.8) * (0.045 + 0.085 * uFiveH) * (0.3 + 0.7 * uWeekly) * angGlow * edgeMask * uDimFactor;
+
+    for (int s = 0; s < 2; s++) {
+      float orbR = (s == 0) ? (radius * 1.54 + 0.24) : (radius * 2.02 + 0.40);
+      float tiltX = (s == 0) ? 0.28 : -0.22, tiltZ = (s == 0) ? 0.16 : -0.18;
+      float known = (s == 0) ? uFiveHKnown : uWeeklyKnown;
+      float prog  = (s == 0) ? uFiveHProg  : uWeeklyProg;
+      float activeProg = mix(fract(uTime * (s == 0 ? 0.04 : -0.025) + 0.35), prog, known);
+      float nearReset = known * smoothstep(0.86, 0.995, prog);
+      float evtFlash = (s == 0 && uIgnite > 0.0) ? exp(-uIgnite * 4.0) : (s == 1 && uRebirth > 0.0) ? exp(-uRebirth * 3.0) : 0.0;
+
+      float nSoft;
+      float nCore = rayPointGlow(orbitPoint(orbR, 0.0, tiltX, tiltZ), ro, rd, 210.0, 48.0, nSoft);
+      float nodeVis = known * (0.26 * (0.75 + 0.25 * sin(uTime * 1.6 + float(s) * 2.1)) + 0.75 * nearReset + 1.2 * evtFlash);
+      col += mix(uColMid, uColCore, 0.55 + 0.45 * nearReset) * (nCore * 0.75 + nSoft * 0.10) * nodeVis * uDimFactor;
+
+      float sSoft;
+      float sCore = rayPointGlow(orbitPoint(orbR, activeProg, tiltX, tiltZ), ro, rd, 130.0, 26.0, sSoft);
+      vec3 satCol = (s == 0) ? uColCore : mix(uColMid, vec3(1.0), 0.52);
+      col += satCol * (sCore * 1.05 + sSoft * 0.13) * (mix(0.32, 0.56 + 0.44 * uFiveH, known) + 0.55 * nearReset + 0.8 * evtFlash) * uDimFactor;
+
+      for (int w = 1; w <= 6; w++) {
+        float wSoft;
+        float wCore = rayPointGlow(orbitPoint(orbR, activeProg - float(w) * 0.017, tiltX, tiltZ), ro, rd, 175.0, 52.0, wSoft);
+        float fade = pow(1.0 - float(w) / 7.0, 2.0) * mix(0.2, 0.52, known);
+        col += mix(uColOut, satCol, 0.65) * (wCore * 0.34 + wSoft * 0.05) * fade * uDimFactor;
+      }
+
+      if (nearReset > 0.02 || evtFlash > 0.05) {
+        float bridgeStr = max(nearReset, evtFlash);
+        for (int k = 1; k <= 5; k++) {
+          float frac = float(k) / 6.0;
+          float bSoft;
+          float bCore = rayPointGlow(orbitPoint(orbR, mix(activeProg, 1.0, frac), tiltX, tiltZ), ro, rd, 110.0, 34.0, bSoft);
+          col += uColCore * (bCore * 0.25 + bSoft * 0.08) * bridgeStr * sin(frac * 3.14159) * uDimFactor;
+        }
+      }
+    }
+    fragColor = vec4(col, 1.0);
+  }`;
+
+  const RIBBON_VS = `#version 300 es
+  precision highp float;
+  precision highp int;
+  layout(location = 0) in vec4 aParam;
+  uniform vec2 uRes; uniform float uTime; uniform vec2 uStarOffset; uniform float uStarScale; uniform float uDimFactor;
+  uniform float uWeekly; uniform float uFiveH; uniform float uFlowSpeed; uniform float uUnknown; uniform float uIgnite; uniform float uRebirth;
+  uniform vec2 uRot; uniform vec2 uMouse; uniform float uMouseActive; uniform float uMouseSign;
+  out float vSide; out float vAlpha; out float vEnergy;
+  ${GLSL_COMMON}
+  vec3 evalStrandPos(float t, float sid, float seed, float radius, float animT) {
+    float env = sin(t * 3.14159265);
+    float phi = sid * 6.2831853 + animT * (0.055 + 0.045 * fract(seed * 5.7));
+    if (seed < 0.72) {
+      float theta = mix(0.10, 3.04, t);
+      float reach = radius * (1.18 + 0.92 * (seed / 0.72) + 0.22 * uFiveH);
+      float r = reach * pow(sin(theta), 1.38);
+      float twist = phi + 0.62 * sin(t * 3.14159265 + seed * 6.2831) + 0.22 * sin(animT * 0.35 + seed * 12.0);
+      vec3 p = vec3(r * cos(twist), reach * 0.88 * cos(theta), r * sin(twist));
+      return p + smoothCurl(p * 0.85, animT * 0.42 + seed * 8.0) * (0.16 + 0.14 * uFiveH) * env;
+    } else {
+      float u = (seed - 0.72) / 0.28;
+      float r = radius * (0.95 + 1.35 * u) * (1.0 + 0.16 * sin(t * 6.2831 + u * 6.0));
+      float ang = phi + t * 3.6 - animT * 0.18;
+      vec3 p = vec3(cos(ang) * r, (u - 0.5) * 0.55 * radius * sin(t * 6.2831853), sin(ang) * r);
+      p += smoothCurl(p * 0.95, animT * 0.38 + u * 9.0) * (0.14 + 0.10 * uFiveH) * env;
+      p.yz = rot2(-0.38) * p.yz; p.xy = rot2(0.14) * p.xy;
+      return p;
+    }
+  }
+  vec2 project3D(vec3 p, out float camZ) {
+    p.xz = rot2(-uRot.y) * p.xz; p.yz = rot2(-uRot.x) * p.yz;
+    camZ = 5.5 - p.z;
+    float aspect = uRes.x / uRes.y;
+    vec2 ndc = (p.xy * 1.78) / max(camZ, 0.6);
+    if (aspect > 1.0) ndc.x /= aspect; else ndc.y *= aspect;
+    ndc = ndc * uStarScale + uStarOffset;
+    if (uMouseActive > 0.01 && abs(uMouseSign) > 0.1) {
+      vec2 toM = ndc - uMouse;
+      float force = exp(-length(toM) * 4.2) * 0.08 * uMouseActive;
+      ndc += (-toM * 0.42 * uMouseSign + vec2(-toM.y, toM.x) * 0.75) * force;
+    }
+    return ndc;
+  }
+  void main() {
+    float t = aParam.x, side = aParam.y, sid = aParam.z, seed = aParam.w;
+    float radius = mix(0.18, 0.72, pow(clamp(uWeekly, 0.0, 1.0), 0.65));
+    float animT = uTime * uFlowSpeed;
+    float camZ0, camZ1;
+    vec2 ndc0 = project3D(evalStrandPos(t, sid, seed, radius, animT), camZ0);
+    vec2 ndc1 = project3D(evalStrandPos(min(1.0, t + 0.012), sid, seed, radius, animT), camZ1);
+    vec2 dir = ndc1 - ndc0; float len = length(dir);
+    vec2 perp = (len > 0.00001) ? vec2(-dir.y, dir.x) / len : vec2(0.0, 1.0);
+    float aspect = uRes.x / uRes.y;
+    vec2 aspectFix = (aspect > 1.0) ? vec2(1.0 / aspect, 1.0) : vec2(1.0, aspect);
+    float pulse = pow(0.5 + 0.5 * sin((t * 6.28318 * 1.5) - animT * (1.35 + seed * 1.1) + seed * 24.0), 3.0);
+    float burst = (uIgnite > 0.0 ? exp(-uIgnite * 2.5) * 0.7 : 0.0) + (uRebirth > 0.3 ? sin(uRebirth * 3.14159) * 0.8 : 0.0);
+    float taper = sin(t * 3.14159265);
+    float width = (0.0020 + 0.0036 * clamp(pulse + burst, 0.0, 1.2)) * (0.35 + 0.65 * taper) * clamp(4.8 / max(camZ0, 1.5), 0.45, 1.35) * uStarScale;
+    gl_Position = vec4(ndc0 + perp * aspectFix * side * width, 0.0, 1.0);
+    vSide = side;
+    vEnergy = clamp(pulse + burst * 0.6, 0.0, 1.0);
+    vAlpha = taper * clamp(1.32 - (camZ0 - 4.0) * 0.26, 0.16, 1.15) * (0.12 + 0.88 * uFiveH + burst * 0.45) * (0.16 + 0.84 * smoothstep(0.02, 0.25, uWeekly)) * (1.0 - 0.35 * uUnknown) * uDimFactor;
+  }`;
+
+  const RIBBON_FS = `#version 300 es
+  precision highp float; precision highp int;
+  in float vSide; in float vAlpha; in float vEnergy; out vec4 fragColor;
+  uniform float uUnknown; uniform vec3 uColCore; uniform vec3 uColMid; uniform vec3 uColOut;
+  void main() {
+    float profile = exp(-vSide * vSide * 5.2);
+    vec3 cCore = mix(uColCore, vec3(0.84, 0.88, 0.94), uUnknown * 0.55);
+    vec3 cMid  = mix(uColMid,  vec3(0.42, 0.52, 0.66), uUnknown * 0.60);
+    vec3 cOut  = mix(uColOut,  vec3(0.18, 0.24, 0.34), uUnknown * 0.65);
+    vec3 col = mix(mix(cOut, cMid, 0.50 + 0.50 * vEnergy), cCore, pow(vEnergy, 2.0) * 0.78);
+    float a = profile * vAlpha * (0.16 + 0.68 * vEnergy) * 0.42;
+    fragColor = vec4(col * a, a);
+  }`;
+
+  const PARTICLE_VS = `#version 300 es
+  precision highp float; precision highp int;
+  layout(location = 0) in vec4 aSeed;
+  uniform vec2 uRes; uniform float uTime; uniform vec2 uStarOffset; uniform float uStarScale; uniform float uDimFactor;
+  uniform float uWeekly; uniform float uFiveH; uniform float uTokens; uniform float uRate; uniform float uFlowSpeed; uniform float uDailyDissipate;
+  uniform vec2 uRot; uniform vec2 uMouse; uniform float uMouseActive; uniform float uMouseSign; uniform float uDpr;
+  out float vAlpha; out float vTemp; out float vBokeh;
+  ${GLSL_COMMON}
+  void main() {
+    float a0 = aSeed.x, a1 = aSeed.y, rSeed = aSeed.z, kind = aSeed.w;
+    float radius = mix(0.18, 0.72, pow(clamp(uWeekly, 0.0, 1.0), 0.65));
+    float animT = uTime * uFlowSpeed;
+    float alive = smoothstep(0.02, 0.25, uWeekly);
+    bool isJet = (kind >= 0.78);
+    vec3 p; float vis = 1.0;
+    if (isJet) {
+      float life = fract(rSeed + animT * (0.11 + 0.24 * uRate));
+      float dist = radius * (0.62 + life * (2.05 + 1.15 * uRate));
+      float spread = dist * 0.36 * (0.20 + 0.80 * fract(a1 * 3.17));
+      float ang = a1 + animT * 0.32 + life * 1.4;
+      p = vec3(cos(ang) * spread, (a0 > 1.5707963 ? 1.0 : -1.0) * dist, sin(ang) * spread);
+      p.yz = rot2(-0.38) * p.yz; p.xy = rot2(0.14) * p.xy;
+      vis = smoothstep(0.0, 0.14, life) * smoothstep(1.0, 0.32, life) * uRate * alive;
+      vTemp = 0.88 - life * 0.48;
+    } else {
+      float dissFade = 1.0 - smoothstep(0.15, 0.95, uDailyDissipate);
+      float effTok = uTokens;
+      vis = smoothstep(fract(kind * 13.73) - 0.16, fract(kind * 13.73) + 0.08, effTok);
+      vis *= step(0.00001, effTok); if (uDailyDissipate > 0.01) vis *= dissFade;
+      float phi = a1 + animT * (0.035 + 0.095 * (1.0 - rSeed));
+      float shellR = 0.72 * (1.08 + pow(rSeed, 1.35) * (2.10 + 0.55 * effTok) + uDailyDissipate * (1.25 + 0.9 * rSeed));
+      if (kind < 0.36) {
+        p = vec3(cos(phi) * shellR * 1.24, (cos(a0) * 0.24) * shellR, sin(phi) * shellR * 1.24);
+        p.yz = rot2(-0.38) * p.yz; p.xy = rot2(0.14) * p.xy;
+      } else {
+        p = vec3(sin(a0) * cos(phi), cos(a0), sin(a0) * sin(phi)) * shellR;
+      }
+      p += smoothCurl(p * 0.8, animT * 0.22) * 0.14;
+      vTemp = (1.0 - rSeed) * 0.65 + 0.20;
+    }
+    p.xz = rot2(-uRot.y) * p.xz; p.yz = rot2(-uRot.x) * p.yz;
+    float camZ = 5.5 - p.z;
+    float aspect = uRes.x / uRes.y;
+    vec2 ndc = (p.xy * 1.78) / max(camZ, 0.5);
+    if (aspect > 1.0) ndc.x /= aspect; else ndc.y *= aspect;
+    ndc = ndc * uStarScale + uStarOffset;
+    if (uMouseActive > 0.01 && abs(uMouseSign) > 0.1) {
+      vec2 toM = uMouse - ndc;
+      float pull = exp(-length(toM) * 3.8) * 0.11 * uMouseActive;
+      ndc += (toM * 0.65 * uMouseSign + vec2(-toM.y, toM.x) * 0.55) * pull;
+    }
+    gl_Position = vec4(ndc, 0.0, 1.0);
+    float dof = clamp(abs(camZ - 5.3) * 0.45, 0.0, 1.0);
+    vBokeh = dof;
+    gl_PointSize = clamp(((isJet ? 2.4 : 2.0) + dof * 2.0) * (0.55 + 0.85 * fract(a0 * 7.3)) * clamp(4.6 / max(camZ, 1.5), 0.35, 1.75) * (0.65 + 0.35 * uStarScale) * uDpr, 1.0, 7.5);
+    vAlpha = vis * (0.66 + 0.34 * sin(uTime * (1.2 + rSeed * 2.5) + a1 * 12.0)) * (1.0 - dof * 0.35) * clamp(1.22 - (camZ - 4.0) * 0.22, 0.14, 1.0) * (isJet ? (0.24 + 0.76 * uFiveH) : 0.75) * uDimFactor;
+  }`;
+
+  const PARTICLE_FS = `#version 300 es
+  precision highp float; precision highp int;
+  in float vAlpha; in float vTemp; in float vBokeh; out vec4 fragColor;
+  uniform float uUnknown; uniform vec3 uColCore; uniform vec3 uColMid; uniform vec3 uColOut;
+  void main() {
+    vec2 c = gl_PointCoord - 0.5; float r2 = dot(c, c);
+    if (r2 > 0.25) discard;
+    vec3 cCore = mix(uColCore, vec3(0.84, 0.88, 0.94), uUnknown * 0.55);
+    vec3 cMid  = mix(uColMid,  vec3(0.42, 0.52, 0.66), uUnknown * 0.60);
+    vec3 cOut  = mix(uColOut,  vec3(0.18, 0.24, 0.34), uUnknown * 0.65);
+    vec3 col = mix(mix(cOut, cMid, clamp(vTemp * 1.25, 0.0, 1.0)), cCore, smoothstep(0.52, 1.0, vTemp) * 0.78);
+    float a = exp(-r2 * mix(22.0, 10.0, vBokeh)) * vAlpha * 0.58;
+    fragColor = vec4(col * a, a);
+  }`;
+
+  const BRIGHT_FS = `#version 300 es
+  precision highp float; precision highp int; in vec2 vUv; out vec4 fragColor; uniform sampler2D uTex;
+  void main() { vec3 c = texture(uTex, vUv).rgb; fragColor = vec4(c * smoothstep(0.38, 0.92, dot(c, vec3(0.2126, 0.7152, 0.0722))), 1.0); }`;
+
+  const BLUR_FS = `#version 300 es
+  precision highp float; precision highp int; in vec2 vUv; out vec4 fragColor; uniform sampler2D uTex; uniform vec2 uDir;
+  void main() {
+    vec3 sum = texture(uTex, vUv).rgb * 0.227027;
+    const float w[4] = float[4](0.1945946, 0.1216216, 0.054054, 0.016216);
+    for (int i = 1; i <= 4; i++) {
+      vec2 off = uDir * float(i) * 1.5;
+      sum += (texture(uTex, vUv + off).rgb + texture(uTex, vUv - off).rgb) * w[i - 1];
+    }
+    fragColor = vec4(sum, 1.0);
+  }`;
+
+  const COMPOSITE_FS = `#version 300 es
+  precision highp float; precision highp int; in vec2 vUv; out vec4 fragColor;
+  uniform sampler2D uScene; uniform sampler2D uBloom; uniform float uBloomStrength;
+  vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
+  float hash12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+  void main() {
+    vec2 p = vUv * 2.0 - 1.0, ca = p * 0.0015;
+    vec3 bloom = vec3(texture(uBloom, vUv + ca).r, texture(uBloom, vUv).g, texture(uBloom, vUv - ca).b);
+    vec3 hdr = (texture(uScene, vUv).rgb + bloom * uBloomStrength) * clamp(1.0 - dot(p, p) * 0.16, 0.58, 1.0);
+    vec3 mapped = pow(aces(hdr * 1.12), vec3(1.0 / 2.2));
+    float dither = (hash12(gl_FragCoord.xy) + hash12(gl_FragCoord.xy + 19.37) - 1.0) * (1.5 / 255.0);
+    fragColor = vec4(mapped + dither, 1.0);
+  }`;
+
+  function compile(t, s) { const sh = gl.createShader(t); gl.shaderSource(sh, s); gl.compileShader(sh); if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh)); return sh; }
+  function link(v, f) { const p = gl.createProgram(); gl.attachShader(p, compile(gl.VERTEX_SHADER, v)); gl.attachShader(p, compile(gl.FRAGMENT_SHADER, f)); gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p)); return p; }
+
+  let progBg, progStar, progRib, progPart, progBright, progBlur, progComp;
+  try {
+    progBg = link(FULLSCREEN_VS, BG_FS); progStar = link(FULLSCREEN_VS, STAR_FS);
+    progRib = link(RIBBON_VS, RIBBON_FS); progPart = link(PARTICLE_VS, PARTICLE_FS);
+    progBright = link(FULLSCREEN_VS, BRIGHT_FS); progBlur = link(FULLSCREEN_VS, BLUR_FS); progComp = link(FULLSCREEN_VS, COMPOSITE_FS);
+  } catch (err) {
+    document.getElementById('fallbackMsg').textContent = '着色器初始化异常：' + err.message;
+    document.getElementById('fallbackNotice').style.display = 'flex';
+    return;
+  }
+
+  const getU = (p, ns) => Object.fromEntries(ns.map(n => [n, gl.getUniformLocation(p, n)]));
+  const uBg = getU(progBg, ['uRes','uTime','uNebLeft','uNebRight']);
+  const uStar = getU(progStar, ['uRes','uTime','uStarOffset','uStarScale','uDimFactor','uWeekly','uFiveH','uTokens','uRate','uFlowSpeed','uUnknown','uFiveHProg','uWeeklyProg','uFiveHKnown','uWeeklyKnown','uIgnite','uRebirth','uRot','uMouse','uMouseActive','uMouseSign','uColCore','uColMid','uColOut','uSteps']);
+  const uRib = getU(progRib, ['uRes','uTime','uStarOffset','uStarScale','uDimFactor','uWeekly','uFiveH','uFlowSpeed','uUnknown','uIgnite','uRebirth','uRot','uMouse','uMouseActive','uMouseSign','uColCore','uColMid','uColOut']);
+  const uPart = getU(progPart, ['uRes','uTime','uStarOffset','uStarScale','uDimFactor','uWeekly','uFiveH','uTokens','uRate','uFlowSpeed','uUnknown','uDailyDissipate','uRot','uMouse','uMouseActive','uMouseSign','uDpr','uColCore','uColMid','uColOut']);
+  const uBright = getU(progBright, ['uTex']), uBlur = getU(progBlur, ['uTex','uDir']), uComp = getU(progComp, ['uScene','uBloom','uBloomStrength']);
+
+  const emptyVao = gl.createVertexArray();
+  const MAX_STRANDS = 60, SEGMENTS = 64, VERTS_PER_STRAND = SEGMENTS * 6;
+  const ribData = new Float32Array(MAX_STRANDS * VERTS_PER_STRAND * 4);
+  {
+    let ptr = 0, rng = 2026;
+    const rand = () => { rng = (rng * 16807) % 2147483647; return (rng - 1) / 2147483646; };
+    for (let s = 0; s < MAX_STRANDS; s++) {
+      const sid = s / MAX_STRANDS, seed = rand();
+      for (let i = 0; i < SEGMENTS; i++) {
+        const t0 = i / SEGMENTS, t1 = (i + 1) / SEGMENTS;
+        ribData[ptr++] = t0; ribData[ptr++] = -1; ribData[ptr++] = sid; ribData[ptr++] = seed;
+        ribData[ptr++] = t0; ribData[ptr++] =  1; ribData[ptr++] = sid; ribData[ptr++] = seed;
+        ribData[ptr++] = t1; ribData[ptr++] = -1; ribData[ptr++] = sid; ribData[ptr++] = seed;
+        ribData[ptr++] = t0; ribData[ptr++] =  1; ribData[ptr++] = sid; ribData[ptr++] = seed;
+        ribData[ptr++] = t1; ribData[ptr++] =  1; ribData[ptr++] = sid; ribData[ptr++] = seed;
+        ribData[ptr++] = t1; ribData[ptr++] = -1; ribData[ptr++] = sid; ribData[ptr++] = seed;
+      }
+    }
+  }
+  const ribVao = gl.createVertexArray();
+  gl.bindVertexArray(ribVao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, ribData, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
+
+  const MAX_PARTICLES = 7200;
+  const partData = new Float32Array(MAX_PARTICLES * 4);
+  {
+    let rng = 9001;
+    const rand = () => { rng = (rng * 16807) % 2147483647; return (rng - 1) / 2147483646; };
+    for (let i = 0; i < MAX_PARTICLES; i++) {
+      partData[i * 4 + 0] = Math.acos(rand() * 2.0 - 1.0);
+      partData[i * 4 + 1] = rand() * Math.PI * 2.0;
+      partData[i * 4 + 2] = rand();
+      partData[i * 4 + 3] = rand();
+    }
+  }
+  const partVao = gl.createVertexArray();
+  gl.bindVertexArray(partVao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, partData, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
+  gl.bindVertexArray(null);
+
+  function createFBO(w, h) {
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    const fbo = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw Error('Framebuffer allocation failed');
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return { fbo, tex, w, h };
+  }
+  const destroyFBO = o => { if (o) { gl.deleteFramebuffer(o.fbo); gl.deleteTexture(o.tex); } };
+
+  let fboScene = null, fboBloomA = null, fboBloomB = null;
+  let renderW = 1, renderH = 1, renderDpr = 1, lastClientW = 0, lastClientH = 0;
+
+  const QUALITY_PRESETS = {
+    low:   { scale: 0.72, maxDpr: 1.0, steps: 20, strands: 32, particles: 2400 },
+    high:  { scale: 1.00, maxDpr: 1.5, steps: 28, strands: 46, particles: 4800 },
+    ultra: { scale: 1.00, maxDpr: 2.0, steps: 38, strands: 60, particles: 7200 }
+  };
+
+  function resize() {
+    const cw = Math.max(1, canvas.clientWidth || window.innerWidth || 1280);
+    const ch = Math.max(1, canvas.clientHeight || window.innerHeight || 720);
+    lastClientW = cw; lastClientH = ch;
+    const q = QUALITY_PRESETS[config.quality] || QUALITY_PRESETS.high;
+    const cap = { low: [1920,1080], high: [2560,1440], ultra: [3840,2160] }[config.quality] || [2560,1440];
+    renderDpr = Math.min(window.devicePixelRatio || 1, q.maxDpr, cap[0]/cw, cap[1]/ch);
+    renderW = Math.max(2, Math.floor(cw * renderDpr * q.scale));
+    renderH = Math.max(2, Math.floor(ch * renderDpr * q.scale));
+    canvas.width = renderW; canvas.height = renderH;
+    destroyFBO(fboScene); destroyFBO(fboBloomA); destroyFBO(fboBloomB);
+    fboScene = createFBO(renderW, renderH);
+    fboBloomA = createFBO(Math.max(2, renderW >> 1), Math.max(2, renderH >> 1));
+    fboBloomB = createFBO(Math.max(2, renderW >> 1), Math.max(2, renderH >> 1));
+    // Resolution is controlled by the external quality setting.
+  }
+  window.addEventListener('resize', resize);
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(resize).observe(canvas);
+  resize();
+
+  // Brand anchors per star
+  const anchorContainer = document.getElementById('brandAnchors');
+  const emblemEls = {};
+  for (const a of AGENTS) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 64 64');
+    svg.classList.add('star-emblem');
+    svg.style.color = a.dotHex;
+    svg.innerHTML = BRAND_SVGS[a.id] || BRAND_SVGS.codex;
+    anchorContainer.appendChild(svg);
+    emblemEls[a.id] = svg;
+  }
+
+  // =========================================================================
+  // UI Rendering (Summary + Constellation Launch Dock + Popover)
+  // =========================================================================
+  const fmtMin = m => m == null ? '未知' : `${Math.floor(m / 60)}h ${String(Math.round(m % 60)).padStart(2, '0')}m`;
+  const fmtHr  = h => h == null ? '未知' : `${Math.floor(h / 24)}d ${String(Math.round(h % 24)).padStart(2, '0')}h`;
+  function getLifeClass(a) {
+    if (a.weeklyRemainingPct === 0) return 'collapsed';
+    if (a.fiveHourRemainingPct === 0) return 'dormant';
+    if (a.weeklyRemainingPct === null || a.fiveHourRemainingPct === null) return 'unknown';
+    return 'active';
+  }
+  function getLifeLabel(a) {
+    const c = getLifeClass(a);
+    if (c === 'unknown') return 'Unknown · 待同步';
+    if (c === 'collapsed') return 'Collapsed · 引力坍缩';
+    if (c === 'dormant') return 'Dormant · 5h休眠';
+    return ({ idle:'Idle', working:'Working', waiting:'Waiting', burst:'Burst' })[a.activity] || 'Unknown';
+  }
+
+  function renderSummaryRows() {
+    const vis = getVisibleAgents();
+    // Only actual monitoring values, never mock data.
+    const box = document.getElementById('agentSummaryRows');
+    // Keep top-left minimal: show up to 3 lines cleanly when <=3 stars, compact 2-column grid when 4–6
+    box.style.display = vis.length > 3 ? 'grid' : 'flex';
+    box.style.gridTemplateColumns = vis.length > 3 ? 'auto auto' : '';
+    box.style.columnGap = vis.length > 3 ? '18px' : '';
+    box.innerHTML = vis.map(a => {
+      const w = a.weeklyRemainingPct === null ? '未知' : Math.round(a.weeklyRemainingPct) + '%';
+      const f = a.fiveHourRemainingPct === null ? '未知' : Math.round(a.fiveHourRemainingPct) + '%';
+      const t = a.todayTotalTokens === null ? '未知' : (a.todayTotalTokens >= 1000000 ? (a.todayTotalTokens / 1000000).toFixed(1) + 'M' : Math.round(a.todayTotalTokens / 1000) + 'K');
+      return `<div class="agent-line ${config.focusedId === a.id ? 'focused' : ''}" data-open="${a.id}">
+        <span class="name"><span class="dot" style="background:${a.dotHex};box-shadow:0 0 6px ${a.dotHex}"></span>${a.shortName}</span>
+        <span>周<strong>${w}</strong></span>
+        <span>5h<strong>${f}</strong></span>
+        <span>今<strong>${t}</strong></span>
+      </div>`;
+    }).join('');
+    box.querySelectorAll('.agent-line').forEach(el => {
+      el.addEventListener('click', () => focusAgent(el.dataset.open));
+    });
+  }
+
+  function focusAgent(id) {
+    if (!config.showDetails || !agentById(id)) return;
+    config.focusedId = id;
+    renderSummaryRows();
+    updatePopover();
+    document.getElementById('starPopover').classList.add('visible');
+  }
+  function clearFocus() {
+    config.focusedId = null;
+    document.getElementById('starPopover').classList.remove('visible');
+    renderSummaryRows();
+  }
+  function updatePopover() {
+    if (!config.focusedId) return;
+    const a = agentById(config.focusedId);
+    document.getElementById('popTitle').innerHTML =
+      `<span class="dot" style="background:${a.dotHex};box-shadow:0 0 7px ${a.dotHex}"></span>${a.name} · 恒星状态`;
+    document.getElementById('pWeekly').textContent = a.weeklyRemainingPct === null ? '未知' : Math.round(a.weeklyRemainingPct) + '%';
+    document.getElementById('pFiveH').textContent = a.fiveHourRemainingPct === null ? '未知' : Math.round(a.fiveHourRemainingPct) + '%';
+    document.getElementById('pTokens').textContent = a.todayTotalTokens === null ? '未知' : a.todayTotalTokens.toLocaleString();
+    document.getElementById('pState').textContent = getLifeLabel(a);
+    document.getElementById('pFiveHReset').textContent = fmtMin(a.fiveHourRemainingMin);
+    document.getElementById('pWeeklyReset').textContent = fmtHr(a.weeklyRemainingHours);
+  }
+
+  function setVisibleCount(n) {
+    config.visibleCount = Math.max(1, Math.min(2,n|0));
+    if (config.focusedId && !getVisibleAgents().some(a => a.id === config.focusedId)) clearFocus();
+    renderSummaryRows();
+  }
+  function setQuality(q) {
+    if (!QUALITY_PRESETS[q]) return;
+    config.quality = q; resize();
+  }
+  function setPureArt(flag) {
+    config.pureArt = flag;
+    document.body.classList.toggle('pure-art',flag);
+    if(flag) clearFocus();
+  }
+  document.getElementById('popClose').addEventListener('click',clearFocus);
+  window.addEventListener('keydown', e => { if (e.key === 'Escape') clearFocus(); });
+  
+  canvas.addEventListener('pointerdown', e => {
+    config.isDragging = true; config.dragMoved = false;
+    config.dragStartX = e.clientX; config.dragStartY = e.clientY;
+  });
+  window.addEventListener('pointermove', e => {
+    config.mouseNDC[0] = (e.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
+    config.mouseNDC[1] = 1 - (e.clientY / Math.max(1, window.innerHeight)) * 2;
+    config.mouseTargetActive = 1.0;
+    if (config.isDragging) {
+      const dx = e.clientX - config.dragStartX, dy = e.clientY - config.dragStartY;
+      if (Math.hypot(dx, dy) > 4) config.dragMoved = true;
+      config.targetRotY += dx * 0.0052;
+      config.targetRotX = Math.max(-1.05, Math.min(1.05, config.targetRotX + dy * 0.0052));
+      config.dragStartX = e.clientX; config.dragStartY = e.clientY;
+    }
+  });
+  window.addEventListener('pointerup', e => {
+    if (config.isDragging && !config.dragMoved && !config.pureArt) {
+      const mx = (e.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
+      const my = 1 - (e.clientY / Math.max(1, window.innerHeight)) * 2;
+      const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+      let hit = null, bestD = 0.28;
+      for (const a of getVisibleAgents()) {
+        const dx = (mx - a.curPosX) * (aspect > 1 ? aspect * 0.5 : 0.5);
+        const dy = (my - a.curPosY) * (aspect > 1 ? 0.5 : 0.5 / aspect);
+        const d = Math.hypot(dx, dy);
+        if (d < bestD) { bestD = d; hit = a; }
+      }
+      if (hit) focusAgent(hit.id);
+      else clearFocus();
+    }
+    config.isDragging = false;
+  });
+  window.addEventListener('pointerleave', () => { config.mouseTargetActive = 0.0; });
+  window.addEventListener('pointercancel', () => { config.isDragging = false; config.mouseTargetActive = 0; });
+  canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); config.paused = true; });
+  canvas.addEventListener('webglcontextrestored', () => location.reload());
+
+  document.body.classList.toggle('show-summary',config.showSummary);
+  setVisibleCount(config.visibleCount);
+  setInterval(() => {
+    const now = Date.now();
+    const expired = config.lastTelemetryAt && (now - config.lastTelemetryAt > 20000 || now - config.lastGeneratedAt > 20000);
+    if (expired) { window.STELLAR_BRIDGE.disconnect(); return; }
+    for (const a of AGENTS) {
+      if (a.fiveHourResetsAt && Date.parse(a.fiveHourResetsAt) <= now) { a.fiveHourResetsAt = null; a.fiveHourRemainingPct = null; }
+      if (a.weeklyResetsAt && Date.parse(a.weeklyResetsAt) <= now) { a.weeklyResetsAt = null; a.weeklyRemainingPct = null; }
+      a.fiveHourRemainingMin = a.fiveHourResetsAt ? (Date.parse(a.fiveHourResetsAt)-now)/60000 : null;
+      a.weeklyRemainingHours = a.weeklyResetsAt ? (Date.parse(a.weeklyResetsAt)-now)/3600000 : null;
+    }
+    renderSummaryRows(); updatePopover();
+  }, 1000);
+
+  // =========================================================================
+  // Main Render Loop (Adaptive 1–6 Star GPU Budget)
+  // =========================================================================
+  const isStaticCapture = false;
+  let renderedFrames = 0, lastFrameMs = 0, simTime = 16.0, fpsCount = 0, fpsTimer = 0;
+  const lerp = (a, b, k) => a + (b - a) * k;
+
+  function frame(now) {
+    if (!isStaticCapture || renderedFrames < 1) requestAnimationFrame(frame);
+    renderedFrames++;
+    if (config.paused) return;
+
+    const cw = canvas.clientWidth || window.innerWidth, ch = canvas.clientHeight || window.innerHeight;
+    if (cw > 0 && ch > 0 && (cw !== lastClientW || ch !== lastClientH)) resize();
+
+    const minDelta = config.fpsLimit > 0 ? (1000 / config.fpsLimit) : 0;
+    const dtMs = now - lastFrameMs;
+    if (renderedFrames > 2 && minDelta > 0 && dtMs < minDelta - 1.5) return;
+    lastFrameMs = now;
+
+    const dt = Math.min(dtMs / 1000, 0.05) || 0.016;
+    simTime += dt * config.animSpeed;
+
+    fpsCount++; fpsTimer += Math.max(0,dtMs/1000);
+    if (fpsTimer >= 0.5) {
+      // Keep performance counters out of the desktop.
+      fpsCount = 0; fpsTimer = 0;
+    }
+
+    const k = isStaticCapture ? 1.0 : (1.0 - Math.exp(-dt * 4.5));
+    config.rotX = lerp(config.rotX, config.targetRotX, k);
+    config.rotY = lerp(config.rotY, config.targetRotY + simTime * 0.026, k);
+    config.mouseActive = lerp(config.mouseActive, config.mouseTargetActive, k);
+
+    const visible = getVisibleAgents();
+    const nVis = visible.length;
+    const preset = CONSTELLATION_LAYOUTS[nVis] || CONSTELLATION_LAYOUTS[2];
+    const baseScale = config.starScale * preset.scale;
+    const mouseSign = config.mouseMode === 'attract' ? 1.0 : (config.mouseMode === 'repel' ? -1.0 : 0.0);
+
+    // Adaptive GPU budget so 6 stars at 4K remain silky smooth
+    const q = QUALITY_PRESETS[config.quality] || QUALITY_PRESETS.high;
+    const starSteps = Math.max(16, Math.round(q.steps * (nVis <= 2 ? 1.0 : 0.78)));
+    const starStrands = Math.max(18, Math.round(q.strands / Math.pow(nVis, 0.35)));
+    const starParticles = Math.max(450, Math.round((q.particles * config.particleDensity) / Math.pow(nVis, 0.45)));
+
+    visible.forEach((a, idx) => {
+      const pt = preset.pts[idx] || [0, 0];
+      a.posX = pt[0];
+      a.posY = pt[1] + config.offsetY;
+      a.curPosX = lerp(a.curPosX, a.posX, k);
+      a.curPosY = lerp(a.curPosY, a.posY, k);
+
+      const focusScale = !config.focusedId ? 1.0 : (config.focusedId === a.id ? 1.10 : 0.93);
+      a.curScaleBoost = lerp(a.curScaleBoost, focusScale, k);
+
+      const isUnknown = (a.weeklyRemainingPct === null || a.fiveHourRemainingPct === null);
+      const weeklyCollapsed = (a.weeklyRemainingPct === 0);
+      const fiveHDormant = (a.fiveHourRemainingPct === 0);
+
+      a.curWeekly  = lerp(a.curWeekly,  a.weeklyRemainingPct === null ? 0.62 : (a.weeklyRemainingPct / 100), k);
+      a.curFiveH   = lerp(a.curFiveH,   weeklyCollapsed ? 0.05 : (a.fiveHourRemainingPct === null ? 0.22 : (a.fiveHourRemainingPct / 100)), k);
+      a.curTokens  = lerp(a.curTokens,  a.todayTotalTokens === null ? 0 : Math.min(1, Math.log1p(a.todayTotalTokens / 1000000) / Math.log1p(finite(settings.dailyTokenCeiling, 1000000000, 1000000, 1000000000000) / 1000000)), k);
+      a.curRate    = lerp(a.curRate,    (weeklyCollapsed || fiveHDormant) ? 0.0 : (a.recentRateNorm ?? 0), k);
+      a.curUnknown = lerp(a.curUnknown, isUnknown ? 1.0 : 0.0, k);
+      a.curFlowSpeed = lerp(a.curFlowSpeed, (weeklyCollapsed || fiveHDormant) ? 0.20 : isUnknown ? 0.48 : (a.activity === 'idle' ? 0.45 : (a.activity === 'burst' ? 1.85 : a.activity === 'working' ? 1.0 : 0.35)), k);
+
+      const fKnown = a.fiveHourRemainingMin !== null, wKnown = a.weeklyRemainingHours !== null;
+      if (fKnown) a.curFiveHProg = lerp(a.curFiveHProg, Math.max(0, Math.min(0.999, 1.0 - a.fiveHourRemainingMin / 300)), k);
+      if (wKnown) a.curWeeklyProg = lerp(a.curWeeklyProg, Math.max(0, Math.min(0.999, 1.0 - a.weeklyRemainingHours / 168)), k);
+      a.curFiveHOrbKnown = lerp(a.curFiveHOrbKnown, fKnown ? 1.0 : 0.0, k);
+      a.curWeeklyOrbKnown = lerp(a.curWeeklyOrbKnown, wKnown ? 1.0 : 0.0, k);
+
+      if (a.igniteTimer >= 0) { a.igniteTimer += dt; if (a.igniteTimer >= 2.2) a.igniteTimer = -1; }
+      if (a.rebirthTimer >= 0) { a.rebirthTimer += dt; if (a.rebirthTimer >= 3.2) a.rebirthTimer = -1; }
+      if (a.dailyDissipateTimer >= 0) { a.dailyDissipateTimer += dt; if (a.dailyDissipateTimer >= 3.5) a.dailyDissipateTimer = -1; }
+    });
+
+    for (const a of AGENTS) {
+      const el = emblemEls[a.id];
+      if (visible.includes(a) && config.showIcons && !config.pureArt) {
+        el.style.left = ((a.curPosX * 0.5 + 0.5) * 100) + '%';
+        el.style.top  = ((0.5 - a.curPosY * 0.5) * 100) + '%';
+        el.style.opacity = (!config.focusedId || config.focusedId === a.id) ? '0.30' : '0.14';
+      } else {
+        el.style.opacity = '0';
+      }
+    }
+
+    // PASS 1A: Background
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fboScene.fbo);
+    gl.viewport(0, 0, fboScene.w, fboScene.h);
+    gl.disable(gl.BLEND);
+    gl.useProgram(progBg);
+    gl.uniform2f(uBg.uRes, fboScene.w, fboScene.h);
+    gl.uniform1f(uBg.uTime, simTime);
+    const lPal = visible[0].palette.outer, rPal = visible[Math.min(1, nVis - 1)].palette.outer;
+    gl.uniform3f(uBg.uNebLeft, lPal[0] * 0.6, lPal[1] * 0.6, lPal[2] * 0.6);
+    gl.uniform3f(uBg.uNebRight, rPal[0] * 0.6, rPal[1] * 0.6, rPal[2] * 0.6);
+    gl.bindVertexArray(emptyVao);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    // PASS 1B + 2 + 3: Per-Star Additive Constellation
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE);
+    let maxIgnite = 0;
+
+    for (const a of visible) {
+      const sScale = baseScale * a.curScaleBoost;
+      const dim = !config.focusedId ? 1.0 : (config.focusedId === a.id ? 1.12 : 0.56);
+      const igniteNorm  = a.igniteTimer >= 0 ? Math.min(1, a.igniteTimer / 2.2) : 0;
+      const rebirthNorm = a.rebirthTimer >= 0 ? Math.min(1, a.rebirthTimer / 3.2) : 0;
+      const dailyNorm   = a.dailyDissipateTimer >= 0 ? Math.min(1, a.dailyDissipateTimer / 3.5) : 0;
+      maxIgnite = Math.max(maxIgnite, igniteNorm > 0 ? Math.sin(igniteNorm * 3.14) : 0);
+      const tStar = simTime + a.phaseOffset;
+
+      gl.useProgram(progStar);
+      gl.uniform2f(uStar.uRes, fboScene.w, fboScene.h);
+      gl.uniform1f(uStar.uTime, tStar);
+      gl.uniform2f(uStar.uStarOffset, a.curPosX, a.curPosY);
+      gl.uniform1f(uStar.uStarScale, sScale);
+      gl.uniform1f(uStar.uDimFactor, dim);
+      gl.uniform1f(uStar.uWeekly, a.curWeekly);
+      gl.uniform1f(uStar.uFiveH, a.curFiveH);
+      gl.uniform1f(uStar.uTokens, a.curTokens);
+      gl.uniform1f(uStar.uRate, a.curRate);
+      gl.uniform1f(uStar.uFlowSpeed, a.curFlowSpeed);
+      gl.uniform1f(uStar.uUnknown, a.curUnknown);
+      gl.uniform1f(uStar.uFiveHProg, a.curFiveHProg);
+      gl.uniform1f(uStar.uWeeklyProg, a.curWeeklyProg);
+      gl.uniform1f(uStar.uFiveHKnown, a.curFiveHOrbKnown);
+      gl.uniform1f(uStar.uWeeklyKnown, a.curWeeklyOrbKnown);
+      gl.uniform1f(uStar.uIgnite, igniteNorm);
+      gl.uniform1f(uStar.uRebirth, rebirthNorm);
+      gl.uniform2f(uStar.uRot, config.rotX, config.rotY + a.phaseOffset * 0.4);
+      gl.uniform2f(uStar.uMouse, config.mouseNDC[0], config.mouseNDC[1]);
+      gl.uniform1f(uStar.uMouseActive, config.mouseActive);
+      gl.uniform1f(uStar.uMouseSign, mouseSign);
+      gl.uniform3fv(uStar.uColCore, a.palette.core);
+      gl.uniform3fv(uStar.uColMid, a.palette.mid);
+      gl.uniform3fv(uStar.uColOut, a.palette.outer);
+      gl.uniform1i(uStar.uSteps, starSteps);
+      gl.bindVertexArray(emptyVao);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+      gl.useProgram(progRib);
+      gl.uniform2f(uRib.uRes, fboScene.w, fboScene.h);
+      gl.uniform1f(uRib.uTime, tStar);
+      gl.uniform2f(uRib.uStarOffset, a.curPosX, a.curPosY);
+      gl.uniform1f(uRib.uStarScale, sScale);
+      gl.uniform1f(uRib.uDimFactor, dim);
+      gl.uniform1f(uRib.uWeekly, a.curWeekly);
+      gl.uniform1f(uRib.uFiveH, a.curFiveH);
+      gl.uniform1f(uRib.uFlowSpeed, a.curFlowSpeed);
+      gl.uniform1f(uRib.uUnknown, a.curUnknown);
+      gl.uniform1f(uRib.uIgnite, igniteNorm);
+      gl.uniform1f(uRib.uRebirth, rebirthNorm);
+      gl.uniform2f(uRib.uRot, config.rotX, config.rotY + a.phaseOffset * 0.4);
+      gl.uniform2f(uRib.uMouse, config.mouseNDC[0], config.mouseNDC[1]);
+      gl.uniform1f(uRib.uMouseActive, config.mouseActive);
+      gl.uniform1f(uRib.uMouseSign, mouseSign);
+      gl.uniform3fv(uRib.uColCore, a.palette.core);
+      gl.uniform3fv(uRib.uColMid, a.palette.mid);
+      gl.uniform3fv(uRib.uColOut, a.palette.outer);
+      gl.bindVertexArray(ribVao);
+      gl.drawArrays(gl.TRIANGLES, 0, starStrands * VERTS_PER_STRAND);
+
+      gl.useProgram(progPart);
+      gl.uniform2f(uPart.uRes, fboScene.w, fboScene.h);
+      gl.uniform1f(uPart.uTime, tStar);
+      gl.uniform2f(uPart.uStarOffset, a.curPosX, a.curPosY);
+      gl.uniform1f(uPart.uStarScale, sScale);
+      gl.uniform1f(uPart.uDimFactor, dim);
+      gl.uniform1f(uPart.uWeekly, a.curWeekly);
+      gl.uniform1f(uPart.uFiveH, a.curFiveH);
+      gl.uniform1f(uPart.uTokens, a.curTokens);
+      gl.uniform1f(uPart.uRate, a.curRate);
+      gl.uniform1f(uPart.uFlowSpeed, a.curFlowSpeed);
+      gl.uniform1f(uPart.uUnknown, a.curUnknown);
+      gl.uniform1f(uPart.uDailyDissipate, dailyNorm);
+      gl.uniform2f(uPart.uRot, config.rotX, config.rotY + a.phaseOffset * 0.4);
+      gl.uniform2f(uPart.uMouse, config.mouseNDC[0], config.mouseNDC[1]);
+      gl.uniform1f(uPart.uMouseActive, config.mouseActive);
+      gl.uniform1f(uPart.uMouseSign, mouseSign);
+      gl.uniform1f(uPart.uDpr, renderDpr);
+      gl.uniform3fv(uPart.uColCore, a.palette.core);
+      gl.uniform3fv(uPart.uColMid, a.palette.mid);
+      gl.uniform3fv(uPart.uColOut, a.palette.outer);
+      gl.bindVertexArray(partVao);
+      gl.drawArrays(gl.POINTS, 0, starParticles);
+    }
+
+    // PASS 4, 5, 6: Shared Optical Bloom + ACES Composite
+    gl.disable(gl.BLEND);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fboBloomA.fbo);
+    gl.viewport(0, 0, fboBloomA.w, fboBloomA.h);
+    gl.useProgram(progBright);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, fboScene.tex);
+    gl.uniform1i(uBright.uTex, 0);
+    gl.bindVertexArray(emptyVao);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    gl.useProgram(progBlur);
+    gl.uniform1i(uBlur.uTex, 0);
+    for (let i = 0; i < 2; i++) {
+      const spread = (i === 0) ? 1.0 : 2.3;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fboBloomB.fbo);
+      gl.bindTexture(gl.TEXTURE_2D, fboBloomA.tex);
+      gl.uniform2f(uBlur.uDir, spread / fboBloomA.w, 0.0);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fboBloomA.fbo);
+      gl.bindTexture(gl.TEXTURE_2D, fboBloomB.tex);
+      gl.uniform2f(uBlur.uDir, 0.0, spread / fboBloomA.h);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, renderW, renderH);
+    gl.useProgram(progComp);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, fboScene.tex);
+    gl.uniform1i(uComp.uScene, 0);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, fboBloomA.tex);
+    gl.uniform1i(uComp.uBloom, 1);
+    gl.uniform1f(uComp.uBloomStrength, 0.40 + 0.18 * maxIgnite);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  requestAnimationFrame(frame);
+})();
