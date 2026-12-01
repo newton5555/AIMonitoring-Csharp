@@ -11,11 +11,14 @@ try
         Console.WriteLine("Created local configuration. Review it before starting monitoring; quota sources are opt-in.");
         return 0;
     }
-    if (args.Length != 1)
+    var supervised = args is [_, "--stop-on-stdin-close"];
+    if (args.Length != 1 && !supervised)
     {
-        Console.Error.WriteLine("Usage: AIMonitoring.Service <absolute local config path> | --init <absolute local config path>");
+        Console.Error.WriteLine("Usage: AIMonitoring.Service <absolute local config path> [--stop-on-stdin-close] | --init <absolute local config path>");
         return 2;
     }
+    if (supervised && !Console.IsInputRedirected)
+        throw new ArgumentException("Supervised mode requires redirected stdin.");
     var options = LocalMonitoringOptions.Load(args[0]);
     var access = new LocalApiAccess(Environment.GetEnvironmentVariable("AIMONITORING_API_TOKEN"),
         Environment.GetEnvironmentVariable("AIMONITORING_BROWSER_ORIGINS"));
@@ -47,6 +50,23 @@ try
         SnapshotStream stream, IHostApplicationLifetime lifetime) =>
         stream.SendAsync(context, publisher, lifetime.ApplicationStopping));
     Console.WriteLine("AIMonitoring local API: http://127.0.0.1:18765/api/v1/snapshot (Bearer authentication required)");
+    if (supervised)
+    {
+        // Explicit parent-owned pipe. A blocked console read never occupies a hosted-service shutdown task.
+        // EOF is the only control signal; no HTTP shutdown or command execution.
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                using var input = Console.OpenStandardInput();
+                Span<byte> buffer = stackalloc byte[256];
+                while (input.Read(buffer) != 0) { }
+            }
+            catch (IOException) { }
+            catch (ObjectDisposedException) { }
+            app.Lifetime.StopApplication();
+        });
+    }
     await app.RunAsync();
     return 0;
 }

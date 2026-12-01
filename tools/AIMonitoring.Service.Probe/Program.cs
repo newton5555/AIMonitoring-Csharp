@@ -46,11 +46,12 @@ try
     }));
     var start = new ProcessStartInfo("dotnet")
     {
-        UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true,
+        UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
         CreateNoWindow = true
     };
     start.ArgumentList.Add(Path.GetFullPath(args[0]));
     start.ArgumentList.Add(config);
+    start.ArgumentList.Add("--stop-on-stdin-close");
     start.Environment["AIMONITORING_API_TOKEN"] = token;
     start.Environment["AIMONITORING_BROWSER_ORIGINS"] = origin;
     start.Environment["Kestrel__Endpoints__Unexpected__Url"] = "http://127.0.0.1:18766";
@@ -127,6 +128,26 @@ try
         Require(response.Headers.TryGetValues("Access-Control-Allow-Origin", out var values) &&
             values.Single() == origin, "Missing exact CORS response.");
     }
+    var from = now.UtcDateTime.Date.AddDays(-2).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+    var to = now.UtcDateTime.Date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+    var historyPath = $"consumption/codex/days?from={from}&to={to}";
+    await CheckStatus(HttpStatusCode.Unauthorized, historyPath);
+    await CheckStatus(HttpStatusCode.NoContent, historyPath, requestOrigin: origin, method: HttpMethod.Options);
+    await CheckStatus(HttpStatusCode.BadRequest, "consumption/codex/days?from=invalid&to=2026-01-02", token);
+    await CheckStatus(HttpStatusCode.BadRequest, historyPath + "&from=" + from, token);
+    await CheckStatus(HttpStatusCode.BadRequest, "consumption/codex/days?from=1970-01-01&to=2026-01-01", token);
+    await CheckStatus(HttpStatusCode.NotFound, $"consumption/unknown/days?from={from}&to={to}", token);
+    foreach (var provider in new[] { "codex", "claude" })
+    {
+        using var response = await Send($"consumption/{provider}/days?from={from}&to={to}", token, origin);
+        Require(response.StatusCode == HttpStatusCode.OK, "Daily history failed.");
+        using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+        var history = doc.RootElement.GetProperty("history");
+        Require(history.GetProperty("consistentRead").GetBoolean(), "Inconsistent history read.");
+        var days = history.GetProperty("days");
+        Require(days.GetArrayLength() == 2 && days.EnumerateArray().All(d =>
+            d.GetProperty("period").GetProperty("totalTokens").GetInt64() == 0), "Empty history buckets failed.");
+    }
     foreach (var port in new[] { 18766, 18767 })
     {
         using var tcp = new TcpClient();
@@ -153,10 +174,14 @@ try
         }
     }
     await CheckStatus(HttpStatusCode.OK, "snapshot", token);
-    Console.WriteLine("SERVICE_PROBE_OK: fixture agents, passive quota, HTTP authentication, exact origins, preflight, listener isolation, two SSE frames and reconnect.");
-    // The probe owns this process. It intentionally does not claim graceful service shutdown.
-    child.Kill(entireProcessTree: true);
-    await child.WaitForExitAsync(ct);
+    using (var live = await Send("stream", token, origin, completion: HttpCompletionOption.ResponseHeadersRead))
+    {
+        Require(live.IsSuccessStatusCode, "Shutdown stream failed to open.");
+        child.StandardInput.Close();
+        await child.WaitForExitAsync(ct);
+        Require(child.ExitCode == 0, "Supervised service did not exit cleanly.");
+    }
+    Console.WriteLine("SERVICE_PROBE_OK: fixture agents, passive quota, HTTP authentication, exact origins, preflight, listener isolation, daily history validation, two SSE frames, reconnect and supervised shutdown.");
     Require(!(await stdout).Contains(token, StringComparison.Ordinal) && !(await stderr).Contains(token, StringComparison.Ordinal),
         "API token appeared in logs.");
     return 0;
