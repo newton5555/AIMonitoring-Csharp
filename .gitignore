@@ -15,3 +15,7 @@ accounts.json
 accounts.local.json
 
 artifacts/nupkgs/
+
+# Explicit local service config
+monitoring.local.json
+monitoring.json

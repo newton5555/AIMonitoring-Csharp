@@ -1,0 +1,92 @@
+using AIMonitoring.Core;
+using AIMonitoring.Storage;
+using AIMonitoring.Subscriptions;
+using AIMonitoring.Subscriptions.Claude;
+using AIMonitoring.Subscriptions.Codex;
+using Microsoft.Extensions.DependencyInjection;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace AIMonitoring.Sdk;
+
+/// <summary>Explicit, startup-only configuration. Local usage is machine-scoped; quota accounts are separate.
+/// No account switching, credential access, implicit discovery or automatic status-line modification.</summary>
+public sealed record LocalMonitoringOptions(LocalAgentOptions Agents,
+    CodexAccountsConfiguration? CodexAccounts = null, string? QuotaHistoryPath = null,
+    string? ClaudeStatuslinePath = null, string? TimeZoneId = null)
+{
+    public static LocalMonitoringOptions Load(string path)
+    {
+        using var stream = File.OpenRead(path);
+        if (stream.Length > 1024 * 1024) throw new InvalidDataException("Monitoring configuration too large.");
+        return (JsonSerializer.Deserialize<LocalMonitoringOptions>(stream, new JsonSerializerOptions
+        {
+            PropertyNameCaseInsensitive = true,
+            UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
+        }) ?? throw new InvalidDataException("Invalid monitoring configuration.")).Validate();
+    }
+
+    public LocalMonitoringOptions Validate()
+    {
+        ArgumentNullException.ThrowIfNull(Agents);
+        if (Agents.CodexHome is null && Agents.ClaudeHome is null)
+            throw new ArgumentException("Enable at least one local agent.");
+        var agents = Agents with
+        {
+            DatabasePath = Absolute(Agents.DatabasePath),
+            CodexHome = OptionalAbsolute(Agents.CodexHome),
+            ClaudeHome = OptionalAbsolute(Agents.ClaudeHome)
+        };
+        if (agents.Subject is not null) ArgumentException.ThrowIfNullOrWhiteSpace(agents.Subject);
+        var accounts = CodexAccounts?.Validate();
+        var history = OptionalAbsolute(QuotaHistoryPath);
+        var claude = OptionalAbsolute(ClaudeStatuslinePath);
+        if (accounts is not null && accounts.Accounts.Any(a => a.Enabled) && history is null)
+            throw new ArgumentException("Enabled Codex accounts require a separate quota history path.");
+        var paths = new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        foreach (var path in new[] { agents.DatabasePath, history, claude })
+            if (path is not null && !paths.Add(path)) throw new ArgumentException("Usage, quota history and capture files must be distinct.");
+        _ = ResolveTimeZone();
+        return this with { Agents = agents, CodexAccounts = accounts, QuotaHistoryPath = history, ClaudeStatuslinePath = claude };
+    }
+
+    public TimeZoneInfo ResolveTimeZone() => TimeZoneId is null ? TimeZoneInfo.Local : TimeZoneInfo.FindSystemTimeZoneById(TimeZoneId);
+    private static string Absolute(string path)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        if (!Path.IsPathFullyQualified(path)) throw new ArgumentException("Use absolute local paths.");
+        return Path.GetFullPath(path);
+    }
+    private static string? OptionalAbsolute(string? path) => path is null ? null : Absolute(path);
+}
+
+public static class LocalMonitoring
+{
+    /// <summary>Registers a single runtime, one usage ledger and optional independently identified quota sources.
+    /// Call once. Invalid configuration fails before provider registration; a missing passive Claude capture is a runtime failure.</summary>
+    public static IServiceCollection AddAIMonitoringLocalMonitoring(this IServiceCollection services, LocalMonitoringOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(options);
+        options = options.Validate();
+        var accounts = options.CodexAccounts?.Accounts.Where(a => a.Enabled).ToArray() ?? [];
+        // Validate explicitly trusted executable/home paths before modifying the container.
+        foreach (var account in accounts) _ = new CodexAppServerQuotaClient(account.Executable, account.CodexHome);
+        services.AddAIMonitoringLocalAgents(options.Agents);
+        services.AddSingleton(options);
+        services.AddSingleton(sp => new ConsumptionStatistics(sp.GetRequiredService<IConsumptionStore>(),
+            sp.GetRequiredService<TimeProvider>(), options.ResolveTimeZone()));
+        if (accounts.Length != 0)
+        {
+            services.AddSingleton<ISubscriptionHistoryStore>(_ => new SqliteSubscriptionHistoryStore(options.QuotaHistoryPath!));
+            foreach (var account in accounts)
+                services.AddSingleton<IMonitoringSource>(sp => new RecordedSubscriptionSource(
+                    new CodexQuotaSource(account.AccountKey,
+                        new CodexAppServerQuotaClient(account.Executable, account.CodexHome, clock: sp.GetRequiredService<TimeProvider>()),
+                        TimeSpan.FromSeconds(account.IntervalSeconds)), sp.GetRequiredService<ISubscriptionHistoryStore>()));
+        }
+        if (options.ClaudeStatuslinePath is { } path)
+            services.AddSingleton<IMonitoringSource>(sp => new ClaudeStatuslineQuotaSource(path, clock: sp.GetRequiredService<TimeProvider>()));
+        return services;
+    }
+}

@@ -89,3 +89,19 @@ For a .NET 8 consumer, `watch-agents-jsonl <codex-home> <claude-home> <usage-db>
 A caller may configure a trusted Claude Code status-line command to pipe JSON into `AIMonitoring.Cli claude-statusline-capture <local-file>`, then monitor the sanitized capture via `watch-claude-quota <local-file>`. The producer must be explicitly configured; AIMonitoring does not overwrite settings or launch an inference request. Only quota windows and capture time are saved. This is an unverified producer feed, not account-bound history. A capture older than ten minutes is stale by default. See the official status-line docs before integrating with an existing status line.
 
 Schema v4 stores the one-hour cache-creation subset; five-minute creation is derived from the known total. For Claude model pricing add `cacheCreationFiveMinutePerMillion` and `cacheCreationOneHourPerMillion` to the JSON model rate entries. No real price table is bundled. Unknown cache lifetime with unequal rates means an incomplete estimate; token-only estimates do not represent the subscription charge or server tool fees.
+
+## Unified local monitoring service (P8 preview)
+
+Use an explicit local configuration file named `monitoring.local.json` (ignored by Git). Example with placeholder absolute paths; enable quota sources only when authorized:
+
+```json
+{"agents":{"databasePath":"/absolute/local/usage.db","codexHome":"/absolute/local/codex","claudeHome":"/absolute/local/claude"},"timeZoneId":"Australia/Sydney","claudeStatuslinePath":"/absolute/local/claude-quota.json"}
+```
+
+For optional Codex account-bound quotas add `codexAccounts` (same object as accounts.json above) and a distinct absolute `quotaHistoryPath`. Paths are explicit and startup-only. Claude capture remains unverified and is not recorded as account history. Set a caller-generated random base64url or hex secret in the local process environment `AIMONITORING_API_TOKEN` (32–256 characters). Run:
+
+```sh
+dotnet run --project src/AIMonitoring.Service -- /absolute/local/monitoring.local.json
+````
+
+Authenticated GET `http://127.0.0.1:18765/api/v1/snapshot` with `Authorization: Bearer <secret>`. Loopback IPv4 only, exact Host, Origin headers rejected, no CORS, no write API. For now this is a native-client/development endpoint, not direct cross-origin browser wallpaper integration. Do not expose the port or share the secret. The frame is refreshed every five seconds; 503 until initial publication. Local agents and subscription quotas are separate arrays. Health states are pending/fresh/failed/stale/disabled; last-good observations are retained, not proof of current availability. AccountVerified describes the last successful identity-bound quota sample. Coverage counters are current scan coverage, not a guarantee of complete historical data. Statistics are event-time half-open periods in an explicit time zone (local default), Monday week start, UTC storage. Late imports may revise historical totals. Recent tokens are event-time sums, not measured instantaneous throughput. Each period is a separate ledger read; lifetime is the previous collected ledger total. No project paths or session IDs are returned. Direct browser client authorization, push transport, long-duration acceptance and real Claude quota validation remain open.
