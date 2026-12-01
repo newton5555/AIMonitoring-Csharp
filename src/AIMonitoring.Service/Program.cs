@@ -35,9 +35,9 @@ try
     var options = automatic ? await LocalStartup.PrepareAsync(configPath, true, startupLog) : LocalMonitoringOptions.Load(configPath);
     startupLog.LogInformation("Configuration loaded. Codex logs={Codex}, Claude logs={Claude}, Codex quota sources={QuotaCount}, Claude statusline={Statusline}",
         options.Agents.CodexHome is not null, options.Agents.ClaudeHome is not null,
-        options.CodexAccounts?.Accounts.Count(a => a.Enabled) ?? 0, options.ClaudeStatuslinePath is not null);
+        (options.CodexAccounts?.Accounts.Count(a => a.Enabled) ?? 0) + (options.CodexCurrentExecutable is null ? 0 : 1), options.ClaudeStatuslinePath is not null);
     if (options.Agents.ClaudeHome is not null && options.ClaudeStatuslinePath is null)
-        startupLog.LogInformation("Claude quota unavailable: no statusline capture configured; local usage collection remains enabled.");
+        startupLog.LogInformation("Claude quota unavailable: no statusline capture configured. Run tools/Install-ClaudeStatusline.ps1 on a subscription-enabled CLI; usage collection remains enabled.");
     var pairing = new WallpaperPairing();
     var sessions = new WallpaperSessionStore(key, suppliedKey is null ? LocalStartup.StateDirectory : null);
     var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = [], ContentRootPath = AppContext.BaseDirectory });

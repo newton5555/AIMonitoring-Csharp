@@ -11,3 +11,9 @@ Debug builds (including Visual Studio F5) emit timestamped application diagnosti
 
 ## Design-stage visual controls
 The hosted wallpaper has a compact top-right control bar and collapsible visual settings panel: one/two live stars, scale, vertical offset, particle density, animation speed, mouse interaction, render quality, brand anchors, FPS limit, monitoring summary/details and camera reset. H toggles pure-art mode; Escape or the restore button returns to controls. Only visual parameters are saved in browser localStorage; Wallpaper Engine property callbacks update the same live settings. No mock quota mutation or launch dock is enabled. The original prototype is kept separately under `wallpaper/prototypes/`.
+
+## Cross-version quota compatibility and Claude setup
+
+When the Codex app-server returns usable rate-limit windows without accountId, automatic startup registers a live-only `current-cli` source. The wallpaper labels its account unverified; these samples never enter account-bound history. Explicit fixed-account sources retain strict validation. An initial RPC failure is retried through the current-CLI scheduler.
+
+On a Windows computer with a Claude subscription, run `powershell -NoProfile -File ./tools/Install-ClaudeStatusline.ps1` from the repository root. The installer preserves existing statusLine settings, backs up existing settings before adding a new statusline, and installs a credential-free capture script. Restart Claude Code and AIMonitoring. Automatic mode discovers the capture under the configured Claude home. Fresh unverified quota windows are displayed; missing/stale windows are unknown. Claude Code must supply its documented rate_limits after normal subscription usage. API gateways may not emit these fields. This is passive capture, not headless quota polling. AIMonitoring does not send a model request to retrieve quota. See https://code.claude.com/docs/en/statusline.

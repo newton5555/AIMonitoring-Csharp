@@ -52,7 +52,17 @@ public static class LocalStartup
             logger.LogInformation("Created default local monitoring configuration.");
         }
         var options = LocalMonitoringOptions.Load(path);
-        if (!discover || options.CodexAccounts is not null || options.Agents.CodexHome is not { } home) return options;
+        if (!discover) return options;
+        if (options.ClaudeStatuslinePath is null && options.Agents.ClaudeHome is { } claudeHome)
+        {
+            var capture = Path.Combine(claudeHome, "aimonitoring-quota.json");
+            if (File.Exists(capture) || File.Exists(Path.Combine(claudeHome, "aimonitoring-statusline.ps1")))
+            {
+                options = (options with { ClaudeStatuslinePath = capture }).Validate();
+                logger.LogInformation("Claude quota: local statusline capture discovered.");
+            }
+        }
+        if (options.CodexAccounts is not null || options.CodexCurrentExecutable is not null || options.Agents.CodexHome is not { } home) return options;
         logger.LogDebug("Discovering native Codex CLI for subscription quota.");
         var executable = FindCodex(logger);
         if (executable is null) { logger.LogWarning("Codex quota: native CLI not discovered."); return options; }
@@ -63,8 +73,11 @@ public static class LocalStartup
             var reading = await new CodexAppServerQuotaClient(executable, home).ReadAsync();
             logger.LogDebug("Codex app-server replied in {ElapsedMs} ms; windows={WindowCount}, account bound={Bound}",
                 timer.ElapsedMilliseconds, reading.Observation.Quotas.Length, reading.AccountKey is not null);
-            if (reading.AccountKey is not { } key || reading.Observation.Quotas.Length == 0)
-            { logger.LogWarning("Codex quota: no identity-bound subscription response."); return options; }
+            if (reading.AccountKey is not { } key || !reading.Observation.Quotas.Any(q => q.UsedPercent is not null))
+            {
+                logger.LogInformation("Codex quota: current CLI live-only source enabled; account history disabled.");
+                return (options with { CodexCurrentExecutable = executable }).Validate();
+            }
             // Runtime-only auto-discovery; do not change explicitly configured accounts or local files.
             logger.LogInformation("Codex quota: current CLI account discovered.");
             return (options with
@@ -73,7 +86,16 @@ public static class LocalStartup
                 QuotaHistoryPath = options.QuotaHistoryPath ?? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, "quota.db")
             }).Validate();
         }
-        catch (Exception ex) { logger.LogWarning("Codex quota unavailable: {ErrorType}", ex.GetType().Name); return options; }
+        catch (Exception ex)
+        {
+            logger.LogWarning("Initial Codex quota query failed: {ErrorType}. Current CLI source will retry.", ex.GetType().Name);
+            try
+            {
+                _ = new CodexAppServerQuotaClient(executable, home);
+                return (options with { CodexCurrentExecutable = executable }).Validate();
+            }
+            catch (Exception invalid) { logger.LogWarning("Codex CLI source unavailable: {ErrorType}", invalid.GetType().Name); return options; }
+        }
     }
 
     public static string? FindCodex(ILogger? logger = null)

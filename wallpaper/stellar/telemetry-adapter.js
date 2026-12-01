@@ -19,7 +19,7 @@
       const selected = settings.quotaSelection?.[provider];
       // Never choose arbitrarily between multiple accounts or quota buckets.
       const sources = frame.quotas.filter(q => q && q.provider === provider && q.health?.state === 'fresh' &&
-        (q.accountVerified === true || (provider === 'claude' && settings.acceptUnboundClaudeQuota === true)) &&
+        (q.accountVerified === true || (provider === 'codex' && q.sourceId === 'current-cli') || (provider === 'claude' && settings.acceptUnboundClaudeQuota === true)) &&
         (!selected?.sourceId || q.sourceId === selected.sourceId));
       const windows = sources.length === 1 && Array.isArray(sources[0].windows) ? sources[0].windows : [];
       function choose(duration) {
@@ -33,6 +33,7 @@
       const [weeklyRemainingPct, weeklyResetsAt] = choose(604800);
       const [fiveHourRemainingPct, fiveHourResetsAt] = choose(18000);
       agents[provider] = {weeklyRemainingPct, weeklyResetsAt, fiveHourRemainingPct, fiveHourResetsAt,
+        quotaAccountVerified:sources.length === 1 && windows.length > 0 ? sources[0].accountVerified === true : null,
         localDate:typeof stats?.localDate === 'string' ? stats.localDate : null,
         todayTotalTokens:nonnegative(stats?.today?.totalTokens),
         recentRateNorm:typeof rate === 'number' && Number.isFinite(rate) && rate >= 0 ? Math.min(1,Math.log1p(rate)/Math.log1p(ceiling)) : null,

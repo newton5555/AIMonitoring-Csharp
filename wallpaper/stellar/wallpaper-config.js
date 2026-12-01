@@ -15,6 +15,6 @@ window.STELLAR_SETTINGS = Object.freeze({
   showIcons: false,
   dailyTokenCeiling: 1000000000,
   recentTokensPerSecondCeiling: 100000,
-  // Passive Claude quota is unbound; opt in explicitly if appropriate for your device.
-  acceptUnboundClaudeQuota: false
+  // A configured Claude statusline is already opt-in; display live-only quota with an unverified-account label.
+  acceptUnboundClaudeQuota: true
 });

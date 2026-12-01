@@ -265,3 +265,5 @@ body.show-summary .top-left {pointer-events:auto;}
 body:not(.pure-art) #restoreBtn {visibility:hidden;}
 body.pure-art #restoreBtn {visibility:visible;pointer-events:auto;}
 @media(max-width:600px){.top-right{right:12px;top:12px}.top-left{left:12px;top:54px}.drawer{right:12px;top:54px}.star-popover{left:12px;width:min(312px,calc(100vw - 24px))}}
+
+.quota-source-note{color:var(--muted);font-size:10.5px;margin:0 0 8px;}.quota-source-note:empty{display:none;}

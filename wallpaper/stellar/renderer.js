@@ -125,6 +125,7 @@
       const src = payload.agents[a.id] || {};
       const number = (v, max) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= max ? v : null;
       const stamp = v => typeof v === 'string' && Number.isFinite(Date.parse(v)) ? v : null;
+      a.quotaAccountVerified = typeof src.quotaAccountVerified === 'boolean' ? src.quotaAccountVerified : null;
       a.weeklyRemainingPct = number(src.weeklyRemainingPct, 100);
       a.fiveHourRemainingPct = number(src.fiveHourRemainingPct, 100);
       const newDay = typeof src.localDate === 'string' ? src.localDate : null;
@@ -153,7 +154,7 @@
     disconnect() {
       config.lastTelemetryAt = 0;
       config.lastGeneratedAt = -Infinity;
-      for (const a of AGENTS) Object.assign(a, {weeklyRemainingPct:null, fiveHourRemainingPct:null,
+      for (const a of AGENTS) Object.assign(a, {weeklyRemainingPct:null, fiveHourRemainingPct:null, quotaAccountVerified:null,
         todayTotalTokens:null, recentRateNorm:null, activity:'unknown', fiveHourResetsAt:null,
         weeklyResetsAt:null, fiveHourRemainingMin:null, weeklyRemainingHours:null});
       renderSummaryRows(); updatePopover();
@@ -808,6 +809,7 @@
     const a = agentById(config.focusedId);
     document.getElementById('popTitle').innerHTML =
       `<span class="dot" style="background:${a.dotHex};box-shadow:0 0 7px ${a.dotHex}"></span>${a.name} · 恒星状态`;
+    document.getElementById('quotaSourceNote').textContent = a.quotaAccountVerified === false && (a.weeklyRemainingPct !== null || a.fiveHourRemainingPct !== null) ? '本地实时额度 · 账户未验证' : '';
     document.getElementById('pWeekly').textContent = a.weeklyRemainingPct === null ? '未知' : Math.round(a.weeklyRemainingPct) + '%';
     document.getElementById('pFiveH').textContent = a.fiveHourRemainingPct === null ? '未知' : Math.round(a.fiveHourRemainingPct) + '%';
     document.getElementById('pTokens').textContent = a.todayTotalTokens === null ? '未知' : a.todayTotalTokens.toLocaleString();
