@@ -4,12 +4,14 @@ using System.Text.Json.Serialization;
 using AIMonitoring.Sdk;
 using AIMonitoring.Service;
 
+using var startupFactory = LoggerFactory.Create(ServiceLogging.Configure);
+var startupLog = startupFactory.CreateLogger("AIMonitoring.Service.Startup");
 try
 {
     if (args is ["--init", var initPath])
     {
         LocalConfigInitializer.WriteDefaults(initPath);
-        Console.WriteLine("Created local configuration. Review it before starting monitoring; quota sources are opt-in.");
+        startupLog.LogInformation("Created local configuration. Review it before starting monitoring; quota sources are opt-in.");
         return 0;
     }
     var automatic = args.Length == 0 || args is ["--auto", _];
@@ -21,13 +23,21 @@ try
     }
     if (supervised && !Console.IsInputRedirected)
         throw new ArgumentException("Supervised mode requires redirected stdin.");
+    startupLog.LogInformation("Starting AIMonitoring. Mode={Mode}, supervised={Supervised}", automatic ? "automatic" : "explicit", supervised);
     var suppliedKey = Environment.GetEnvironmentVariable("AIMONITORING_API_TOKEN");
     // Do not inherit the local API secret in provider subprocesses or ASP.NET configuration.
     Environment.SetEnvironmentVariable("AIMONITORING_API_TOKEN", null);
     var key = suppliedKey ?? LocalStartup.GetOrCreateKey(LocalStartup.StateDirectory);
+    startupLog.LogDebug("API authorization: {Mode}", suppliedKey is null ? "local persisted key" : "environment key");
     var access = new LocalApiAccess(key, Environment.GetEnvironmentVariable("AIMONITORING_BROWSER_ORIGINS"));
     var configPath = args.Length == 0 ? LocalStartup.DefaultConfig : automatic ? Path.GetFullPath(args[1]) : args[0];
-    var options = automatic ? await LocalStartup.PrepareAsync(configPath, true) : LocalMonitoringOptions.Load(configPath);
+    startupLog.LogDebug("Loading configuration: {Kind}, exists={Exists}", args.Length == 0 ? "user profile" : "explicit path", File.Exists(configPath));
+    var options = automatic ? await LocalStartup.PrepareAsync(configPath, true, startupLog) : LocalMonitoringOptions.Load(configPath);
+    startupLog.LogInformation("Configuration loaded. Codex logs={Codex}, Claude logs={Claude}, Codex quota sources={QuotaCount}, Claude statusline={Statusline}",
+        options.Agents.CodexHome is not null, options.Agents.ClaudeHome is not null,
+        options.CodexAccounts?.Accounts.Count(a => a.Enabled) ?? 0, options.ClaudeStatuslinePath is not null);
+    if (options.Agents.ClaudeHome is not null && options.ClaudeStatuslinePath is null)
+        startupLog.LogInformation("Claude quota unavailable: no statusline capture configured; local usage collection remains enabled.");
     var pairing = new WallpaperPairing();
     var sessions = new WallpaperSessionStore(key, suppliedKey is null ? LocalStartup.StateDirectory : null);
     var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = [], ContentRootPath = AppContext.BaseDirectory });
@@ -39,7 +49,7 @@ try
         server.AddServerHeader = false;
         server.Limits.MaxConcurrentConnections = 64;
     });
-    builder.Logging.ClearProviders();
+    ServiceLogging.Configure(builder.Logging);
     builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
     builder.Services.AddAIMonitoringLocalMonitoring(options);
     builder.Services.AddSingleton<SnapshotPublisher>();
@@ -68,8 +78,15 @@ try
     app.MapGet("/api/v1/stream", (HttpContext context, SnapshotPublisher publisher,
         SnapshotStream stream, IHostApplicationLifetime lifetime) =>
         stream.SendAsync(context, publisher, lifetime.ApplicationStopping));
-    Console.WriteLine("AIMonitoring local API: http://127.0.0.1:18765/api/v1/snapshot (Bearer authentication required)");
-    Console.WriteLine("STELLAR: http://127.0.0.1:18765/wallpaper/");
+    var log = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("AIMonitoring.Service.Lifetime");
+    log.LogInformation("Starting local HTTP listener on 127.0.0.1:18765.");
+    app.Lifetime.ApplicationStarted.Register(() =>
+    {
+        log.LogInformation("Local API ready: http://127.0.0.1:18765/api/v1/snapshot (Bearer authentication required)");
+        log.LogInformation("STELLAR ready: http://127.0.0.1:18765/wallpaper/");
+    });
+    app.Lifetime.ApplicationStopping.Register(() => log.LogInformation("Local service stopping."));
+    app.Lifetime.ApplicationStopped.Register(() => log.LogInformation("Local service stopped."));
     if (automatic && OperatingSystem.IsWindows())
     {
         app.Lifetime.ApplicationStarted.Register(() =>
@@ -78,9 +95,9 @@ try
             {
                 var url = "http://127.0.0.1:18765/wallpaper/setup#pair=" + pairing.Issue();
                 using var browser = Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
-                Console.WriteLine("Opened STELLAR with one-time local authorization.");
+                log.LogInformation("Opened STELLAR with one-time local authorization.");
             }
-            catch (Exception) { Console.WriteLine("Could not open browser automatically. Use the setup page with your local key."); }
+            catch (Exception error) { log.LogWarning("Browser launch unavailable ({ErrorType}). Use the setup page with your local key.", error.GetType().Name); }
         });
     }
     if (supervised)
@@ -105,6 +122,6 @@ try
 }
 catch (Exception error)
 {
-    Console.Error.WriteLine("Service failed: " + error.GetType().Name);
+    startupLog.LogError("Service failed: {ErrorType}", error.GetType().Name);
     return 2;
 }

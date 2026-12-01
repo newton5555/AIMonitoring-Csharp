@@ -7,8 +7,10 @@ namespace AIMonitoring.Service;
 
 /// <summary>Fixed local asset allowlist plus short-lived, read-only browser sessions.
 /// The regular API never accepts these cookies. No filesystem paths or launch commands are exposed.</summary>
-public sealed class WallpaperEndpoint(LocalApiAccess access, SnapshotPublisher publisher, WallpaperPairing pairing, WallpaperSessionStore sessions)
+public sealed class WallpaperEndpoint(LocalApiAccess access, SnapshotPublisher publisher, WallpaperPairing pairing, WallpaperSessionStore sessions, ILogger<WallpaperEndpoint>? logger = null)
 {
+    private int _telemetrySeen;
+    private int _telemetryRejected;
     private const string Cookie = "StellarSession";
     private const string Origin = "http://127.0.0.1:18765";
     private static readonly IReadOnlyDictionary<string, (string Name, string Type)> Assets =
@@ -56,10 +58,11 @@ public sealed class WallpaperEndpoint(LocalApiAccess access, SnapshotPublisher p
             if (req.Headers.Origin.ToString() != Origin) { res.StatusCode = 403; return; }
             if (path == "/wallpaper/session" ? !access.MatchesBearer(req.Headers.Authorization.ToString()) :
                 !pairing.Redeem(req.Headers["X-Stellar-Pair"].ToString()))
-            { res.StatusCode = 401; return; }
+            { logger?.LogDebug("Wallpaper authorization rejected."); res.StatusCode = 401; return; }
             var session = sessions.Create(req.Cookies[Cookie]);
             if (session is null) { res.StatusCode = 429; return; }
             res.Cookies.Append(Cookie, session, Options());
+            logger?.LogInformation("Wallpaper authorization established.");
             res.StatusCode = 204;
             return;
         }
@@ -67,16 +70,26 @@ public sealed class WallpaperEndpoint(LocalApiAccess access, SnapshotPublisher p
         {
             if (req.Headers.Origin.ToString() != Origin) { res.StatusCode = 403; return; }
             sessions.Revoke(req.Cookies[Cookie]);
+            logger?.LogInformation("Wallpaper authorization revoked.");
             res.Cookies.Delete(Cookie, Options());
             res.StatusCode = 204;
             return;
         }
         if (path == "/wallpaper/telemetry" && HttpMethods.IsGet(req.Method))
         {
-            if (!sessions.IsValid(req.Cookies[Cookie])) { res.StatusCode = 401; return; }
+            if (!sessions.IsValid(req.Cookies[Cookie]))
+            {
+                if (Interlocked.Exchange(ref _telemetryRejected, 1) == 0)
+                    logger?.LogDebug("Wallpaper telemetry awaiting valid authorization.");
+                res.StatusCode = 401;
+                return;
+            }
+            Interlocked.Exchange(ref _telemetryRejected, 0);
             var frame = publisher.Latest;
             if (frame is null) { res.StatusCode = 503; return; }
             await res.WriteAsJsonAsync(frame, cancellationToken: context.RequestAborted);
+            if (Interlocked.Exchange(ref _telemetrySeen, 1) == 0)
+                logger?.LogInformation("First authorized wallpaper telemetry response served.");
             return;
         }
         res.StatusCode = 405;

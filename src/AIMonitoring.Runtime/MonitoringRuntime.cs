@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 using AIMonitoring.Core;
@@ -194,8 +195,14 @@ public sealed class MonitoringRuntime : BackgroundService, IMonitoringReader, IM
     private static TaskCompletionSource<SourceSnapshot> NewCompletion() =>
         new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
-        Task.WhenAll(_slots.Values.Select(slot => Task.Run(() => RunAsync(slot, stoppingToken))));
+    protected override Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        _logger.LogInformation("Monitoring runtime started with {SourceCount} sources.", _slots.Count);
+        foreach (var slot in _slots.Values)
+            _logger.LogDebug("Registered {Domain}/{Provider} ({SourceType}), interval={IntervalSeconds}s.",
+                slot.Key.Domain, slot.Key.Provider, slot.Source.GetType().Name, slot.Interval.TotalSeconds);
+        return Task.WhenAll(_slots.Values.Select(slot => Task.Run(() => RunAsync(slot, stoppingToken))));
+    }
 
     private async Task RunAsync(Slot slot, CancellationToken stop)
     {
@@ -249,12 +256,34 @@ public sealed class MonitoringRuntime : BackgroundService, IMonitoringReader, IM
         }
     }
 
+    private void LogCollection(Slot slot, Observation observation, double elapsedMs)
+    {
+        if (!_logger.IsEnabled(LogLevel.Debug)) return;
+        switch (observation)
+        {
+            case AgentObservation agent:
+                _logger.LogDebug("Collected {Provider} ({SourceType}) in {ElapsedMs:F0} ms: sessions={Sessions}, files={Files}, failed={Failed}, deferred={Deferred}, recordedEvents={Events}.",
+                    slot.Key.Provider, slot.Source.GetType().Name, elapsedMs, agent.Sessions.Length,
+                    agent.Coverage?.DiscoveredFiles, agent.Coverage?.FailedFiles, agent.Coverage?.DeferredFiles,
+                    agent.RecordedConsumption?.EventCount);
+                break;
+            case SubscriptionObservation quota:
+                _logger.LogDebug("Collected {Provider} quota in {ElapsedMs:F0} ms: windows={Windows}.",
+                    slot.Key.Provider, elapsedMs, quota.Quotas.Length);
+                foreach (var window in quota.Quotas)
+                    _logger.LogDebug("{Provider} quota window: minutes={DurationMinutes}, usedPercent={UsedPercent}, resetsAt={ResetsAt}.",
+                        slot.Key.Provider, window.Duration?.TotalMinutes, window.UsedPercent, window.ResetsAt);
+                break;
+        }
+    }
+
     private async Task CollectAsync(Slot slot, Attempt attempt, CancellationToken stop)
     {
         Observation? observation = null;
         string? error = null;
         DateTimeOffset? attemptedAt = null;
         var acquired = false;
+        var started = Stopwatch.GetTimestamp();
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(stop, attempt.Cancellation.Token);
         try
         {
@@ -262,6 +291,9 @@ public sealed class MonitoringRuntime : BackgroundService, IMonitoringReader, IM
             acquired = true;
             lifetime.Token.ThrowIfCancellationRequested();
             attemptedAt = _clock.GetUtcNow();
+            started = Stopwatch.GetTimestamp();
+            _logger.LogDebug("Collecting {Domain}/{Provider} ({SourceType}).",
+                slot.Key.Domain, slot.Key.Provider, slot.Source.GetType().Name);
             using var deadline = new CancellationTokenSource(_timeout, _clock);
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token, deadline.Token);
             observation = await slot.Source.CollectAsync(timeout.Token).ConfigureAwait(false);
@@ -275,19 +307,21 @@ public sealed class MonitoringRuntime : BackgroundService, IMonitoringReader, IM
             observation = null;
             error = ex.GetType().Name;
             if (!lifetime.IsCancellationRequested)
-                _logger.LogWarning("Source {Domain}/{Provider} refresh failed: {ErrorType}",
-                    slot.Key.Domain, slot.Key.Provider, error);
+                _logger.LogWarning("Source {Domain}/{Provider} ({SourceType}) refresh failed after {ElapsedMs:F0} ms: {ErrorType}",
+                    slot.Key.Domain, slot.Key.Provider, slot.Source.GetType().Name, Stopwatch.GetElapsedTime(started).TotalMilliseconds, error);
         }
         finally
         {
             if (acquired) _concurrency.Release();
             Task cancelTask;
             var changed = false;
+            var firstOrRecovered = false;
             lock (slot.Gate)
             {
                 if (!stop.IsCancellationRequested && !slot.Closed && slot.Snapshot.Enabled &&
                     slot.Snapshot.Generation == attempt.Generation && attemptedAt is not null)
                 {
+                    firstOrRecovered = error is null && (slot.Snapshot.LastSuccess is null || slot.Snapshot.Error is not null);
                     var failures = error is null ? 0 : (int)Math.Min(int.MaxValue, (long)slot.Snapshot.ConsecutiveFailures + 1);
                     slot.NextDue = RefreshSchedule.Next(_clock.GetUtcNow(), slot.Interval, failures, observation, _options);
                     slot.Snapshot = slot.Snapshot with
@@ -306,7 +340,17 @@ public sealed class MonitoringRuntime : BackgroundService, IMonitoringReader, IM
                 slot.Active = null;
                 cancelTask = attempt.CancelTask;
             }
-            if (changed) NotifyWatchers();
+            if (changed)
+            {
+                NotifyWatchers();
+                if (observation is not null && error is null)
+                {
+                    if (firstOrRecovered)
+                        _logger.LogInformation("Source {Domain}/{Provider} ({SourceType}) ready.",
+                            slot.Key.Domain, slot.Key.Provider, slot.Source.GetType().Name);
+                    LogCollection(slot, observation, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+                }
+            }
             try { await cancelTask.ConfigureAwait(false); }
             catch (Exception ex)
             {

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Microsoft.Extensions.Logging.Abstractions;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -42,46 +43,60 @@ public static class LocalStartup
         return result;
     }
 
-    public static async Task<LocalMonitoringOptions> PrepareAsync(string path, bool discover)
+    public static async Task<LocalMonitoringOptions> PrepareAsync(string path, bool discover, ILogger? logger = null)
     {
-        if (!File.Exists(path)) LocalConfigInitializer.WriteDefaults(path);
+        logger ??= NullLogger.Instance;
+        if (!File.Exists(path))
+        {
+            LocalConfigInitializer.WriteDefaults(path);
+            logger.LogInformation("Created default local monitoring configuration.");
+        }
         var options = LocalMonitoringOptions.Load(path);
         if (!discover || options.CodexAccounts is not null || options.Agents.CodexHome is not { } home) return options;
-        var executable = FindCodex();
-        if (executable is null) { Console.WriteLine("Codex quota: native CLI not discovered."); return options; }
+        logger.LogDebug("Discovering native Codex CLI for subscription quota.");
+        var executable = FindCodex(logger);
+        if (executable is null) { logger.LogWarning("Codex quota: native CLI not discovered."); return options; }
         try
         {
+            logger.LogDebug("Querying Codex app-server account/rateLimits/read.");
+            var timer = Stopwatch.StartNew();
             var reading = await new CodexAppServerQuotaClient(executable, home).ReadAsync();
+            logger.LogDebug("Codex app-server replied in {ElapsedMs} ms; windows={WindowCount}, account bound={Bound}",
+                timer.ElapsedMilliseconds, reading.Observation.Quotas.Length, reading.AccountKey is not null);
             if (reading.AccountKey is not { } key || reading.Observation.Quotas.Length == 0)
-            { Console.WriteLine("Codex quota: no identity-bound subscription response."); return options; }
+            { logger.LogWarning("Codex quota: no identity-bound subscription response."); return options; }
             // Runtime-only auto-discovery; do not change explicitly configured accounts or local files.
-            Console.WriteLine("Codex quota: current CLI account discovered.");
+            logger.LogInformation("Codex quota: current CLI account discovered.");
             return (options with
             {
                 CodexAccounts = new([new(key, executable, home)]),
                 QuotaHistoryPath = options.QuotaHistoryPath ?? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, "quota.db")
             }).Validate();
         }
-        catch (Exception ex) { Console.WriteLine("Codex quota unavailable: " + ex.GetType().Name); return options; }
+        catch (Exception ex) { logger.LogWarning("Codex quota unavailable: {ErrorType}", ex.GetType().Name); return options; }
     }
 
-    public static string? FindCodex()
+    public static string? FindCodex(ILogger? logger = null)
     {
         // Explicit absolute override wins. Do not execute cmd/ps1 shims or search the current directory.
         var configured = Environment.GetEnvironmentVariable("AIMONITORING_CODEX_EXE");
         if (!string.IsNullOrWhiteSpace(configured))
+        {
+            logger?.LogDebug("Codex discovery: explicit native executable override.");
             return Path.IsPathFullyQualified(configured) && File.Exists(configured) &&
                 (!OperatingSystem.IsWindows() || Path.GetExtension(configured).Equals(".exe", StringComparison.OrdinalIgnoreCase)) ? configured : null;
+        }
         var name = OperatingSystem.IsWindows() ? "codex.exe" : "codex";
         var candidates = new List<string>();
         foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             if (Path.IsPathFullyQualified(dir)) candidates.Add(Path.Combine(dir, name));
         // Prefer the native CLI that the current user already has on PATH.
         var cli = candidates.FirstOrDefault(File.Exists);
-        if (cli is not null) return cli;
+        if (cli is not null) { logger?.LogDebug("Codex discovery: native executable found on PATH."); return cli; }
         candidates.Clear();
         if (OperatingSystem.IsWindows())
         {
+            logger?.LogDebug("Codex discovery: checking Windows desktop installation fallback.");
             var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             candidates.Add(Path.Combine(local, "Programs", "OpenAI", "Codex", "resources", name));
             var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "WindowsApps");
@@ -114,6 +129,8 @@ public static class LocalStartup
                 catch (Exception ex) when (ex is IOException or System.ComponentModel.Win32Exception or InvalidOperationException) { }
             }
         }
-        return candidates.FirstOrDefault(x => Path.IsPathFullyQualified(x) && File.Exists(x));
+        var found = candidates.FirstOrDefault(x => Path.IsPathFullyQualified(x) && File.Exists(x));
+        logger?.LogDebug("Codex desktop fallback found={Found}.", found is not null);
+        return found;
     }
 }

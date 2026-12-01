@@ -25,18 +25,44 @@ public sealed record MonitoringFrame(int ProtocolVersion, DateTimeOffset Generat
 /// <summary>Projects local snapshots into a bounded privacy-minimized API view. No project paths, session IDs,
 /// raw transcripts, executable paths or credentials. Quota accounts are not attached to local token totals.</summary>
 public sealed class SnapshotPublisher(IMonitoringReader reader, ConsumptionStatistics statistics,
-    LocalMonitoringOptions options, TimeProvider clock) : BackgroundService
+    LocalMonitoringOptions options, TimeProvider clock, ILogger<SnapshotPublisher>? logger = null) : BackgroundService
 {
     private MonitoringFrame? _latest;
     public MonitoringFrame? Latest => Volatile.Read(ref _latest);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        while (!stoppingToken.IsCancellationRequested)
+        var lastReport = DateTimeOffset.MinValue;
+        try
         {
-            var frame = Build(reader.Read(), clock.GetUtcNow(), stoppingToken);
-            Volatile.Write(ref _latest, frame);
-            await Task.Delay(TimeSpan.FromSeconds(5), clock, stoppingToken);
+            while (!stoppingToken.IsCancellationRequested)
+            {
+                var now = clock.GetUtcNow();
+                var frame = Build(reader.Read(), now, stoppingToken);
+                var first = Latest is null;
+                Volatile.Write(ref _latest, frame);
+                if (first)
+                    logger?.LogInformation("First snapshot published: agents={Agents}, quota sources={Quotas}.",
+                        frame.Agents.Length, frame.Quotas.Length);
+                if (logger?.IsEnabled(LogLevel.Debug) == true && now - lastReport >= TimeSpan.FromSeconds(30))
+                {
+                    lastReport = now;
+                    foreach (var agent in frame.Agents)
+                        logger.LogDebug("Snapshot {Provider}: sessions={SessionHealth}, consumption={ConsumptionHealth}, activity={Activity}, dailyInput={Input}, dailyOutput={Output}, statisticsError={StatisticsError}.",
+                            agent.Provider, agent.Sessions.State, agent.Consumption.State, agent.Activity,
+                            agent.Statistics?.Today.Totals.InputTokens, agent.Statistics?.Today.Totals.OutputTokens, agent.StatisticsError);
+                    foreach (var quota in frame.Quotas)
+                        logger.LogDebug("Snapshot {Provider} quota: health={Health}, account bound={Bound}, windows={Windows}.",
+                            quota.Provider, quota.Health.State, quota.AccountVerified, quota.Windows.Length);
+                }
+                await Task.Delay(TimeSpan.FromSeconds(5), clock, stoppingToken);
+            }
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
+        catch (Exception error)
+        {
+            logger?.LogError("Snapshot publisher stopped unexpectedly: {ErrorType}", error.GetType().Name);
+            throw;
         }
     }
 
