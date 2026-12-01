@@ -16,8 +16,7 @@ public sealed class HistoryEndpoint(ConsumptionStatistics statistics, LocalMonit
 
     public async Task<IResult> ReadAsync(HttpContext context, string provider, string? from, string? to)
     {
-        if (provider is not ("codex" or "claude") ||
-            (provider == "codex" ? options.Agents.CodexHome is null : options.Agents.ClaudeHome is null))
+        if (!options.Agents.IsEnabled(provider))
             return Results.NotFound();
         if (!DateOnly.TryParseExact(from, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var start) ||
             !DateOnly.TryParseExact(to, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var end) ||

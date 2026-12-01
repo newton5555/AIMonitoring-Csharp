@@ -30,13 +30,14 @@ public sealed record LocalMonitoringOptions(LocalAgentOptions Agents,
     public LocalMonitoringOptions Validate()
     {
         ArgumentNullException.ThrowIfNull(Agents);
-        if (Agents.CodexHome is null && Agents.ClaudeHome is null)
+        if (Agents.CodexHome is null && Agents.ClaudeHome is null && Agents.AntigravityRoots is not { Length: > 0 })
             throw new ArgumentException("Enable at least one local agent.");
         var agents = Agents with
         {
             DatabasePath = Absolute(Agents.DatabasePath),
             CodexHome = OptionalAbsolute(Agents.CodexHome),
-            ClaudeHome = OptionalAbsolute(Agents.ClaudeHome)
+            ClaudeHome = OptionalAbsolute(Agents.ClaudeHome),
+            AntigravityRoots = Agents.AntigravityRoots?.Select(Absolute).Distinct(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal).ToArray()
         };
         if (agents.Subject is not null) ArgumentException.ThrowIfNullOrWhiteSpace(agents.Subject);
         var accounts = CodexAccounts?.Validate();

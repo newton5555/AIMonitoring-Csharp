@@ -33,8 +33,8 @@ try
     var configPath = args.Length == 0 ? LocalStartup.DefaultConfig : automatic ? Path.GetFullPath(args[1]) : args[0];
     startupLog.LogDebug("Loading configuration: {Kind}, exists={Exists}", args.Length == 0 ? "user profile" : "explicit path", File.Exists(configPath));
     var options = automatic ? await LocalStartup.PrepareAsync(configPath, true, startupLog) : LocalMonitoringOptions.Load(configPath);
-    startupLog.LogInformation("Configuration loaded. Codex logs={Codex}, Claude logs={Claude}, Codex quota sources={QuotaCount}, Claude statusline={Statusline}",
-        options.Agents.CodexHome is not null, options.Agents.ClaudeHome is not null,
+    startupLog.LogInformation("Configuration loaded. Codex logs={Codex}, Claude logs={Claude}, AGY logs={Agy}, Codex quota sources={QuotaCount}, Claude statusline={Statusline}",
+        options.Agents.CodexHome is not null, options.Agents.ClaudeHome is not null, options.Agents.IsEnabled("antigravity"),
         (options.CodexAccounts?.Accounts.Count(a => a.Enabled) ?? 0) + (options.CodexCurrentExecutable is null ? 0 : 1), options.ClaudeStatuslinePath is not null);
     if (options.Agents.ClaudeHome is not null && options.ClaudeStatuslinePath is null)
         startupLog.LogInformation("Claude quota unavailable: no statusline capture configured. Run tools/Install-ClaudeStatusline.ps1 on a subscription-enabled CLI; usage collection remains enabled.");
@@ -122,6 +122,9 @@ try
 }
 catch (Exception error)
 {
-    startupLog.LogError("Service failed: {ErrorType}", error.GetType().Name);
+    if (StartupFailure.IsAddressInUse(error))
+        startupLog.LogError("Local HTTP port 18765 is already in use. If AIMonitoring is already running, open http://127.0.0.1:18765/wallpaper/ or stop the previous instance before restarting.");
+    else
+        startupLog.LogError("Service failed: {ErrorType}", error.GetType().Name);
     return 2;
 }

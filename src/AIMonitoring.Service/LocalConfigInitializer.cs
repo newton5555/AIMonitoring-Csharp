@@ -17,15 +17,29 @@ public static class LocalConfigInitializer
             if (string.IsNullOrWhiteSpace(candidate)) candidate = Path.Combine(home, directory);
             return Path.IsPathFullyQualified(candidate) && Directory.Exists(candidate) ? Path.GetFullPath(candidate) : null;
         }
-        Write(path, Find("CODEX_HOME", ".codex"), Find("CLAUDE_CONFIG_DIR", ".claude"), TimeZoneInfo.Local.Id);
+        Write(path, Find("CODEX_HOME", ".codex"), Find("CLAUDE_CONFIG_DIR", ".claude"), TimeZoneInfo.Local.Id, FindAntigravityRoots());
     }
 
-    public static void Write(string path, string? codexHome, string? claudeHome, string zone)
+    public static string[] FindAntigravityRoots()
+    {
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var configured = Environment.GetEnvironmentVariable("ANTIGRAVITY_DATA_DIR");
+        var roots = string.IsNullOrWhiteSpace(configured)
+            ? new[] { Path.Combine(home, ".gemini", "antigravity"), Path.Combine(home, ".gemini", "antigravity-cli"),
+                Path.Combine(home, ".gemini", "antigravity-ide"), Path.Combine(home, ".config", "antigravity") }
+            : configured.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        return roots.Where(Path.IsPathFullyQualified).Select(p =>
+                Directory.Exists(Path.Combine(p, "conversations")) ? Path.Combine(p, "conversations") : p)
+            .Where(p => Directory.Exists(p) && Path.GetFileName(p).Equals("conversations", StringComparison.OrdinalIgnoreCase))
+            .Select(Path.GetFullPath).Distinct(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal).ToArray();
+    }
+
+    public static void Write(string path, string? codexHome, string? claudeHome, string zone, string[]? antigravityRoots = null)
     {
         if (!Path.IsPathFullyQualified(path)) throw new ArgumentException("Use an absolute configuration path.");
         var full = Path.GetFullPath(path);
         var directory = Path.GetDirectoryName(full)!;
-        var options = new LocalMonitoringOptions(new(Path.Combine(directory, "usage.db"), codexHome, claudeHome),
+        var options = new LocalMonitoringOptions(new(Path.Combine(directory, "usage.db"), codexHome, claudeHome, AntigravityRoots: antigravityRoots),
             TimeZoneId: zone).Validate();
         Directory.CreateDirectory(directory);
         var temp = Path.Combine(directory, ".aimonitoring-config-" + Guid.NewGuid().ToString("N") + ".tmp");

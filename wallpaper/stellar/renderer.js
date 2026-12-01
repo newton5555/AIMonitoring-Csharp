@@ -20,6 +20,7 @@
   const CONSTELLATION_LAYOUTS = {
     1: { scale: 1.00, pts: [[0.00, 0.04]] },
     2: { scale: 0.86, pts: [[-0.44, 0.04], [0.44, 0.00]] },
+    3: { scale: 0.69, pts: [[-0.48, 0.21], [0.48, 0.18], [0.00, -0.43]] },
   };
   
   const BRAND_SVGS = {
@@ -34,6 +35,7 @@
     </g>`,
   };
 
+  BRAND_SVGS.antigravity = '<path fill="currentColor" d="M32 5 C35 21 43 29 59 32 C43 35 35 43 32 59 C29 43 21 35 5 32 C21 29 29 21 32 5Z" fill-opacity=".84"/>';
   function createAgentStar(cfg) {
     return {
       id: cfg.id, name: cfg.name, shortName: cfg.shortName || cfg.name,
@@ -75,6 +77,11 @@
       palette: { core: [1.00, 0.95, 0.82], mid: [1.00, 0.60, 0.18], outer: [0.68, 0.20, 0.05] },
       weekly: null, fiveH: null, tokens: null, rate: null, fiveHRem: null, weeklyRem: null, activity: 'unknown', phaseOffset: 2.3
     }),
+    createAgentStar({
+      id: 'antigravity', name: 'Gemini / AGY', shortName: 'AGY', dotHex: '#a7a4ff', launchCmdHint: 'agy',
+      palette: { core: [0.89, 0.92, 1.00], mid: [0.42, 0.48, 1.00], outer: [0.27, 0.08, 0.72] },
+      weekly: null, fiveH: null, tokens: null, rate: null, fiveHRem: null, weeklyRem: null, activity: 'unknown', phaseOffset: 4.6
+    }),
   ];
   const agentById = id => AGENTS.find(a => a.id === id);
   for (const a of AGENTS) {
@@ -85,7 +92,8 @@
   }
 
   const config = {
-    visibleCount: finite(settings.visibleCount, 2, 1, 2) | 0,
+    visibleCount: finite(settings.visibleCount, 3, 1, 3) | 0,
+    agentSlots: window.STELLAR_TELEMETRY.normalizeAgentSlots(settings.agentSlots),
     starScale: finite(settings.starScale, 1, 0.65, 1.30),
     offsetY: finite(settings.offsetY, 0, -0.2, 0.2),
     particleDensity: finite(settings.particleDensity, 0.8, 0.25, 1),
@@ -108,7 +116,7 @@
   };
 
   function getVisibleAgents() {
-    return AGENTS.slice(0, Math.max(1, Math.min(2, config.visibleCount)));
+    return config.agentSlots.slice(0, config.visibleCount).map(agentById).filter(Boolean);
   }
 
   // =========================================================================
@@ -168,7 +176,17 @@
   window.wallpaperPropertyListener = {
     applyUserProperties(props) {
       const val = k => props[k]?.value;
-      if (props.visiblecount) setVisibleCount(finite(Number(val('visiblecount')),2,1,2)|0);
+      if (props.visiblecount) setVisibleCount(finite(Number(val('visiblecount')),3,1,3)|0);
+      if (props.slot1 || props.slot2 || props.slot3) {
+        const specified = ['slot1','slot2','slot3'].filter(k=>props[k]);
+        if (specified.length === 1) {
+          const key = specified[0]; setAgentSlot(Number(key.slice(-1))-1,val(key));
+        } else {
+          config.agentSlots = window.STELLAR_TELEMETRY.normalizeAgentSlots(
+            ['slot1','slot2','slot3'].map((key,i)=>val(key) ?? config.agentSlots[i]));
+          setVisibleCount(config.visibleCount);
+        }
+      }
       if (props.starscale) config.starScale = finite(Number(val('starscale')),1,.65,1.3);
       if (props.offsety) config.offsetY = finite(Number(val('offsety')),0,-.2,.2);
       if (props.particledensity) config.particleDensity = finite(Number(val('particledensity')),.8,.25,1);
@@ -302,6 +320,50 @@
     return exp(-perp * sharp);
   }
 
+  // Six tapered spikes, rooted in three orthogonal world-space axes.
+  // Project the closest point on each half-axis onto the camera ray. Unlike a
+  // screen-space sprite, the forward/backward arms foreshorten as the camera rotates.
+  float resetSpike(vec3 center, vec3 axis, float arm, vec3 ro, vec3 rd) {
+    vec3 v = center - ro;
+    float axisRay = dot(axis, rd);
+    vec3 projectedAxis = axis - rd * axisRay;
+    vec3 projectedV = v - rd * dot(v, rd);
+    float along = clamp(-dot(projectedV, projectedAxis) /
+        max(dot(projectedAxis, projectedAxis), 0.00001), 0.0, arm);
+    vec3 pt = center + axis * along - ro;
+    float rayT = dot(pt, rd);
+    if (rayT <= 0.0) return 0.0;
+    float distance = length(pt - rd * rayT);
+    float f = along / arm;
+    float width = mix(0.014, 0.0018, f);
+    float taper = pow(max(1.0 - f, 0.0), 0.65);
+    float depthLight = 0.70 + 0.30 * dot(axis, normalize(ro - center));
+    return (exp(-pow(distance / width, 2.0)) * 0.95
+          + exp(-distance / (width * 2.8)) * 0.14) * taper * depthLight;
+  }
+  vec3 resetStar(vec3 center, float arm, vec3 ro, vec3 rd, vec3 color) {
+    float halo;
+    float core = rayPointGlow(center, ro, rd, 145.0, 29.0, halo);
+    // Avoid six ray-segment calculations on pixels far from the marker.
+    vec3 v = center - ro;
+    float d = dot(v, rd);
+    if (d <= 0.0 || length(v - rd * d) > arm + 0.075) return vec3(0.0);
+    float spikes = 0.0;
+    // Slightly cant the X/Z axes so the front/back pair remains legible
+    // even at the default camera angle. All axes stay orthogonal.
+    vec3 x = vec3(0.8660254, 0.0, 0.5);
+    vec3 y = vec3(0.0, 1.0, 0.0);
+    vec3 z = vec3(-0.5, 0.0, 0.8660254);
+    spikes += resetSpike(center,  x, arm, ro, rd);
+    spikes += resetSpike(center, -x, arm, ro, rd);
+    spikes += resetSpike(center,  y, arm * 1.16, ro, rd);
+    spikes += resetSpike(center, -y, arm * 1.16, ro, rd);
+    spikes += resetSpike(center,  z, arm * 0.86, ro, rd);
+    spikes += resetSpike(center, -z, arm * 0.86, ro, rd);
+    return color * (min(spikes, 1.3) * 0.88 + halo * 0.13)
+         + mix(color, vec3(1.0, 0.74, 0.83), 0.35) * core * 0.52;
+  }
+
   void evalStellarVolume(vec3 p, float radius, float t, out float dens, out vec3 emit) {
     float r = length(p);
     float rn = r / max(radius, 0.08);
@@ -415,7 +477,10 @@
       float tiltX = (s == 0) ? 0.28 : -0.22, tiltZ = (s == 0) ? 0.16 : -0.18;
       float known = (s == 0) ? uFiveHKnown : uWeeklyKnown;
       float prog  = (s == 0) ? uFiveHProg  : uWeeklyProg;
-      float activeProg = mix(fract(uTime * (s == 0 ? 0.04 : -0.025) + 0.35), prog, known);
+      // No simulated reset orbit when its source has not supplied a reset time.
+      if (known < 0.001) continue;
+      float activeProg = prog;
+      vec3 resetCol = vec3(1.0, 0.14, 0.39);
       float nearReset = known * smoothstep(0.86, 0.995, prog);
       float orbitHi = ((s == 0 && uHoverPart == 5) || (s == 1 && uHoverPart == 6)) ? uHoverAmt : 0.0;
       float orbitBoost = 1.0 + 1.45 * orbitHi;
@@ -423,26 +488,26 @@
         for (int j = 0; j < 24; j++) {
           float guideSoft;
           float guideCore = rayPointGlow(orbitPoint(orbR, float(j) / 24.0, tiltX, tiltZ), ro, rd, 95.0, 30.0, guideSoft);
-          col += mix(uColMid, uColCore, 0.45) * (guideCore * 0.07 + guideSoft * 0.02) * orbitHi * uDimFactor;
+          col += mix(uColMid, uColCore, 0.45) * (guideCore * 0.07 + guideSoft * 0.02) * orbitHi * known * uDimFactor;
         }
       }
       float evtFlash = (s == 0 && uIgnite > 0.0) ? exp(-uIgnite * 4.0) : (s == 1 && uRebirth > 0.0) ? exp(-uRebirth * 3.0) : 0.0;
 
-      float nSoft;
-      float nCore = rayPointGlow(orbitPoint(orbR, 0.0, tiltX, tiltZ), ro, rd, 210.0, 48.0, nSoft);
+      vec3 resetCenter = orbitPoint(orbR, 0.0, tiltX, tiltZ);
       float nodeVis = known * (0.26 * (0.75 + 0.25 * sin(uTime * 1.6 + float(s) * 2.1)) + 0.75 * nearReset + 1.2 * evtFlash);
-      col += mix(uColMid, uColCore, 0.55 + 0.45 * nearReset) * (nCore * 0.75 + nSoft * 0.10) * nodeVis * uDimFactor * orbitBoost;
+      // Running point and trail remain subordinate to the fixed reset star.
 
       float sSoft;
       float sCore = rayPointGlow(orbitPoint(orbR, activeProg, tiltX, tiltZ), ro, rd, 130.0, 26.0, sSoft);
-      vec3 satCol = (s == 0) ? uColCore : mix(uColMid, vec3(1.0), 0.52);
-      col += satCol * (sCore * 1.05 + sSoft * 0.13) * (mix(0.32, 0.56 + 0.44 * uFiveH, known) + 0.55 * nearReset + 0.8 * evtFlash) * uDimFactor * orbitBoost;
+      vec3 satCol = mix(uColMid, vec3(1.0), s == 0 ? 0.36 : 0.28);
+      float runningBoost = 1.0 + 0.35 * orbitHi;
+      col += satCol * (sCore * 0.50 + sSoft * 0.055) * (0.84 + 0.24 * uFiveH + 0.22 * nearReset + 0.30 * evtFlash) * known * uDimFactor * runningBoost;
 
       for (int w = 1; w <= 6; w++) {
         float wSoft;
         float wCore = rayPointGlow(orbitPoint(orbR, activeProg - float(w) * 0.017, tiltX, tiltZ), ro, rd, 175.0, 52.0, wSoft);
         float fade = pow(1.0 - float(w) / 7.0, 2.0) * mix(0.2, 0.52, known);
-        col += mix(uColOut, satCol, 0.65) * (wCore * 0.34 + wSoft * 0.05) * fade * uDimFactor * orbitBoost;
+        col += mix(uColOut, satCol, 0.65) * (wCore * 0.16 + wSoft * 0.022) * fade * known * uDimFactor * runningBoost;
       }
 
       if (nearReset > 0.02 || evtFlash > 0.05) {
@@ -451,9 +516,14 @@
           float frac = float(k) / 6.0;
           float bSoft;
           float bCore = rayPointGlow(orbitPoint(orbR, mix(activeProg, 1.0, frac), tiltX, tiltZ), ro, rd, 110.0, 34.0, bSoft);
-          col += uColCore * (bCore * 0.25 + bSoft * 0.08) * bridgeStr * sin(frac * 3.14159) * uDimFactor;
+          col += uColCore * (bCore * 0.12 + bSoft * 0.035) * bridgeStr * known * sin(frac * 3.14159) * uDimFactor;
         }
       }
+      // Draw the six-point 3D reset star last. Do not move its orbit anchor.
+      float arm = 0.105 + 0.022 * orbitHi;
+      col += resetStar(resetCenter, arm, ro, rd, resetCol) * known
+           * (0.92 + 0.30 * nearReset + 0.26 * nodeVis)
+           * uDimFactor * (1.0 + 0.38 * orbitHi);
     }
     fragColor = vec4(col, 1.0);
   }`;
@@ -792,11 +862,12 @@
   function getLifeClass(a) {
     if (a.weeklyRemainingPct === 0) return 'collapsed';
     if (a.fiveHourRemainingPct === 0) return 'dormant';
-    if (a.weeklyRemainingPct === null && a.fiveHourRemainingPct === null) return 'unknown';
+    if (a.weeklyRemainingPct === null && a.fiveHourRemainingPct === null) return (a.todayTotalTokens !== null || a.weeklyTotalTokens !== null) ? 'local' : 'unknown';
     return 'active';
   }
   function getLifeLabel(a) {
     const c = getLifeClass(a);
+    if (c === 'local') return ({working:'Working',idle:'Idle',waiting:'Waiting'})[a.activity] || 'Token · 本地监控';
     if (c === 'unknown') return 'Unknown · 待同步';
     if (c === 'collapsed') return 'Collapsed · 引力坍缩';
     if (c === 'dormant') return 'Dormant · 5h休眠';
@@ -851,6 +922,9 @@
     showTokenValue('pWeekTokens', a.weeklyTotalTokens);
     document.getElementById('pTokensLabel').textContent = a.todayTokenScope === 'account' ? '账户今日 Token' : '本机今日 Token';
     const notes = [];
+    if (a.id !== 'codex' && a.weeklyRemainingPct === null && a.fiveHourRemainingPct === null) notes.push('本地 Token 模式 · 订阅额度未接入');
+    document.getElementById('orbitLegend').hidden = a.fiveHourRemainingMin === null && a.weeklyRemainingHours === null;
+    document.getElementById('orbitLegend').style.setProperty('--running-point', a.dotHex);
     if (a.quotaAccountVerified === false && (a.weeklyRemainingPct !== null || a.fiveHourRemainingPct !== null)) notes.push('本地实时额度 · 账户未验证');
     if (a.id === 'codex' && a.todayTotalTokens === null) notes.push('今日用量暂未记录');
     if (a.accountRecentSevenTokens !== null && a.accountRecentSevenTokens !== undefined)
@@ -863,9 +937,13 @@
   }
 
   function setVisibleCount(n) {
-    config.visibleCount = Math.max(1, Math.min(2,n|0));
+    config.visibleCount = Math.max(1, Math.min(3,n|0));
     if (config.focusedId && !getVisibleAgents().some(a => a.id === config.focusedId)) clearFocus();
     renderSummaryRows();
+  }
+  function setAgentSlot(index,id) {
+    config.agentSlots = window.STELLAR_TELEMETRY.changeAgentSlot(config.agentSlots,index,id);
+    setVisibleCount(config.visibleCount);
   }
   function setQuality(q) {
     if (!QUALITY_PRESETS[q]) return;
@@ -887,6 +965,7 @@
     byId('btnDrawer').setAttribute('aria-expanded',String(open));
   }
   function syncConfigUI() {
+    config.agentSlots.forEach((id,i)=>{ const el=byId('agentSlot'+(i+1)); el.value=id; el.parentElement.classList.toggle('slot-inactive',i>=config.visibleCount); });
     byId('cScale').value = Math.round(config.starScale*100);
     byId('vScale').textContent = Math.round(config.starScale*100)+'%';
     byId('cOffsetY').value = Math.round(config.offsetY*100);
@@ -914,7 +993,7 @@
   function setDetails(flag) { config.showDetails=flag; if(!flag) clearFocus(); }
   function resetCamera() { config.targetRotX=.2; config.targetRotY=0; }
   const visualDefaults = Object.freeze({
-    visibleCount:config.visibleCount, starScale:config.starScale, offsetY:config.offsetY,
+    visibleCount:config.visibleCount, agentSlots:[...config.agentSlots], starScale:config.starScale, offsetY:config.offsetY,
     particleDensity:config.particleDensity, animSpeed:config.animSpeed, mouseMode:config.mouseMode,
     quality:config.quality, fpsLimit:config.fpsLimit, showIcons:config.showIcons,
     showSummary:config.showSummary, showDetails:config.showDetails
@@ -927,7 +1006,8 @@
   function applyVisual(v) {
     if(!v || typeof v!=='object') return;
     const d=visualDefaults;
-    setVisibleCount(finite(v.visibleCount,d.visibleCount,1,2)|0);
+    config.agentSlots=window.STELLAR_TELEMETRY.normalizeAgentSlots(v.agentSlots ?? d.agentSlots);
+    setVisibleCount(finite(v.visibleCount,d.visibleCount,1,3)|0);
     config.starScale=finite(v.starScale,d.starScale,.65,1.3);
     config.offsetY=finite(v.offsetY,d.offsetY,-.2,.2);
     config.particleDensity=finite(v.particleDensity,d.particleDensity,.25,1);
@@ -949,6 +1029,7 @@
   for (const [id,key,scale] of [['cScale','starScale',100],['cOffsetY','offsetY',100],['cParticles','particleDensity',100],['cSpeed','animSpeed',100],['cFps','fpsLimit',1]])
     byId(id).addEventListener('input',e=>updateVisual(()=>{config[key]=Number(e.target.value)/scale;}));
   document.querySelectorAll('#countPill [data-count]').forEach(b=>b.addEventListener('click',()=>updateVisual(()=>setVisibleCount(Number(b.dataset.count)))));
+  for(let i=0;i<3;i++) byId('agentSlot'+(i+1)).addEventListener('change',e=>updateVisual(()=>setAgentSlot(i,e.target.value)));
   document.querySelectorAll('#mouseSeg [data-val]').forEach(b=>b.addEventListener('click',()=>updateVisual(()=>{config.mouseMode=b.dataset.val;})));
   document.querySelectorAll('#qualSeg [data-val]').forEach(b=>b.addEventListener('click',()=>updateVisual(()=>setQuality(b.dataset.val))));
   document.querySelectorAll('#iconSeg [data-val]').forEach(b=>b.addEventListener('click',()=>updateVisual(()=>{config.showIcons=b.dataset.val==='1';})));
@@ -1079,7 +1160,7 @@
       let tgtX = pt[0], tgtY = pt[1] + config.offsetY, tgtScale = 1.0, tgtDim = 1.0;
       if (focusIdx >= 0) {
         if (idx === focusIdx) { tgtX = 0.0; tgtY = 0.02 + config.offsetY; tgtScale = 1.22; tgtDim = 1.10; }
-        else { const side = idx < focusIdx ? -1.0 : 1.0; tgtX = side * 0.66; tgtY = 0.16 + config.offsetY; tgtScale = 0.56; tgtDim = 0.36; }
+        else { const side = nVis === 3 ? (visible.filter((_,j)=>j!==focusIdx).indexOf(a)===0 ? -1.0 : 1.0) : (idx < focusIdx ? -1.0 : 1.0); tgtX = side * 0.66; tgtY = 0.16 + config.offsetY; tgtScale = 0.56; tgtDim = 0.36; }
       }
       a.posX = tgtX; a.posY = tgtY;
       a.curPosX = lerp(a.curPosX, tgtX, k * 0.9);
@@ -1087,7 +1168,7 @@
       a.curScaleBoost = lerp(a.curScaleBoost, tgtScale, k * 0.9);
       a.curDim = lerp(a.curDim ?? 1.0, tgtDim, k * 0.9);
 
-      const isUnknown = (a.weeklyRemainingPct === null && a.fiveHourRemainingPct === null);
+      const isUnknown = (a.weeklyRemainingPct === null && a.fiveHourRemainingPct === null && a.todayTotalTokens === null && a.weeklyTotalTokens === null);
       const weeklyCollapsed = (a.weeklyRemainingPct === 0);
       const fiveHDormant = (a.fiveHourRemainingPct === 0);
 

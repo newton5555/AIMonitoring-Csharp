@@ -237,6 +237,43 @@ public sealed class SqliteConsumptionStore : IConsumptionStore, IConsumptionQuer
         return new(next, inserted, duplicates);
     }
 
+    /// <summary>Replace the mutable AGY provider snapshot only. Never rewrite Codex or Claude's
+    /// additive event streams. A complete new snapshot is installed in a single transaction.</summary>
+    public void ReplaceAntigravitySnapshot(SourceKey source, IReadOnlyList<ConsumptionEvent> events,
+        CancellationToken ct = default)
+    {
+        ValidateSource(source);
+        if (source.Provider != "antigravity") throw new ArgumentException("AGY snapshot source required.");
+        ArgumentNullException.ThrowIfNull(events);
+        ct.ThrowIfCancellationRequested();
+        using var connection = Open();
+        using var tx = connection.BeginTransaction(deferred: false);
+        using (var clear = connection.CreateCommand())
+        {
+            clear.Transaction = tx;
+            clear.CommandText = "DELETE FROM consumption_events WHERE provider=$p AND subject=$s;";
+            BindSource(clear, source);
+            clear.ExecuteNonQuery();
+        }
+        using var cmd = connection.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = """
+            INSERT INTO consumption_events(provider,subject,event_id,occurred_ticks,session_id,model,
+                input_tokens,output_tokens,cached_input_tokens,reasoning_tokens,cache_creation_tokens,cache_creation_one_hour_tokens)
+            VALUES($p,$s,$id,$at,$session,$model,$input,$output,$cached,$reasoning,$creation,$onehour);
+            """;
+        foreach (var entry in events)
+        {
+            ct.ThrowIfCancellationRequested();
+            ValidateEvent(entry);
+            cmd.Parameters.Clear();
+            BindEvent(cmd, source, entry);
+            cmd.ExecuteNonQuery();
+        }
+        ct.ThrowIfCancellationRequested();
+        tx.Commit();
+    }
+
     public ConsumptionTotals ReadTotals(SourceKey source, DateTimeOffset fromInclusive, DateTimeOffset toExclusive,
         CancellationToken cancellationToken = default)
     {

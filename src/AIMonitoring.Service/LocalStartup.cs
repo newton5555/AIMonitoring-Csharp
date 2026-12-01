@@ -53,6 +53,15 @@ public static class LocalStartup
         }
         var options = LocalMonitoringOptions.Load(path);
         if (!discover) return options;
+        if (options.Agents.AntigravityRoots is null)
+        {
+            var roots = LocalConfigInitializer.FindAntigravityRoots();
+            if (roots.Length > 0)
+            {
+                options = (options with { Agents = options.Agents with { AntigravityRoots = roots } }).Validate();
+                logger.LogInformation("AGY: local conversation roots discovered; Token-only monitoring enabled.");
+            }
+        }
         if (options.ClaudeStatuslinePath is null && options.Agents.ClaudeHome is { } claudeHome)
         {
             var capture = Path.Combine(claudeHome, "aimonitoring-quota.json");

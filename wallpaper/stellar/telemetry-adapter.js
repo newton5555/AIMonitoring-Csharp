@@ -18,13 +18,32 @@
   const exactTokens = v => nonnegative(v) === null ? '' : v.toLocaleString('en-US') + ' Tokens';
   const pct = v => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100 ? v : null;
   const time = v => typeof v === 'string' && Number.isFinite(Date.parse(v)) ? Date.parse(v) : null;
+  const providerIds = Object.freeze(['codex','claude','antigravity']);
+  function normalizeAgentSlots(input) {
+    const ids = Array.isArray(input) ? input : [];
+    const chosen = new Set();
+    const result = providerIds.map((_,i) => {
+      const id = ids[i];
+      if (!providerIds.includes(id) || chosen.has(id)) return null;
+      chosen.add(id); return id;
+    });
+    const missing = providerIds.filter(id=>!chosen.has(id));
+    return result.map(id=>id ?? missing.shift());
+  }
+  function changeAgentSlot(slots, index, provider) {
+    const next = normalizeAgentSlots(slots);
+    if (!Number.isInteger(index) || index < 0 || index >= next.length || !providerIds.includes(provider)) return next;
+    const other = next.indexOf(provider);
+    [next[index],next[other]]=[next[other],next[index]];
+    return next;
+  }
   function adapt(frame, settings = {}, now = Date.now()) {
     if (!frame || frame.protocolVersion !== 1 || !Array.isArray(frame.agents) || !Array.isArray(frame.quotas)) return null;
     const generated = time(frame.generatedAt);
     const maxAge = typeof settings.maxFrameAgeMs === 'number' && settings.maxFrameAgeMs > 0 ? Math.min(75000, Math.max(1000, settings.maxFrameAgeMs)) : 20000;
     if (generated === null || generated > now + 30000 || generated < now - maxAge) return null;
     const agents = Object.create(null);
-    for (const provider of ['codex','claude']) {
+    for (const provider of providerIds) {
       const matches = frame.agents.filter(a => a && a.provider === provider);
       const a = matches.length === 1 ? matches[0] : null;
       const fresh = a?.consumption?.state === 'fresh';
@@ -68,7 +87,7 @@
     }
     return {generatedAt:frame.generatedAt,agents};
   }
-  const api = Object.freeze({adapt,formatTokens,exactTokens});
+  const api = Object.freeze({adapt,formatTokens,exactTokens,providerIds,normalizeAgentSlots,changeAgentSlot});
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.STELLAR_TELEMETRY = api;
 })(typeof window === 'undefined' ? globalThis : window);

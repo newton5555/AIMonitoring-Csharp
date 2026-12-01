@@ -118,9 +118,9 @@ public sealed class SnapshotPublisher(IMonitoringReader reader, ConsumptionStati
     {
         var agents = ImmutableArray.CreateBuilder<AgentView>();
         var subject = options.Agents.Subject ?? Environment.MachineName;
-        foreach (var provider in new[] { "codex", "claude" })
+        foreach (var provider in new[] { "codex", "claude", "antigravity" })
         {
-            if (provider == "codex" ? options.Agents.CodexHome is null : options.Agents.ClaudeHome is null) continue;
+            if (!options.Agents.IsEnabled(provider)) continue;
             var key = new SourceKey(MonitoringDomain.Agent, provider, subject);
             var usage = snapshots.FirstOrDefault(s => s.Key == key);
             var sessions = snapshots.FirstOrDefault(s => s.Key == (key with { Subject = subject + "/sessions" }));

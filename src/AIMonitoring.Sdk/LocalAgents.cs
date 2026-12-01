@@ -1,4 +1,5 @@
 using AIMonitoring.Agents.Claude;
+using AIMonitoring.Agents.Antigravity;
 using AIMonitoring.Agents.Codex;
 using AIMonitoring.Core;
 using AIMonitoring.Host;
@@ -9,7 +10,16 @@ namespace AIMonitoring.Sdk;
 
 /// <summary>Opt-in local homes. Null disables that provider. No implicit discovery or network activity.</summary>
 public sealed record LocalAgentOptions(string DatabasePath, string? CodexHome = null, string? ClaudeHome = null,
-    string? Subject = null);
+    string? Subject = null, string[]? AntigravityRoots = null)
+{
+    public bool IsEnabled(string provider) => provider switch
+    {
+        "codex" => CodexHome is not null,
+        "claude" => ClaudeHome is not null,
+        "antigravity" => AntigravityRoots is { Length: > 0 },
+        _ => false
+    };
+}
 
 public static class LocalAgents
 {
@@ -19,7 +29,7 @@ public static class LocalAgents
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(options);
-        if (options.CodexHome is null && options.ClaudeHome is null)
+        if (options.CodexHome is null && options.ClaudeHome is null && options.AntigravityRoots is not { Length: > 0 })
             throw new ArgumentException("Enable at least one agent.", nameof(options));
         ArgumentException.ThrowIfNullOrWhiteSpace(options.DatabasePath);
         var db = Path.GetFullPath(options.DatabasePath);
@@ -45,6 +55,12 @@ public static class LocalAgents
             services.AddSingleton<IMonitoringSource>(sp => new ClaudeSessionSource(claude, subject, sp.GetRequiredService<TimeProvider>()));
             services.AddSingleton<IMonitoringSource>(sp => new ClaudeConsumptionSource(claude,
                 new(MonitoringDomain.Agent, "claude", subject), sp.GetRequiredService<IConsumptionStore>(), sp.GetRequiredService<TimeProvider>()));
+        }
+        if (options.AntigravityRoots is { Length: > 0 } agyRoots)
+        {
+            services.AddSingleton<IMonitoringSource>(sp => new AntigravityConsumptionSource(agyRoots,
+                new(MonitoringDomain.Agent, "antigravity", subject), sp.GetRequiredService<SqliteConsumptionStore>(),
+                sp.GetRequiredService<TimeProvider>()));
         }
         return services;
     }

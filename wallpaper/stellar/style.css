@@ -272,3 +272,16 @@ body.pure-art #restoreBtn {visibility:visible;pointer-events:auto;}
 .pop-cell:hover, .pop-cell.active { border-color: var(--border-active); background: rgba(110, 210, 255, 0.12); transform: translateY(-1px); }
 
 .quota-source-note{color:var(--muted);font-size:10.5px;margin:0 0 8px;}.quota-source-note:empty{display:none;}
+
+/* V7 agent slots and stationary reset-node legend */
+.agent-slots {display:grid;gap:7px;}
+.agent-slots label {display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:11.5px;color:var(--muted);}
+.agent-slots select {width:66%;background:#101927;color:var(--text);border:1px solid var(--border);border-radius:6px;padding:6px 8px;font:inherit;}
+.agent-slots .slot-inactive {opacity:.62;}
+.slot-hint {font-size:10.5px;line-height:1.45;margin:0;color:var(--muted);}
+.orbit-legend {display:flex;gap:12px;font-size:10.5px;color:var(--muted);margin:0 0 8px;align-items:center;}
+.orbit-legend[hidden] {display:none;}
+.orbit-legend span {display:flex;align-items:center;gap:5px;}
+.orbit-legend i {display:inline-block;width:8px;height:8px;border-radius:50%;}
+.orbit-legend .reset-marker {width:13px;height:13px;border-radius:0;background:#ff537d;clip-path:polygon(50% 0,58% 42%,100% 50%,58% 58%,50% 100%,42% 58%,0 50%,42% 42%);filter:drop-shadow(0 0 3px #ff537d);}
+.running-marker {background:var(--running-point,#bfeeff);opacity:.65;box-shadow:0 0 3px var(--running-point,#bfeeff);}
