@@ -19,22 +19,27 @@
   const pct = v => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100 ? v : null;
   const time = v => typeof v === 'string' && Number.isFinite(Date.parse(v)) ? Date.parse(v) : null;
   const providerIds = Object.freeze(['codex','claude','antigravity']);
-  function normalizeAgentSlots(input) {
-    const ids = Array.isArray(input) ? input : [];
+  // A slot can be explicitly empty. Missing configuration alone gets defaults;
+  // never silently refill an explicitly hidden slot or duplicate an agent.
+  const emptySlot = 'none';
+  function normalizeAgentSlots(input, legacyCount) {
+    const ids = Array.isArray(input) ? input : providerIds;
     const chosen = new Set();
-    const result = providerIds.map((_,i) => {
+    const count = Number.isInteger(legacyCount) ? Math.max(0,Math.min(3,legacyCount)) : 3;
+    return providerIds.map((_,i) => {
       const id = ids[i];
-      if (!providerIds.includes(id) || chosen.has(id)) return null;
+      if (i >= count || !providerIds.includes(id) || chosen.has(id)) return emptySlot;
       chosen.add(id); return id;
     });
-    const missing = providerIds.filter(id=>!chosen.has(id));
-    return result.map(id=>id ?? missing.shift());
   }
   function changeAgentSlot(slots, index, provider) {
     const next = normalizeAgentSlots(slots);
-    if (!Number.isInteger(index) || index < 0 || index >= next.length || !providerIds.includes(provider)) return next;
+    if (!Number.isInteger(index) || index < 0 || index >= next.length) return next;
+    if (provider === emptySlot) { next[index] = emptySlot; return next; }
+    if (!providerIds.includes(provider)) return next;
     const other = next.indexOf(provider);
-    [next[index],next[other]]=[next[other],next[index]];
+    if (other >= 0 && other !== index) next[other] = next[index];
+    next[index] = provider;
     return next;
   }
   function adapt(frame, settings = {}, now = Date.now()) {

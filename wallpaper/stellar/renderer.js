@@ -92,8 +92,7 @@
   }
 
   const config = {
-    visibleCount: finite(settings.visibleCount, 3, 1, 3) | 0,
-    agentSlots: window.STELLAR_TELEMETRY.normalizeAgentSlots(settings.agentSlots),
+    agentSlots: window.STELLAR_TELEMETRY.normalizeAgentSlots(settings.agentSlots, settings.visibleCount),
     starScale: finite(settings.starScale, 1, 0.65, 1.30),
     offsetY: finite(settings.offsetY, 0, -0.2, 0.2),
     particleDensity: finite(settings.particleDensity, 0.8, 0.25, 1),
@@ -116,7 +115,7 @@
   };
 
   function getVisibleAgents() {
-    return config.agentSlots.slice(0, config.visibleCount).map(agentById).filter(Boolean);
+    return config.agentSlots.map(agentById).filter(Boolean);
   }
 
   // =========================================================================
@@ -176,7 +175,6 @@
   window.wallpaperPropertyListener = {
     applyUserProperties(props) {
       const val = k => props[k]?.value;
-      if (props.visiblecount) setVisibleCount(finite(Number(val('visiblecount')),3,1,3)|0);
       if (props.slot1 || props.slot2 || props.slot3) {
         const specified = ['slot1','slot2','slot3'].filter(k=>props[k]);
         if (specified.length === 1) {
@@ -184,8 +182,13 @@
         } else {
           config.agentSlots = window.STELLAR_TELEMETRY.normalizeAgentSlots(
             ['slot1','slot2','slot3'].map((key,i)=>val(key) ?? config.agentSlots[i]));
-          setVisibleCount(config.visibleCount);
+          refreshAgentSlots();
         }
+      } else if (props.visiblecount) {
+        // Compatibility with legacy Wallpaper Engine projects only.
+        config.agentSlots = window.STELLAR_TELEMETRY.normalizeAgentSlots(
+          window.STELLAR_TELEMETRY.providerIds, finite(Number(val('visiblecount')),3,0,3)|0);
+        refreshAgentSlots();
       }
       if (props.starscale) config.starScale = finite(Number(val('starscale')),1,.65,1.3);
       if (props.offsety) config.offsetY = finite(Number(val('offsety')),0,-.2,.2);
@@ -320,48 +323,49 @@
     return exp(-perp * sharp);
   }
 
-  // Six tapered spikes, rooted in three orthogonal world-space axes.
-  // Project the closest point on each half-axis onto the camera ray. Unlike a
-  // screen-space sprite, the forward/backward arms foreshorten as the camera rotates.
-  float resetSpike(vec3 center, vec3 axis, float arm, vec3 ro, vec3 rd) {
-    vec3 v = center - ro;
-    float axisRay = dot(axis, rd);
-    vec3 projectedAxis = axis - rd * axisRay;
-    vec3 projectedV = v - rd * dot(v, rd);
-    float along = clamp(-dot(projectedV, projectedAxis) /
-        max(dot(projectedAxis, projectedAxis), 0.00001), 0.0, arm);
-    vec3 pt = center + axis * along - ro;
-    float rayT = dot(pt, rd);
-    if (rayT <= 0.0) return 0.0;
-    float distance = length(pt - rd * rayT);
-    float f = along / arm;
-    float width = mix(0.008, 0.0011, f);
-    float taper = pow(max(1.0 - f, 0.0), 0.65);
-    float depthLight = 0.70 + 0.30 * dot(axis, normalize(ro - center));
-    return (exp(-pow(distance / width, 2.0)) * 0.95
-          + exp(-distance / (width * 2.8)) * 0.14) * taper * depthLight;
+  // Project a tiny, actual three-axis cross into the camera plane.
+  // The six tips foreshorten with rotation; no radial glow or filled disk.
+  vec3 resetView(vec3 p) {
+    p.xz = rot2(-uRot.y) * p.xz;
+    p.yz = rot2(-uRot.x) * p.yz;
+    return p;
   }
-  vec3 resetStar(vec3 center, float arm, vec3 ro, vec3 rd, vec3 color) {
-    float halo;
-    float core = rayPointGlow(center, ro, rd, 230.0, 56.0, halo);
-    // Avoid six ray-segment calculations on pixels far from the marker.
-    vec3 v = center - ro;
-    float d = dot(v, rd);
-    if (d <= 0.0 || length(v - rd * d) > arm * 1.16 + 0.035) return vec3(0.0);
-    float spikes = 0.0;
-    // Slightly cant the X/Z axes so the front/back pair remains legible
-    // even at the default camera angle. All axes stay orthogonal.
+  vec2 resetProject(vec3 p) {
+    vec3 view = resetView(p);
+    return view.xy * (1.78 / max(5.5 - view.z, 0.1));
+  }
+  float resetSpike(vec2 q, vec2 tip, float pixel, float depthLight) {
+    float along = clamp(dot(q, tip) / max(dot(tip, tip), 0.00000001), 0.0, 1.0);
+    float d = length(q - tip * along);
+    float width = mix(0.60, 0.12, along) * pixel;
+    float line = 1.0 - smoothstep(max(0.0, width - 0.45 * pixel),
+                                 width + 0.45 * pixel, d);
+    return line * (1.0 - smoothstep(0.55, 1.0, along)) * depthLight;
+  }
+  vec3 resetStar(vec3 center, float arm, vec2 uv, vec3 color) {
+    vec2 origin = resetProject(center);
+    vec2 q = uv - origin;
+    float pixel = 1.0 / max(min(uRes.x, uRes.y) * uStarScale, 1.0);
+    // Cap the marker in render pixels, even in focus mode or at 4K.
+    float projectedArm = arm * 1.78 / max(5.5 - resetView(center).z, 0.1);
+    float scale = clamp(projectedArm, 1.5 * pixel, 2.8 * pixel)
+                / max(projectedArm, 0.000001);
+    if (dot(q,q) > 25.0 * pixel * pixel) return vec3(0.0);
+
+    // Three orthogonal axes, tilted to reveal the depth pair.
     vec3 x = vec3(0.8660254, 0.0, 0.5);
     vec3 y = vec3(0.0, 1.0, 0.0);
     vec3 z = vec3(-0.5, 0.0, 0.8660254);
-    spikes += resetSpike(center,  x, arm, ro, rd);
-    spikes += resetSpike(center, -x, arm, ro, rd);
-    spikes += resetSpike(center,  y, arm * 1.16, ro, rd);
-    spikes += resetSpike(center, -y, arm * 1.16, ro, rd);
-    spikes += resetSpike(center,  z, arm * 0.86, ro, rd);
-    spikes += resetSpike(center, -z, arm * 0.86, ro, rd);
-    return color * (min(spikes, 1.3) * 0.76 + halo * 0.075)
-         + mix(color, vec3(1.0, 0.74, 0.83), 0.35) * core * 0.52;
+    vec3 axes[6] = vec3[6](x, -x, y, -y, z, -z);
+    float spikes = 0.0;
+    for (int i = 0; i < 6; i++) {
+      vec3 axis = axes[i];
+      vec2 tip = (resetProject(center + axis * arm) - origin) * scale;
+      float depthLight = 0.72 + 0.28 * resetView(axis).z;
+      spikes = max(spikes, resetSpike(q, tip, pixel, depthLight));
+    }
+    float core = 1.0 - smoothstep(0.20 * pixel, 0.85 * pixel, length(q));
+    return color * max(spikes * 0.85, core * 0.92);
   }
 
   void evalStellarVolume(vec3 p, float radius, float t, out float dens, out vec3 emit) {
@@ -480,7 +484,7 @@
       // No simulated reset orbit when its source has not supplied a reset time.
       if (known < 0.001) continue;
       float activeProg = prog;
-      vec3 resetCol = vec3(1.0, 0.14, 0.39);
+      vec3 resetCol = mix(uColMid, uColCore, 0.42);
       float nearReset = known * smoothstep(0.86, 0.995, prog);
       float orbitHi = ((s == 0 && uHoverPart == 5) || (s == 1 && uHoverPart == 6)) ? uHoverAmt : 0.0;
       float orbitBoost = 1.0 + 1.45 * orbitHi;
@@ -520,8 +524,8 @@
         }
       }
       // Draw the six-point 3D reset star last. Do not move its orbit anchor.
-      float arm = 0.052 + 0.010 * orbitHi;
-      col += resetStar(resetCenter, arm, ro, rd, resetCol) * known
+      float arm = 0.020; // tiny six-point pin; hover changes luminance only
+      col += resetStar(resetCenter, arm, uv, resetCol) * known
            * (0.92 + 0.30 * nearReset + 0.26 * nodeVis)
            * uDimFactor * (1.0 + 0.38 * orbitHi);
     }
@@ -876,6 +880,11 @@
 
   function renderSummaryRows() {
     const vis = getVisibleAgents();
+    const working = vis.filter(a=>a.activity==='working').length;
+    const unknown = vis.filter(a=>a.activity==='unknown').length;
+    const slotStatus = document.getElementById('slotStatus');
+    slotStatus.textContent = vis.length + '/3' + (working > 0 ? ' · '+working+' 工作中' : '');
+    slotStatus.title = '显示 '+vis.length+' / 3 个 Agent；已确认工作中 '+working+' 个'+(unknown ? '；'+unknown+' 个状态未知' : '');
     // Only actual monitoring values, never mock data.
     const box = document.getElementById('agentSummaryRows');
     // Keep top-left minimal: show up to 3 lines cleanly when <=3 stars, compact 2-column grid when 4–6
@@ -899,7 +908,7 @@
   }
 
   function focusAgent(id) {
-    if (!config.showDetails || !agentById(id)) return;
+    if (!config.showDetails || !getVisibleAgents().some(a=>a.id===id)) return;
     config.focusedId = id;
     renderSummaryRows();
     updatePopover();
@@ -924,7 +933,7 @@
     const notes = [];
     if (a.id !== 'codex' && a.weeklyRemainingPct === null && a.fiveHourRemainingPct === null) notes.push('本地 Token 模式 · 订阅额度未接入');
     document.getElementById('orbitLegend').hidden = a.fiveHourRemainingMin === null && a.weeklyRemainingHours === null;
-    document.getElementById('orbitLegend').style.setProperty('--running-point', a.dotHex);
+    document.getElementById('orbitLegend').style.setProperty('--agent-color', a.dotHex);
     if (a.quotaAccountVerified === false && (a.weeklyRemainingPct !== null || a.fiveHourRemainingPct !== null)) notes.push('本地实时额度 · 账户未验证');
     if (a.id === 'codex' && a.todayTotalTokens === null) notes.push('今日用量暂未记录');
     if (a.accountRecentSevenTokens !== null && a.accountRecentSevenTokens !== undefined)
@@ -936,14 +945,13 @@
     document.getElementById('pWeeklyReset').textContent = fmtHr(a.weeklyRemainingHours);
   }
 
-  function setVisibleCount(n) {
-    config.visibleCount = Math.max(1, Math.min(3,n|0));
+  function refreshAgentSlots() {
     if (config.focusedId && !getVisibleAgents().some(a => a.id === config.focusedId)) clearFocus();
     renderSummaryRows();
   }
   function setAgentSlot(index,id) {
     config.agentSlots = window.STELLAR_TELEMETRY.changeAgentSlot(config.agentSlots,index,id);
-    setVisibleCount(config.visibleCount);
+    refreshAgentSlots();
   }
   function setQuality(q) {
     if (!QUALITY_PRESETS[q]) return;
@@ -965,7 +973,7 @@
     byId('btnDrawer').setAttribute('aria-expanded',String(open));
   }
   function syncConfigUI() {
-    config.agentSlots.forEach((id,i)=>{ const el=byId('agentSlot'+(i+1)); el.value=id; el.parentElement.classList.toggle('slot-inactive',i>=config.visibleCount); });
+    config.agentSlots.forEach((id,i)=>{ const el=byId('agentSlot'+(i+1)); el.value=id; el.parentElement.classList.toggle('slot-inactive',id==='none'); });
     byId('cScale').value = Math.round(config.starScale*100);
     byId('vScale').textContent = Math.round(config.starScale*100)+'%';
     byId('cOffsetY').value = Math.round(config.offsetY*100);
@@ -980,7 +988,6 @@
     byId('cDetails').checked = config.showDetails;
     byId('vMouseMode').textContent = {attract:'吸引',repel:'排斥',off:'关闭'}[config.mouseMode];
     for (const [selector,active] of [
-      ['#countPill [data-count]',String(config.visibleCount)],
       ['#mouseSeg [data-val]',config.mouseMode],
       ['#qualSeg [data-val]',config.quality],
       ['#iconSeg [data-val]',config.showIcons?'1':'0']
@@ -993,12 +1000,12 @@
   function setDetails(flag) { config.showDetails=flag; if(!flag) clearFocus(); }
   function resetCamera() { config.targetRotX=.2; config.targetRotY=0; }
   const visualDefaults = Object.freeze({
-    visibleCount:config.visibleCount, agentSlots:[...config.agentSlots], starScale:config.starScale, offsetY:config.offsetY,
+    agentSlots:[...config.agentSlots], starScale:config.starScale, offsetY:config.offsetY,
     particleDensity:config.particleDensity, animSpeed:config.animSpeed, mouseMode:config.mouseMode,
     quality:config.quality, fpsLimit:config.fpsLimit, showIcons:config.showIcons,
     showSummary:config.showSummary, showDetails:config.showDetails
   });
-  const storageKey='stellar.visual.v2';
+  const storageKey='stellar.visual.v3';
   function saveVisual() {
     // Only explicitly allowed presentation settings; no telemetry, authentication or paths.
     try { localStorage.setItem(storageKey,JSON.stringify(Object.fromEntries(Object.keys(visualDefaults).map(k=>[k,config[k]])))); } catch {}
@@ -1006,8 +1013,8 @@
   function applyVisual(v) {
     if(!v || typeof v!=='object') return;
     const d=visualDefaults;
-    config.agentSlots=window.STELLAR_TELEMETRY.normalizeAgentSlots(v.agentSlots ?? d.agentSlots);
-    setVisibleCount(finite(v.visibleCount,d.visibleCount,1,3)|0);
+    config.agentSlots=window.STELLAR_TELEMETRY.normalizeAgentSlots(v.agentSlots ?? d.agentSlots,v.visibleCount);
+    refreshAgentSlots();
     config.starScale=finite(v.starScale,d.starScale,.65,1.3);
     config.offsetY=finite(v.offsetY,d.offsetY,-.2,.2);
     config.particleDensity=finite(v.particleDensity,d.particleDensity,.25,1);
@@ -1023,12 +1030,16 @@
   try {
     const saved=localStorage.getItem(storageKey);
     if(saved) applyVisual(JSON.parse(saved));
-    else { const previous=localStorage.getItem('stellar.visual.v1'); if(previous) { applyVisual({...JSON.parse(previous),showIcons:visualDefaults.showIcons}); saveVisual(); } }
+    else {
+      const previous=localStorage.getItem('stellar.visual.v2');
+      const oldest=localStorage.getItem('stellar.visual.v1');
+      if(previous) { applyVisual(JSON.parse(previous)); saveVisual(); }
+      else if(oldest) { applyVisual({...JSON.parse(oldest),showIcons:visualDefaults.showIcons}); saveVisual(); }
+    }
   } catch {}
   function updateVisual(fn) { fn(); syncConfigUI(); saveVisual(); }
   for (const [id,key,scale] of [['cScale','starScale',100],['cOffsetY','offsetY',100],['cParticles','particleDensity',100],['cSpeed','animSpeed',100],['cFps','fpsLimit',1]])
     byId(id).addEventListener('input',e=>updateVisual(()=>{config[key]=Number(e.target.value)/scale;}));
-  document.querySelectorAll('#countPill [data-count]').forEach(b=>b.addEventListener('click',()=>updateVisual(()=>setVisibleCount(Number(b.dataset.count)))));
   for(let i=0;i<3;i++) byId('agentSlot'+(i+1)).addEventListener('change',e=>updateVisual(()=>setAgentSlot(i,e.target.value)));
   document.querySelectorAll('#mouseSeg [data-val]').forEach(b=>b.addEventListener('click',()=>updateVisual(()=>{config.mouseMode=b.dataset.val;})));
   document.querySelectorAll('#qualSeg [data-val]').forEach(b=>b.addEventListener('click',()=>updateVisual(()=>setQuality(b.dataset.val))));
@@ -1053,6 +1064,7 @@
   canvas.addEventListener('pointerdown', e => {
     config.isDragging = true; config.dragMoved = false;
     config.dragStartX = e.clientX; config.dragStartY = e.clientY;
+    config.dragOriginX = e.clientX; config.dragOriginY = e.clientY;
   });
   window.addEventListener('pointermove', e => {
     config.mouseNDC[0] = (e.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
@@ -1060,7 +1072,7 @@
     config.mouseTargetActive = 1.0;
     if (config.isDragging) {
       const dx = e.clientX - config.dragStartX, dy = e.clientY - config.dragStartY;
-      if (Math.hypot(dx, dy) > 4) config.dragMoved = true;
+      if (Math.hypot(e.clientX-config.dragOriginX,e.clientY-config.dragOriginY) > 4) config.dragMoved = true;
       config.targetRotY += dx * 0.0052;
       config.targetRotX = Math.max(-1.05, Math.min(1.05, config.targetRotX + dy * 0.0052));
       config.dragStartX = e.clientX; config.dragStartY = e.clientY;
@@ -1071,12 +1083,15 @@
       const mx = (e.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
       const my = 1 - (e.clientY / Math.max(1, window.innerHeight)) * 2;
       const aspect = window.innerWidth / Math.max(1, window.innerHeight);
-      let hit = null, bestD = 0.28;
-      for (const a of getVisibleAgents()) {
+      const visible = getVisibleAgents();
+      const baseScale = config.starScale * (CONSTELLATION_LAYOUTS[visible.length]?.scale ?? 1);
+      let hit = null, bestD = Infinity;
+      for (const a of visible) {
         const dx = (mx - a.curPosX) * (aspect > 1 ? aspect * 0.5 : 0.5);
         const dy = (my - a.curPosY) * (aspect > 1 ? 0.5 : 0.5 / aspect);
         const d = Math.hypot(dx, dy);
-        if (d < bestD) { bestD = d; hit = a; }
+        const hitRadius = 0.24 * baseScale * a.curScaleBoost;
+        if (d < hitRadius && d < bestD) { bestD = d; hit = a; }
       }
       if (hit) focusAgent(hit.id);
       else clearFocus();
@@ -1089,7 +1104,7 @@
   canvas.addEventListener('webglcontextrestored', () => location.reload());
 
   document.body.classList.toggle('show-summary',config.showSummary);
-  setVisibleCount(config.visibleCount);
+  refreshAgentSlots();
   setInterval(() => {
     const now = Date.now();
     const maxAge = finite(settings.maxFrameAgeMs, 20000, 1000, 75000);
@@ -1140,15 +1155,15 @@
 
     const visible = getVisibleAgents();
     const nVis = visible.length;
-    const preset = CONSTELLATION_LAYOUTS[nVis] || CONSTELLATION_LAYOUTS[2];
+    const preset = CONSTELLATION_LAYOUTS[nVis] || CONSTELLATION_LAYOUTS[1];
     const baseScale = config.starScale * preset.scale;
     const mouseSign = config.mouseMode === 'attract' ? 1.0 : (config.mouseMode === 'repel' ? -1.0 : 0.0);
 
     // Adaptive GPU budget so 6 stars at 4K remain silky smooth
     const q = QUALITY_PRESETS[config.quality] || QUALITY_PRESETS.high;
     const starSteps = Math.max(16, Math.round(q.steps * (nVis <= 2 ? 1.0 : 0.78)));
-    const starStrands = Math.max(18, Math.round(q.strands / Math.pow(nVis, 0.35)));
-    const starParticles = Math.max(450, Math.round((q.particles * config.particleDensity) / Math.pow(nVis, 0.45)));
+    const starStrands = Math.max(18, Math.round(q.strands / Math.pow(Math.max(1,nVis), 0.35)));
+    const starParticles = Math.max(450, Math.round((q.particles * config.particleDensity) / Math.pow(Math.max(1,nVis), 0.45)));
 
     if (config.hoverPart > 0) config.curHoverPart = config.hoverPart;
     config.curHoverAmt = lerp(config.curHoverAmt, config.hoverPart > 0 ? 1.0 : 0.0, k * 1.4);
@@ -1209,7 +1224,9 @@
     gl.useProgram(progBg);
     gl.uniform2f(uBg.uRes, fboScene.w, fboScene.h);
     gl.uniform1f(uBg.uTime, simTime);
-    const lPal = visible[0].palette.outer, rPal = visible[Math.min(1, nVis - 1)].palette.outer;
+    const quietNebula = [0.08, 0.12, 0.22];
+    const lPal = visible[0]?.palette.outer ?? quietNebula;
+    const rPal = visible[Math.min(1, nVis - 1)]?.palette.outer ?? quietNebula;
     gl.uniform3f(uBg.uNebLeft, lPal[0] * 0.6, lPal[1] * 0.6, lPal[2] * 0.6);
     gl.uniform3f(uBg.uNebRight, rPal[0] * 0.6, rPal[1] * 0.6, rPal[2] * 0.6);
     gl.bindVertexArray(emptyVao);
