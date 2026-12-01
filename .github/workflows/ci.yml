@@ -33,6 +33,8 @@ jobs:
         run: dotnet run --project tools/AIMonitoring.Storage.Probe -c Release --no-build -- 10000
       - name: Quota RPC lifecycle probe
         run: dotnet run --project tools/AIMonitoring.Quota.Probe -c Release --no-build
+      - name: Local HTTP and SSE service probe
+        run: dotnet run --project tools/AIMonitoring.Service.Probe -c Release --no-build -- src/AIMonitoring.Service/bin/Release/net10.0/AIMonitoring.Service.dll
       - name: Pack and verify external package consumer
         if: matrix.os == 'ubuntu-latest' && matrix.sdk == '10.0.x'
         shell: pwsh

@@ -15,4 +15,5 @@
   <Project Path="src/AIMonitoring.Subscriptions.Claude/AIMonitoring.Subscriptions.Claude.csproj" />
   <Project Path="src/AIMonitoring.Sdk/AIMonitoring.Sdk.csproj" />
   <Project Path="src/AIMonitoring.Service/AIMonitoring.Service.csproj" />
+  <Project Path="tools/AIMonitoring.Service.Probe/AIMonitoring.Service.Probe.csproj" />
 </Solution>
