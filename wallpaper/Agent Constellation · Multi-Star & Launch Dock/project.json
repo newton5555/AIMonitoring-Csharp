@@ -1,0 +1,43 @@
+{
+  "contentrating": "Everyone",
+  "description": "STELLAR — Agent Constellation: 4K real-time generative digital art wallpaper supporting 1-6 AI Agents and minimalist Launch Dock.",
+  "file": "index.html",
+  "general": {
+    "properties": {
+      "visiblecount": { "index": 0, "order": 100, "text": "Visible Agents (1-6)", "type": "slider", "min": 1, "max": 6, "precision": 0, "step": 1, "value": 2 },
+      "starscale": { "index": 1, "order": 101, "text": "Star Scale", "type": "slider", "min": 0.65, "max": 1.30, "precision": 2, "step": 0.05, "value": 1.0 },
+      "offsety": { "index": 2, "order": 102, "text": "Vertical Offset", "type": "slider", "min": -0.20, "max": 0.20, "precision": 2, "step": 0.02, "value": 0.0 },
+      "dockmode": {
+        "index": 3, "order": 103, "text": "Agent Launch Dock", "type": "combo", "value": "0",
+        "options": [
+          { "label": "Always Visible", "value": "0" },
+          { "label": "Auto-Fade (Hover to Show)", "value": "1" },
+          { "label": "Hidden", "value": "2" }
+        ]
+      },
+      "particledensity": { "index": 4, "order": 104, "text": "Particle Density", "type": "slider", "min": 0.25, "max": 1.0, "precision": 2, "step": 0.05, "value": 0.80 },
+      "animspeed": { "index": 5, "order": 105, "text": "Animation Speed", "type": "slider", "min": 0.3, "max": 2.0, "precision": 1, "step": 0.1, "value": 1.0 },
+      "mousemode": {
+        "index": 6, "order": 106, "text": "Mouse Gravity Interaction", "type": "combo", "value": "attract",
+        "options": [
+          { "label": "Attract", "value": "attract" },
+          { "label": "Repel", "value": "repel" },
+          { "label": "Off", "value": "off" }
+        ]
+      },
+      "quality": {
+        "index": 7, "order": 107, "text": "Render Quality Tier", "type": "combo", "value": "high",
+        "options": [
+          { "label": "Performance (1080p)", "value": "low" },
+          { "label": "Balanced (1440p)", "value": "high" },
+          { "label": "Ultra (4K)", "value": "ultra" }
+        ]
+      },
+      "showicons": { "index": 8, "order": 108, "text": "Show Core Brand Anchors", "type": "bool", "value": true },
+      "pureart": { "index": 9, "order": 109, "text": "Pure Art Mode (Hide All UI)", "type": "bool", "value": false }
+    }
+  },
+  "title": "STELLAR — Agent Constellation",
+  "type": "web",
+  "version": 1
+}
