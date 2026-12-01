@@ -74,6 +74,12 @@ public static class LocalStartup
                 (!OperatingSystem.IsWindows() || Path.GetExtension(configured).Equals(".exe", StringComparison.OrdinalIgnoreCase)) ? configured : null;
         var name = OperatingSystem.IsWindows() ? "codex.exe" : "codex";
         var candidates = new List<string>();
+        foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            if (Path.IsPathFullyQualified(dir)) candidates.Add(Path.Combine(dir, name));
+        // Prefer the native CLI that the current user already has on PATH.
+        var cli = candidates.FirstOrDefault(File.Exists);
+        if (cli is not null) return cli;
+        candidates.Clear();
         if (OperatingSystem.IsWindows())
         {
             var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
@@ -108,8 +114,6 @@ public static class LocalStartup
                 catch (Exception ex) when (ex is IOException or System.ComponentModel.Win32Exception or InvalidOperationException) { }
             }
         }
-        foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-            if (Path.IsPathFullyQualified(dir)) candidates.Add(Path.Combine(dir, name));
         return candidates.FirstOrDefault(x => Path.IsPathFullyQualified(x) && File.Exists(x));
     }
 }
