@@ -9,7 +9,7 @@ public sealed class EventConflictException() : InvalidOperationException("An eve
 
 /// <summary>Local append-only usage ledger. Each batch and its checkpoint commit atomically.
 /// SQLite operations are synchronous; use a background collector, not a UI thread.</summary>
-public sealed class SqliteConsumptionStore : IConsumptionStore, IConsumptionQueryReader
+public sealed class SqliteConsumptionStore : IConsumptionStore, IConsumptionQueryReader, IConsumptionBatchReader
 {
     private const int ApplicationId = 0x4149434c; // AICL
     private readonly string _connectionString;
@@ -244,7 +244,35 @@ public sealed class SqliteConsumptionStore : IConsumptionStore, IConsumptionQuer
         if (fromInclusive >= toExclusive) throw new ArgumentException("Invalid half-open time range.");
         cancellationToken.ThrowIfCancellationRequested();
         using var connection = Open();
+        return ReadTotalsCore(connection, null, source, fromInclusive, toExclusive, cancellationToken);
+    }
+
+    public ImmutableArray<ConsumptionTotals> ReadTotalsBatch(SourceKey source, IReadOnlyList<ConsumptionRange> ranges,
+        CancellationToken cancellationToken = default)
+    {
+        ValidateSource(source);
+        ArgumentNullException.ThrowIfNull(ranges);
+        if (ranges.Count is < 1 or > 128) throw new ArgumentOutOfRangeException(nameof(ranges));
+        var copy = ranges.ToArray();
+        if (copy.Any(r => r.FromInclusive > r.ToExclusive)) throw new ArgumentException("Invalid half-open time range.");
+        cancellationToken.ThrowIfCancellationRequested();
+        using var connection = Open();
+        // Deferred read transaction: WAL readers don't reserve the writer lock.
+        using var tx = connection.BeginTransaction(deferred: true);
+        var result = ImmutableArray.CreateBuilder<ConsumptionTotals>(copy.Length);
+        foreach (var range in copy)
+            result.Add(ReadTotalsCore(connection, tx, source, range.FromInclusive, range.ToExclusive, cancellationToken));
+        cancellationToken.ThrowIfCancellationRequested();
+        tx.Commit();
+        return result.MoveToImmutable();
+    }
+
+    private static ConsumptionTotals ReadTotalsCore(SqliteConnection connection, SqliteTransaction? transaction,
+        SourceKey source, DateTimeOffset fromInclusive, DateTimeOffset toExclusive, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
         using var cmd = connection.CreateCommand();
+        cmd.Transaction = transaction;
         cmd.CommandText = """
             SELECT COUNT(*), COALESCE(SUM(input_tokens),0), COALESCE(SUM(output_tokens),0),
                 CASE WHEN COUNT(*)=COUNT(cached_input_tokens) THEN COALESCE(SUM(cached_input_tokens),0) END,

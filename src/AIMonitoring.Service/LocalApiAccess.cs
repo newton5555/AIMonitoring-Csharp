@@ -49,7 +49,8 @@ public sealed class LocalApiAccess
             {
                 var headers = context.Request.Headers["Access-Control-Request-Headers"].ToString()
                     .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-                if (context.Request.Path.Value is not ("/api/v1/snapshot" or "/api/v1/stream") ||
+                if (context.Request.Path.Value is not ("/api/v1/snapshot" or "/api/v1/stream" or
+                    "/api/v1/consumption/codex/days" or "/api/v1/consumption/claude/days") ||
                     context.Request.Headers["Access-Control-Request-Method"].ToString() != "GET" ||
                     headers.Any(h => !h.Equals("authorization", StringComparison.OrdinalIgnoreCase)))
                 {

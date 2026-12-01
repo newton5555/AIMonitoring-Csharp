@@ -46,3 +46,14 @@ public interface IConsumptionStore
     ConsumptionTotals ReadTotals(SourceKey source, DateTimeOffset fromInclusive, DateTimeOffset toExclusive,
         CancellationToken cancellationToken = default);
 }
+
+/// <summary>Half-open UTC instant interval. Equal endpoints denote an empty interval for batched reads.</summary>
+public readonly record struct ConsumptionRange(DateTimeOffset FromInclusive, DateTimeOffset ToExclusive);
+
+/// <summary>Optional capability: all ranges for one source use a single read snapshot, in input order.
+/// Implementations reject more than 128 ranges; empty ranges return zero events.</summary>
+public interface IConsumptionBatchReader
+{
+    System.Collections.Immutable.ImmutableArray<ConsumptionTotals> ReadTotalsBatch(SourceKey source,
+        IReadOnlyList<ConsumptionRange> ranges, CancellationToken cancellationToken = default);
+}
