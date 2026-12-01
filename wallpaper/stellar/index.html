@@ -23,13 +23,14 @@
       <button class="pop-close" id="popClose" type="button" aria-label="关闭">×</button>
     </div>
     <p id="quotaSourceNote" class="quota-source-note"></p>
-    <div class="pop-grid">
-      <div class="pop-cell"><label>周剩余额度（核心质量）</label><strong id="pWeekly">--</strong></div>
-      <div class="pop-cell"><label>5h 剩余额度（光度活性）</label><strong id="pFiveH">--</strong></div>
-      <div class="pop-cell"><label>今日累计 Token</label><strong id="pTokens">--</strong></div>
-      <div class="pop-cell"><label>生命周期状态</label><strong id="pState">--</strong></div>
-      <div class="pop-cell"><label>5h 重置（内轨卫星）</label><strong id="pFiveHReset">--</strong></div>
-      <div class="pop-cell"><label>周重置（外轨卫星）</label><strong id="pWeeklyReset">--</strong></div>
+    <div class="pop-grid" id="popGrid">
+      <div class="pop-cell" data-part="1"><label>周剩余额度</label><strong id="pWeekly">--</strong></div>
+      <div class="pop-cell" data-part="2"><label>5h 剩余额度</label><strong id="pFiveH">--</strong></div>
+      <div class="pop-cell" data-part="3"><label>今日 Token</label><strong id="pTokens">--</strong></div>
+      <div class="pop-cell" data-part="4"><label>本周 Token</label><strong id="pWeekTokens">--</strong></div>
+      <div class="pop-cell" data-part="5"><label>5h 重置</label><strong id="pFiveHReset">--</strong></div>
+      <div class="pop-cell" data-part="6"><label>周重置</label><strong id="pWeeklyReset">--</strong></div>
+      <div class="pop-cell" data-part="2" style="grid-column: 1 / -1;"><label>运行状态</label><strong id="pState">--</strong></div>
     </div>
   </div>
   <div class="drawer" id="drawer">

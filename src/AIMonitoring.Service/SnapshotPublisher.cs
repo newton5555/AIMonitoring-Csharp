@@ -6,9 +6,32 @@ namespace AIMonitoring.Service;
 
 public sealed record SourceHealth(string State, DateTimeOffset? ObservedAt, DateTimeOffset? LastAttempt,
     DateTimeOffset? NextRefreshAt, int ConsecutiveFailures);
+public sealed record TokenTotalView(long? TotalTokens);
+
+/// <summary>Wire projection of existing local-calendar statistics. Week is the additive V7 field;
+/// unknown or incomplete coverage never masquerades as a confirmed zero.</summary>
+public sealed record AgentStatisticsView(DateTimeOffset? AsOf, string? TimeZoneId, DateOnly? LocalDate,
+    ConsumptionPeriod? Today, ConsumptionPeriod? Yesterday, ConsumptionPeriod? WeekToDate,
+    ConsumptionPeriod? LastMinute, ConsumptionPeriod? LastFiveMinutes, ConsumptionPeriod? LastHour,
+    bool? ConsistentRead, double? RecentTokensPerSecond, TokenTotalView Week)
+{
+    public static AgentStatisticsView From(LocalConsumptionStatistics? stats, bool completeWeek)
+    {
+        long? week = null;
+        if (completeWeek && stats is not null)
+        {
+            try { var total = stats.WeekToDate.TotalTokens; if (total >= 0) week = total; }
+            catch (OverflowException) { }
+        }
+        return new(stats?.AsOf, stats?.TimeZoneId, stats?.LocalDate, stats?.Today, stats?.Yesterday, stats?.WeekToDate,
+            stats?.LastMinute, stats?.LastFiveMinutes, stats?.LastHour, stats?.ConsistentRead,
+            stats?.RecentTokensPerSecond, new(week));
+    }
+}
+
 public sealed record AgentView(string Provider, SessionActivity Activity, int? SessionCount, int? WorkingCount, int? NeedsUserCount,
     SourceHealth Sessions, SourceHealth Consumption, AgentCollectionCoverage? Coverage,
-    ConsumptionTotals? RecordedLifetime, LocalConsumptionStatistics? Statistics, string? StatisticsError);
+    ConsumptionTotals? RecordedLifetime, AgentStatisticsView Statistics, string? StatisticsError);
 public sealed record QuotaWindowView(string Name, string? LimitId, string? Slot, double? UsedPercent,
     double? RemainingPercent, DateTimeOffset? ResetsAt, double? DurationSeconds)
 {
@@ -50,7 +73,7 @@ public sealed class SnapshotPublisher(IMonitoringReader reader, ConsumptionStati
                     foreach (var agent in frame.Agents)
                         logger.LogDebug("Snapshot {Provider}: sessions={SessionHealth}, consumption={ConsumptionHealth}, activity={Activity}, dailyInput={Input}, dailyOutput={Output}, statisticsError={StatisticsError}.",
                             agent.Provider, agent.Sessions.State, agent.Consumption.State, agent.Activity,
-                            agent.Statistics?.Today.Totals.InputTokens, agent.Statistics?.Today.Totals.OutputTokens, agent.StatisticsError);
+                            agent.Statistics.Today?.Totals.InputTokens, agent.Statistics.Today?.Totals.OutputTokens, agent.StatisticsError);
                     foreach (var quota in frame.Quotas)
                         logger.LogDebug("Snapshot {Provider} quota: health={Health}, account bound={Bound}, windows={Windows}.",
                             quota.Provider, quota.Health.State, quota.AccountVerified, quota.Windows.Length);
@@ -87,14 +110,17 @@ public sealed class SnapshotPublisher(IMonitoringReader reader, ConsumptionStati
                 catch (Exception) { error = "StatisticsUnavailable"; }
             }
             var sessionHealth = Health(sessions, now, TimeSpan.FromMinutes(1));
+            var consumptionHealth = Health(usage, now, TimeSpan.FromMinutes(3));
+            var completeWeek = consumptionHealth.State == "fresh" && error is null &&
+                u?.Coverage is { FailedFiles: 0, DeferredFiles: 0 };
             var activity = sessionHealth.State != "fresh" || s is null ? SessionActivity.Unknown :
                 s.Sessions.Any(x => x.Activity == SessionActivity.Working) ? SessionActivity.Working :
                 s.Sessions.Any(x => x.Activity == SessionActivity.NeedsUser) ? SessionActivity.NeedsUser :
                 s.Sessions.Any(x => x.Activity == SessionActivity.Unknown) ? SessionActivity.Unknown : SessionActivity.Idle;
             agents.Add(new(provider, activity, s?.Sessions.Length, s?.Sessions.Count(x => x.Activity == SessionActivity.Working),
                 s?.Sessions.Count(x => x.Activity == SessionActivity.NeedsUser),
-                sessionHealth, Health(usage, now, TimeSpan.FromMinutes(3)),
-                u?.Coverage, u?.RecordedConsumption, totals, error));
+                sessionHealth, consumptionHealth,
+                u?.Coverage, u?.RecordedConsumption, AgentStatisticsView.From(totals, completeWeek), error));
         }
         var quotas = ImmutableArray.CreateBuilder<QuotaView>();
         foreach (var snapshot in snapshots.Where(s => s.Key.Domain == MonitoringDomain.Subscription))
@@ -107,7 +133,8 @@ public sealed class SnapshotPublisher(IMonitoringReader reader, ConsumptionStati
             var maxAge = snapshot.Key.Provider == "claude" ? TimeSpan.FromMinutes(10) :
                 TimeSpan.FromSeconds((account?.IntervalSeconds ?? 300) * 2);
             var health = Health(snapshot, now, maxAge);
-            if (health.State == "fresh" && q is not null && q.Quotas.Any(w => w.ResetsAt is { } reset && reset <= now))
+            if (health.State == "fresh" && q is not null && q.Quotas.Length > 0 &&
+                q.Quotas.All(w => w.ResetsAt is { } reset && reset <= now))
                 health = health with { State = "stale" };
             quotas.Add(new(snapshot.Key.Provider, snapshot.Key.Subject, verified, health, q?.Plan,
                 q?.Quotas.Select(QuotaWindowView.From).ToImmutableArray() ?? [],

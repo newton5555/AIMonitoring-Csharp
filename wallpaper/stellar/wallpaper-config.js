@@ -12,9 +12,11 @@ window.STELLAR_SETTINGS = Object.freeze({
   fps: 30,
   showSummary: false,
   showDetails: true,
-  showIcons: false,
-  dailyTokenCeiling: 1000000000,
+  showIcons: true,
+  dailyTokenCeiling: 30000000,
+  weeklyTokenCeiling: 150000000,
+  maxFrameAgeMs: 75000,
   recentTokensPerSecondCeiling: 100000,
-  // A configured Claude statusline is already opt-in; display live-only quota with an unverified-account label.
+  // A configured local Claude statusline is opt-in; display live-only data with an unverified-account label.
   acceptUnboundClaudeQuota: true
 });

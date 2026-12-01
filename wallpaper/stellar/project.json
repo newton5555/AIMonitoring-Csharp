@@ -106,7 +106,7 @@
         "order": 108,
         "text": "Show Core Brand Anchors",
         "type": "bool",
-        "value": false
+        "value": true
       },
       "pureart": {
         "index": 9,

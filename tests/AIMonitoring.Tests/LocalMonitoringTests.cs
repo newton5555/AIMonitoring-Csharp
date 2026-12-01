@@ -143,6 +143,41 @@ public sealed class LocalMonitoringTests : IDisposable
         Assert.DoesNotContain("private-project", json);
     }
 
+
+    [Fact]
+    public void WeeklyTokenWireFieldDistinguishesKnownZeroFromUnavailableAndKeepsValidQuotaWindow()
+    {
+        var store = new SqliteConsumptionStore(Db);
+        var clock = new FakeTimeProvider(Now);
+        var publisher = new SnapshotPublisher(new EmptyReader(), new(store, clock, TimeZoneInfo.Utc), Options, clock);
+        var usage = new AgentObservation(Now, [], 0, 0) { Coverage = new(1, 0, 0) };
+        var snapshot = new SourceSnapshot(Key, usage, Now, null, 1);
+        AgentStatisticsView Read(SourceSnapshot s) => publisher.Build([s], Now).Agents.Single(a => a.Provider == "codex").Statistics;
+        Assert.Equal(0L, Read(snapshot).Week.TotalTokens);
+        store.Commit(new(Key, "weekly-fixture"), 0, "file", 10, new string('A', 64),
+            [new("week-event", Now.AddMinutes(-10), "s", "m", 100, 25),
+             new("prior-week", Now.AddDays(-1), "s", "m", 1000, 500)]);
+        Assert.Equal(125L, Read(snapshot).Week.TotalTokens);
+        Assert.Equal(125L, Read(snapshot).WeekToDate!.TotalTokens);
+        Assert.Null(Read(snapshot with { Error = "FixtureFailure" }).Week.TotalTokens);
+        Assert.Null(Read(snapshot with { LastSuccess = null }).Week.TotalTokens);
+        Assert.Null(Read(snapshot with { LastSuccess = usage with { ObservedAt = Now.AddMinutes(-4) } }).Week.TotalTokens);
+        Assert.Null(Read(snapshot with { LastSuccess = usage with { Coverage = new(1, 1, 0) } }).Week.TotalTokens);
+        Assert.Null(Read(snapshot with { LastSuccess = usage with { Coverage = new(1, 0, 1) } }).Week.TotalTokens);
+        var quota = new SubscriptionObservation(Now, null,
+            [new("5h", 20, Now.AddMinutes(-1)) { Duration = TimeSpan.FromHours(5) },
+             new("weekly", 30, Now.AddDays(1)) { Duration = TimeSpan.FromDays(7) }], null, null);
+        var frame = publisher.Build([snapshot,
+            new(new(MonitoringDomain.Subscription, "codex", "current-cli"), quota, Now, null, 1)], Now);
+        Assert.Equal("fresh", Assert.Single(frame.Quotas).Health.State);
+        using var json = JsonDocument.Parse(JsonSerializer.Serialize(frame, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        var agents = json.RootElement.GetProperty("agents");
+        var codex = agents.EnumerateArray().Single(a => a.GetProperty("provider").GetString() == "codex");
+        var claude = agents.EnumerateArray().Single(a => a.GetProperty("provider").GetString() == "claude");
+        Assert.Equal(125L, codex.GetProperty("statistics").GetProperty("week").GetProperty("totalTokens").GetInt64());
+        Assert.Equal(JsonValueKind.Null, claude.GetProperty("statistics").GetProperty("week").GetProperty("totalTokens").ValueKind);
+    }
+
     private sealed class EmptyReader : IMonitoringReader
     {
         public ImmutableArray<SourceSnapshot> Read() => [];

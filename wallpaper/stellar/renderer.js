@@ -47,7 +47,7 @@
       weeklyRemainingHours: cfg.weeklyRem,
       activity: cfg.activity,
       posX: 0, posY: 0, curPosX: 0, curPosY: 0,
-      curScaleBoost: 1.0,
+      curScaleBoost: 1.0, curDim: 1.0,
       curWeekly: (cfg.weekly ?? 62) / 100,
       curFiveH: (cfg.fiveH ?? 45) / 100,
       curTokens: Math.min(1, (cfg.tokens ?? 200000) / 765000),
@@ -78,7 +78,7 @@
   ];
   const agentById = id => AGENTS.find(a => a.id === id);
   for (const a of AGENTS) {
-    Object.assign(a, { weeklyRemainingPct:null, fiveHourRemainingPct:null, todayTotalTokens:null,
+    Object.assign(a, { weeklyRemainingPct:null, fiveHourRemainingPct:null, quotaAccountVerified:null, todayTotalTokens:null, weeklyTotalTokens:null, curWeekTokens:0,
       recentRateNorm:null, fiveHourRemainingMin:null, weeklyRemainingHours:null, activity:'unknown',
       curWeekly:0.62, curFiveH:0.22, curTokens:0, curRate:0, curUnknown:1,
       curFiveHOrbKnown:0, curWeeklyOrbKnown:0, fiveHourResetsAt:null, weeklyResetsAt:null });
@@ -100,7 +100,7 @@
     lastGeneratedAt: -Infinity,
     pureArt: false,
     paused: false,
-    focusedId: null,
+    focusedId: null, hoverPart: 0, curHoverPart: 0, curHoverAmt: 0.0,
     // Launch integration intentionally deferred. No command execution in this version.
     rotX: 0.20, rotY: 0.0, targetRotX: 0.20, targetRotY: 0.0,
     mouseNDC: [0, 0], mouseActive: 0, mouseTargetActive: 0,
@@ -132,7 +132,8 @@
       if (a.localDate && newDay && newDay > a.localDate && a.todayTotalTokens !== null && a.todayTotalTokens > 0)
         a.dailyDissipateTimer = 0;
       a.localDate = newDay;
-      a.todayTotalTokens = number(src.todayTotalTokens, Number.MAX_SAFE_INTEGER);
+      a.todayTotalTokens = Number.isSafeInteger(src.todayTotalTokens) ? number(src.todayTotalTokens, Number.MAX_SAFE_INTEGER) : null;
+      a.weeklyTotalTokens = Number.isSafeInteger(src.weeklyTotalTokens) ? number(src.weeklyTotalTokens, Number.MAX_SAFE_INTEGER) : null;
       a.recentRateNorm = number(src.recentRateNorm, 1);
       a.fiveHourResetsAt = stamp(src.fiveHourResetsAt);
       a.weeklyResetsAt = stamp(src.weeklyResetsAt);
@@ -154,7 +155,7 @@
     disconnect() {
       config.lastTelemetryAt = 0;
       config.lastGeneratedAt = -Infinity;
-      for (const a of AGENTS) Object.assign(a, {weeklyRemainingPct:null, fiveHourRemainingPct:null, quotaAccountVerified:null,
+      for (const a of AGENTS) Object.assign(a, {weeklyRemainingPct:null, fiveHourRemainingPct:null, quotaAccountVerified:null, weeklyTotalTokens:null,
         todayTotalTokens:null, recentRateNorm:null, activity:'unknown', fiveHourResetsAt:null,
         weeklyResetsAt:null, fiveHourRemainingMin:null, weeklyRemainingHours:null});
       renderSummaryRows(); updatePopover();
@@ -268,6 +269,8 @@
   uniform float uWeeklyProg;
   uniform float uFiveHKnown;
   uniform float uWeeklyKnown;
+  uniform int uHoverPart;
+  uniform float uHoverAmt;
   uniform float uIgnite;
   uniform float uRebirth;
   uniform vec2 uRot;
@@ -326,16 +329,17 @@
 
     dens = heart * 0.44 + veins * 0.58 + corona * 0.34 + veil * 0.28 + polar * 0.22;
 
-    vec3 cCore = mix(uColCore, vec3(0.84, 0.88, 0.94), uUnknown * 0.55);
-    vec3 cMid  = mix(uColMid,  vec3(0.42, 0.52, 0.66), uUnknown * 0.60);
-    vec3 cOut  = mix(uColOut,  vec3(0.18, 0.24, 0.34), uUnknown * 0.65);
+    vec3 cCore = mix(uColCore, vec3(0.84, 0.88, 0.94), uUnknown * 0.30);
+    vec3 cMid  = mix(uColMid,  vec3(0.42, 0.52, 0.66), uUnknown * 0.32);
+    vec3 cOut  = mix(uColOut,  vec3(0.18, 0.24, 0.34), uUnknown * 0.35);
 
     vec3 cHeart  = mix(cMid, cCore, clamp(heart * 0.92 + filaments * 0.45, 0.0, 1.0));
     vec3 cVeins  = mix(cOut, cMid, clamp(filaments * 0.95 + 0.15, 0.0, 1.0));
     vec3 cCorona = mix(cOut, cMid, clamp(filaments * 0.72, 0.0, 1.0));
 
     float lumScale = (mix(0.24, 1.0, alive) * lum + rebirthPulse + ignitePulse) * uDimFactor;
-    emit = (cHeart * heart * 0.72 + cVeins * veins * 0.78 + cCorona * corona * 0.52
+    float coreBoost = (uHoverPart == 1) ? (1.0 + 0.55 * uHoverAmt) : (uHoverPart >= 3 ? (1.0 - 0.18 * uHoverAmt) : 1.0);
+    emit = (cHeart * heart * 0.72 * coreBoost + cVeins * veins * 0.78 * coreBoost + cCorona * corona * 0.52
           + cCorona * veil * 0.48 + mix(cMid, cCore, 0.4) * polar * 0.55) * lumScale;
   }
 
@@ -410,23 +414,32 @@
       float prog  = (s == 0) ? uFiveHProg  : uWeeklyProg;
       float activeProg = mix(fract(uTime * (s == 0 ? 0.04 : -0.025) + 0.35), prog, known);
       float nearReset = known * smoothstep(0.86, 0.995, prog);
+      float orbitHi = ((s == 0 && uHoverPart == 5) || (s == 1 && uHoverPart == 6)) ? uHoverAmt : 0.0;
+      float orbitBoost = 1.0 + 1.45 * orbitHi;
+      if (orbitHi > 0.01) {
+        for (int j = 0; j < 24; j++) {
+          float guideSoft;
+          float guideCore = rayPointGlow(orbitPoint(orbR, float(j) / 24.0, tiltX, tiltZ), ro, rd, 95.0, 30.0, guideSoft);
+          col += mix(uColMid, uColCore, 0.45) * (guideCore * 0.07 + guideSoft * 0.02) * orbitHi * uDimFactor;
+        }
+      }
       float evtFlash = (s == 0 && uIgnite > 0.0) ? exp(-uIgnite * 4.0) : (s == 1 && uRebirth > 0.0) ? exp(-uRebirth * 3.0) : 0.0;
 
       float nSoft;
       float nCore = rayPointGlow(orbitPoint(orbR, 0.0, tiltX, tiltZ), ro, rd, 210.0, 48.0, nSoft);
       float nodeVis = known * (0.26 * (0.75 + 0.25 * sin(uTime * 1.6 + float(s) * 2.1)) + 0.75 * nearReset + 1.2 * evtFlash);
-      col += mix(uColMid, uColCore, 0.55 + 0.45 * nearReset) * (nCore * 0.75 + nSoft * 0.10) * nodeVis * uDimFactor;
+      col += mix(uColMid, uColCore, 0.55 + 0.45 * nearReset) * (nCore * 0.75 + nSoft * 0.10) * nodeVis * uDimFactor * orbitBoost;
 
       float sSoft;
       float sCore = rayPointGlow(orbitPoint(orbR, activeProg, tiltX, tiltZ), ro, rd, 130.0, 26.0, sSoft);
       vec3 satCol = (s == 0) ? uColCore : mix(uColMid, vec3(1.0), 0.52);
-      col += satCol * (sCore * 1.05 + sSoft * 0.13) * (mix(0.32, 0.56 + 0.44 * uFiveH, known) + 0.55 * nearReset + 0.8 * evtFlash) * uDimFactor;
+      col += satCol * (sCore * 1.05 + sSoft * 0.13) * (mix(0.32, 0.56 + 0.44 * uFiveH, known) + 0.55 * nearReset + 0.8 * evtFlash) * uDimFactor * orbitBoost;
 
       for (int w = 1; w <= 6; w++) {
         float wSoft;
         float wCore = rayPointGlow(orbitPoint(orbR, activeProg - float(w) * 0.017, tiltX, tiltZ), ro, rd, 175.0, 52.0, wSoft);
         float fade = pow(1.0 - float(w) / 7.0, 2.0) * mix(0.2, 0.52, known);
-        col += mix(uColOut, satCol, 0.65) * (wCore * 0.34 + wSoft * 0.05) * fade * uDimFactor;
+        col += mix(uColOut, satCol, 0.65) * (wCore * 0.34 + wSoft * 0.05) * fade * uDimFactor * orbitBoost;
       }
 
       if (nearReset > 0.02 || evtFlash > 0.05) {
@@ -447,7 +460,7 @@
   precision highp int;
   layout(location = 0) in vec4 aParam;
   uniform vec2 uRes; uniform float uTime; uniform vec2 uStarOffset; uniform float uStarScale; uniform float uDimFactor;
-  uniform float uWeekly; uniform float uFiveH; uniform float uFlowSpeed; uniform float uUnknown; uniform float uIgnite; uniform float uRebirth;
+  uniform float uWeekly; uniform float uFiveH; uniform float uFlowSpeed; uniform float uUnknown; uniform int uHoverPart; uniform float uHoverAmt; uniform float uIgnite; uniform float uRebirth;
   uniform vec2 uRot; uniform vec2 uMouse; uniform float uMouseActive; uniform float uMouseSign;
   out float vSide; out float vAlpha; out float vEnergy;
   ${GLSL_COMMON}
@@ -502,7 +515,8 @@
     float width = (0.0020 + 0.0036 * clamp(pulse + burst, 0.0, 1.2)) * (0.35 + 0.65 * taper) * clamp(4.8 / max(camZ0, 1.5), 0.45, 1.35) * uStarScale;
     gl_Position = vec4(ndc0 + perp * aspectFix * side * width, 0.0, 1.0);
     vSide = side;
-    vEnergy = clamp(pulse + burst * 0.6, 0.0, 1.0);
+    float magHi = (uHoverPart == 2) ? uHoverAmt : 0.0;
+    vEnergy = clamp(pulse + burst * 0.6 + 0.65 * magHi, 0.0, 1.0);
     vAlpha = taper * clamp(1.32 - (camZ0 - 4.0) * 0.26, 0.16, 1.15) * (0.12 + 0.88 * uFiveH + burst * 0.45) * (0.16 + 0.84 * smoothstep(0.02, 0.25, uWeekly)) * (1.0 - 0.35 * uUnknown) * uDimFactor;
   }`;
 
@@ -512,9 +526,9 @@
   uniform float uUnknown; uniform vec3 uColCore; uniform vec3 uColMid; uniform vec3 uColOut;
   void main() {
     float profile = exp(-vSide * vSide * 5.2);
-    vec3 cCore = mix(uColCore, vec3(0.84, 0.88, 0.94), uUnknown * 0.55);
-    vec3 cMid  = mix(uColMid,  vec3(0.42, 0.52, 0.66), uUnknown * 0.60);
-    vec3 cOut  = mix(uColOut,  vec3(0.18, 0.24, 0.34), uUnknown * 0.65);
+    vec3 cCore = mix(uColCore, vec3(0.84, 0.88, 0.94), uUnknown * 0.30);
+    vec3 cMid  = mix(uColMid,  vec3(0.42, 0.52, 0.66), uUnknown * 0.32);
+    vec3 cOut  = mix(uColOut,  vec3(0.18, 0.24, 0.34), uUnknown * 0.35);
     vec3 col = mix(mix(cOut, cMid, 0.50 + 0.50 * vEnergy), cCore, pow(vEnergy, 2.0) * 0.78);
     float a = profile * vAlpha * (0.16 + 0.68 * vEnergy) * 0.42;
     fragColor = vec4(col * a, a);
@@ -524,7 +538,8 @@
   precision highp float; precision highp int;
   layout(location = 0) in vec4 aSeed;
   uniform vec2 uRes; uniform float uTime; uniform vec2 uStarOffset; uniform float uStarScale; uniform float uDimFactor;
-  uniform float uWeekly; uniform float uFiveH; uniform float uTokens; uniform float uRate; uniform float uFlowSpeed; uniform float uDailyDissipate;
+  uniform float uWeekly; uniform float uFiveH; uniform float uTokens; uniform float uWeekTokens; uniform float uRate; uniform float uFlowSpeed; uniform float uDailyDissipate;
+  uniform int uHoverPart; uniform float uHoverAmt;
   uniform vec2 uRot; uniform vec2 uMouse; uniform float uMouseActive; uniform float uMouseSign; uniform float uDpr;
   out float vAlpha; out float vTemp; out float vBokeh;
   ${GLSL_COMMON}
@@ -544,21 +559,29 @@
       p.yz = rot2(-0.38) * p.yz; p.xy = rot2(0.14) * p.xy;
       vis = smoothstep(0.0, 0.14, life) * smoothstep(1.0, 0.32, life) * uRate * alive;
       vTemp = 0.88 - life * 0.48;
-    } else {
+    } else if (kind < 0.40) {
+      // Inner Ring: Daily Tokens
       float dissFade = 1.0 - smoothstep(0.15, 0.95, uDailyDissipate);
-      float effTok = uTokens;
-      vis = smoothstep(fract(kind * 13.73) - 0.16, fract(kind * 13.73) + 0.08, effTok);
-      vis *= step(0.00001, effTok); if (uDailyDissipate > 0.01) vis *= dissFade;
-      float phi = a1 + animT * (0.035 + 0.095 * (1.0 - rSeed));
-      float shellR = 0.72 * (1.08 + pow(rSeed, 1.35) * (2.10 + 0.55 * effTok) + uDailyDissipate * (1.25 + 0.9 * rSeed));
-      if (kind < 0.36) {
-        p = vec3(cos(phi) * shellR * 1.24, (cos(a0) * 0.24) * shellR, sin(phi) * shellR * 1.24);
-        p.yz = rot2(-0.38) * p.yz; p.xy = rot2(0.14) * p.xy;
-      } else {
-        p = vec3(sin(a0) * cos(phi), cos(a0), sin(a0) * sin(phi)) * shellR;
-      }
-      p += smoothCurl(p * 0.8, animT * 0.22) * 0.14;
-      vTemp = (1.0 - rSeed) * 0.65 + 0.20;
+      float effTok = max(uTokens, (uDailyDissipate > 0.01 ? 0.65 * dissFade : 0.0));
+      vis = smoothstep(fract(kind * 29.31) - 0.14, fract(kind * 29.31) + 0.08, 0.06 + 0.96 * effTok) * step(0.00001, effTok);
+      if (uDailyDissipate > 0.01) vis *= dissFade;
+      float phi = a1 + animT * (0.095 + 0.075 * (1.0 - rSeed));
+      float shellBase = mix(0.42, 0.72, pow(clamp(uWeekly, 0.0, 1.0), 0.55));
+      float ringR = shellBase * (1.08 + pow(rSeed, 1.15) * (0.64 + 0.24 * effTok) + uDailyDissipate * (1.1 + 0.8 * rSeed));
+      p = vec3(cos(phi) * ringR, cos(a0) * 0.16 * shellBase, sin(phi) * ringR);
+      p.yz = rot2(-0.36) * p.yz; p.xy = rot2(0.14) * p.xy;
+      p += smoothCurl(p * 1.0, animT * 0.28) * 0.08;
+      vTemp = 0.62 + (1.0 - rSeed) * 0.36;
+    } else {
+      // Outer Ring: Weekly Tokens
+      vis = smoothstep(fract((kind - 0.40) * 31.17) - 0.14, fract((kind - 0.40) * 31.17) + 0.08, 0.06 + 0.96 * uWeekTokens) * step(0.00001, uWeekTokens);
+      float phi = a1 - animT * (0.032 + 0.030 * (1.0 - rSeed));
+      float shellBase = mix(0.42, 0.72, pow(clamp(uWeekly, 0.0, 1.0), 0.55));
+      float ringR = shellBase * (1.92 + pow(rSeed, 1.25) * (1.08 + 0.38 * uWeekTokens));
+      p = vec3(cos(phi) * ringR, cos(a0) * (kind > 0.62 ? 0.46 : 0.18) * shellBase, sin(phi) * ringR);
+      p.yz = rot2(0.28) * p.yz; p.xy = rot2(-0.12) * p.xy;
+      p += smoothCurl(p * 0.65, animT * 0.16) * 0.13;
+      vTemp = 0.14 + (1.0 - rSeed) * 0.34;
     }
     p.xz = rot2(-uRot.y) * p.xz; p.yz = rot2(-uRot.x) * p.yz;
     float camZ = 5.5 - p.z;
@@ -575,7 +598,9 @@
     float dof = clamp(abs(camZ - 5.3) * 0.45, 0.0, 1.0);
     vBokeh = dof;
     gl_PointSize = clamp(((isJet ? 2.4 : 2.0) + dof * 2.0) * (0.55 + 0.85 * fract(a0 * 7.3)) * clamp(4.6 / max(camZ, 1.5), 0.35, 1.75) * (0.65 + 0.35 * uStarScale) * uDpr, 1.0, 7.5);
-    vAlpha = vis * (0.66 + 0.34 * sin(uTime * (1.2 + rSeed * 2.5) + a1 * 12.0)) * (1.0 - dof * 0.35) * clamp(1.22 - (camZ - 4.0) * 0.22, 0.14, 1.0) * (isJet ? (0.24 + 0.76 * uFiveH) : 0.75) * uDimFactor;
+    float inHi = (uHoverPart == 3) ? uHoverAmt : 0.0; float outHi = (uHoverPart == 4) ? uHoverAmt : 0.0;
+    float ringBoost = isJet ? (0.24 + 0.76 * uFiveH) : (kind < 0.40 ? (0.86 + 0.85 * inHi - 0.42 * outHi) : (0.68 + 0.90 * outHi - 0.42 * inHi));
+    vAlpha = vis * (0.66 + 0.34 * sin(uTime * (1.2 + rSeed * 2.5) + a1 * 12.0)) * (1.0 - dof * 0.35) * clamp(1.22 - (camZ - 4.0) * 0.22, 0.14, 1.0) * ringBoost * uDimFactor;
   }`;
 
   const PARTICLE_FS = `#version 300 es
@@ -585,9 +610,9 @@
   void main() {
     vec2 c = gl_PointCoord - 0.5; float r2 = dot(c, c);
     if (r2 > 0.25) discard;
-    vec3 cCore = mix(uColCore, vec3(0.84, 0.88, 0.94), uUnknown * 0.55);
-    vec3 cMid  = mix(uColMid,  vec3(0.42, 0.52, 0.66), uUnknown * 0.60);
-    vec3 cOut  = mix(uColOut,  vec3(0.18, 0.24, 0.34), uUnknown * 0.65);
+    vec3 cCore = mix(uColCore, vec3(0.84, 0.88, 0.94), uUnknown * 0.30);
+    vec3 cMid  = mix(uColMid,  vec3(0.42, 0.52, 0.66), uUnknown * 0.32);
+    vec3 cOut  = mix(uColOut,  vec3(0.18, 0.24, 0.34), uUnknown * 0.35);
     vec3 col = mix(mix(cOut, cMid, clamp(vTemp * 1.25, 0.0, 1.0)), cCore, smoothstep(0.52, 1.0, vTemp) * 0.78);
     float a = exp(-r2 * mix(22.0, 10.0, vBokeh)) * vAlpha * 0.58;
     fragColor = vec4(col * a, a);
@@ -639,9 +664,9 @@
 
   const getU = (p, ns) => Object.fromEntries(ns.map(n => [n, gl.getUniformLocation(p, n)]));
   const uBg = getU(progBg, ['uRes','uTime','uNebLeft','uNebRight']);
-  const uStar = getU(progStar, ['uRes','uTime','uStarOffset','uStarScale','uDimFactor','uWeekly','uFiveH','uTokens','uRate','uFlowSpeed','uUnknown','uFiveHProg','uWeeklyProg','uFiveHKnown','uWeeklyKnown','uIgnite','uRebirth','uRot','uMouse','uMouseActive','uMouseSign','uColCore','uColMid','uColOut','uSteps']);
-  const uRib = getU(progRib, ['uRes','uTime','uStarOffset','uStarScale','uDimFactor','uWeekly','uFiveH','uFlowSpeed','uUnknown','uIgnite','uRebirth','uRot','uMouse','uMouseActive','uMouseSign','uColCore','uColMid','uColOut']);
-  const uPart = getU(progPart, ['uRes','uTime','uStarOffset','uStarScale','uDimFactor','uWeekly','uFiveH','uTokens','uRate','uFlowSpeed','uUnknown','uDailyDissipate','uRot','uMouse','uMouseActive','uMouseSign','uDpr','uColCore','uColMid','uColOut']);
+  const uStar = getU(progStar, ['uRes','uTime','uStarOffset','uStarScale','uDimFactor','uWeekly','uFiveH','uTokens','uRate','uFlowSpeed','uUnknown','uFiveHProg','uWeeklyProg','uFiveHKnown','uWeeklyKnown','uHoverPart','uHoverAmt','uIgnite','uRebirth','uRot','uMouse','uMouseActive','uMouseSign','uColCore','uColMid','uColOut','uSteps']);
+  const uRib = getU(progRib, ['uRes','uTime','uStarOffset','uStarScale','uDimFactor','uWeekly','uFiveH','uFlowSpeed','uUnknown','uHoverPart','uHoverAmt','uIgnite','uRebirth','uRot','uMouse','uMouseActive','uMouseSign','uColCore','uColMid','uColOut']);
+  const uPart = getU(progPart, ['uRes','uTime','uStarOffset','uStarScale','uDimFactor','uWeekly','uFiveH','uTokens','uWeekTokens','uRate','uFlowSpeed','uUnknown','uHoverPart','uHoverAmt','uDailyDissipate','uRot','uMouse','uMouseActive','uMouseSign','uDpr','uColCore','uColMid','uColOut']);
   const uBright = getU(progBright, ['uTex']), uBlur = getU(progBlur, ['uTex','uDir']), uComp = getU(progComp, ['uScene','uBloom','uBloomStrength']);
 
   const emptyVao = gl.createVertexArray();
@@ -752,12 +777,12 @@
   // =========================================================================
   // UI Rendering (Summary + Constellation Launch Dock + Popover)
   // =========================================================================
-  const fmtMin = m => m == null ? '未知' : `${Math.floor(m / 60)}h ${String(Math.round(m % 60)).padStart(2, '0')}m`;
-  const fmtHr  = h => h == null ? '未知' : `${Math.floor(h / 24)}d ${String(Math.round(h % 24)).padStart(2, '0')}h`;
+  const fmtMin = m => m == null ? '未知' : `${Math.floor(Math.round(m) / 60)}h ${String(Math.round(m) % 60).padStart(2, '0')}m`;
+  const fmtHr  = h => h == null ? '未知' : `${Math.floor(Math.round(h) / 24)}d ${String(Math.round(h) % 24).padStart(2, '0')}h`;
   function getLifeClass(a) {
     if (a.weeklyRemainingPct === 0) return 'collapsed';
     if (a.fiveHourRemainingPct === 0) return 'dormant';
-    if (a.weeklyRemainingPct === null || a.fiveHourRemainingPct === null) return 'unknown';
+    if (a.weeklyRemainingPct === null && a.fiveHourRemainingPct === null) return 'unknown';
     return 'active';
   }
   function getLifeLabel(a) {
@@ -800,7 +825,8 @@
     document.getElementById('starPopover').classList.add('visible');
   }
   function clearFocus() {
-    config.focusedId = null;
+    config.focusedId = null; config.hoverPart = 0;
+    document.querySelectorAll('#popGrid .pop-cell.active').forEach(c=>c.classList.remove('active'));
     document.getElementById('starPopover').classList.remove('visible');
     renderSummaryRows();
   }
@@ -809,10 +835,11 @@
     const a = agentById(config.focusedId);
     document.getElementById('popTitle').innerHTML =
       `<span class="dot" style="background:${a.dotHex};box-shadow:0 0 7px ${a.dotHex}"></span>${a.name} · 恒星状态`;
-    document.getElementById('quotaSourceNote').textContent = a.quotaAccountVerified === false && (a.weeklyRemainingPct !== null || a.fiveHourRemainingPct !== null) ? '本地实时额度 · 账户未验证' : '';
     document.getElementById('pWeekly').textContent = a.weeklyRemainingPct === null ? '未知' : Math.round(a.weeklyRemainingPct) + '%';
     document.getElementById('pFiveH').textContent = a.fiveHourRemainingPct === null ? '未知' : Math.round(a.fiveHourRemainingPct) + '%';
     document.getElementById('pTokens').textContent = a.todayTotalTokens === null ? '未知' : a.todayTotalTokens.toLocaleString();
+    document.getElementById('pWeekTokens').textContent = a.weeklyTotalTokens === null ? '\u672a\u77e5' : a.weeklyTotalTokens.toLocaleString();
+    document.getElementById('quotaSourceNote').textContent = a.quotaAccountVerified === false && (a.weeklyRemainingPct !== null || a.fiveHourRemainingPct !== null) ? '\u672c\u5730\u5b9e\u65f6\u989d\u5ea6 \u00b7 \u8d26\u6237\u672a\u9a8c\u8bc1' : '';
     document.getElementById('pState').textContent = getLifeLabel(a);
     document.getElementById('pFiveHReset').textContent = fmtMin(a.fiveHourRemainingMin);
     document.getElementById('pWeeklyReset').textContent = fmtHr(a.weeklyRemainingHours);
@@ -875,7 +902,7 @@
     quality:config.quality, fpsLimit:config.fpsLimit, showIcons:config.showIcons,
     showSummary:config.showSummary, showDetails:config.showDetails
   });
-  const storageKey='stellar.visual.v1';
+  const storageKey='stellar.visual.v2';
   function saveVisual() {
     // Only explicitly allowed presentation settings; no telemetry, authentication or paths.
     try { localStorage.setItem(storageKey,JSON.stringify(Object.fromEntries(Object.keys(visualDefaults).map(k=>[k,config[k]])))); } catch {}
@@ -896,7 +923,11 @@
     setDetails(typeof v.showDetails==='boolean'?v.showDetails:d.showDetails);
     syncConfigUI();
   }
-  try { const saved=localStorage.getItem(storageKey); if(saved) applyVisual(JSON.parse(saved)); } catch {}
+  try {
+    const saved=localStorage.getItem(storageKey);
+    if(saved) applyVisual(JSON.parse(saved));
+    else { const previous=localStorage.getItem('stellar.visual.v1'); if(previous) { applyVisual({...JSON.parse(previous),showIcons:visualDefaults.showIcons}); saveVisual(); } }
+  } catch {}
   function updateVisual(fn) { fn(); syncConfigUI(); saveVisual(); }
   for (const [id,key,scale] of [['cScale','starScale',100],['cOffsetY','offsetY',100],['cParticles','particleDensity',100],['cSpeed','animSpeed',100],['cFps','fpsLimit',1]])
     byId(id).addEventListener('input',e=>updateVisual(()=>{config[key]=Number(e.target.value)/scale;}));
@@ -912,6 +943,7 @@
   byId('btnPureArt').addEventListener('click',()=>setPureArt(true));
   byId('restoreBtn').addEventListener('click',()=>setPureArt(false));
   byId('popClose').addEventListener('click',clearFocus);
+  document.querySelectorAll('#popGrid .pop-cell').forEach(c=>{c.addEventListener('pointerenter',()=>{config.hoverPart=Number(c.dataset.part)||0;document.querySelectorAll('#popGrid .pop-cell').forEach(x=>x.classList.toggle('active',x===c));});c.addEventListener('pointerleave',()=>{config.hoverPart=0;c.classList.remove('active');});});
   window.addEventListener('keydown',e=>{
     if (e.repeat || e.ctrlKey || e.altKey || e.metaKey || ['INPUT','TEXTAREA','SELECT'].includes(e.target?.tagName)) return;
     if(e.key.toLowerCase()==='h') setPureArt(!config.pureArt);
@@ -962,7 +994,8 @@
   setVisibleCount(config.visibleCount);
   setInterval(() => {
     const now = Date.now();
-    const expired = config.lastTelemetryAt && (now - config.lastTelemetryAt > 20000 || now - config.lastGeneratedAt > 20000);
+    const maxAge = finite(settings.maxFrameAgeMs, 20000, 1000, 75000);
+    const expired = config.lastTelemetryAt && (now - config.lastTelemetryAt > maxAge || now - config.lastGeneratedAt > maxAge);
     if (expired) { window.STELLAR_BRIDGE.disconnect(); return; }
     for (const a of AGENTS) {
       if (a.fiveHourResetsAt && Date.parse(a.fiveHourResetsAt) <= now) { a.fiveHourResetsAt = null; a.fiveHourRemainingPct = null; }
@@ -1019,23 +1052,32 @@
     const starStrands = Math.max(18, Math.round(q.strands / Math.pow(nVis, 0.35)));
     const starParticles = Math.max(450, Math.round((q.particles * config.particleDensity) / Math.pow(nVis, 0.45)));
 
+    if (config.hoverPart > 0) config.curHoverPart = config.hoverPart;
+    config.curHoverAmt = lerp(config.curHoverAmt, config.hoverPart > 0 ? 1.0 : 0.0, k * 1.4);
+    if (config.curHoverAmt < 0.01 && config.hoverPart === 0) config.curHoverPart = 0;
+    const focusIdx = config.focusedId ? visible.findIndex(x => x.id === config.focusedId) : -1;
+
     visible.forEach((a, idx) => {
       const pt = preset.pts[idx] || [0, 0];
-      a.posX = pt[0];
-      a.posY = pt[1] + config.offsetY;
-      a.curPosX = lerp(a.curPosX, a.posX, k);
-      a.curPosY = lerp(a.curPosY, a.posY, k);
+      let tgtX = pt[0], tgtY = pt[1] + config.offsetY, tgtScale = 1.0, tgtDim = 1.0;
+      if (focusIdx >= 0) {
+        if (idx === focusIdx) { tgtX = 0.0; tgtY = 0.02 + config.offsetY; tgtScale = 1.22; tgtDim = 1.10; }
+        else { const side = idx < focusIdx ? -1.0 : 1.0; tgtX = side * 0.66; tgtY = 0.16 + config.offsetY; tgtScale = 0.56; tgtDim = 0.36; }
+      }
+      a.posX = tgtX; a.posY = tgtY;
+      a.curPosX = lerp(a.curPosX, tgtX, k * 0.9);
+      a.curPosY = lerp(a.curPosY, tgtY, k * 0.9);
+      a.curScaleBoost = lerp(a.curScaleBoost, tgtScale, k * 0.9);
+      a.curDim = lerp(a.curDim ?? 1.0, tgtDim, k * 0.9);
 
-      const focusScale = !config.focusedId ? 1.0 : (config.focusedId === a.id ? 1.10 : 0.93);
-      a.curScaleBoost = lerp(a.curScaleBoost, focusScale, k);
-
-      const isUnknown = (a.weeklyRemainingPct === null || a.fiveHourRemainingPct === null);
+      const isUnknown = (a.weeklyRemainingPct === null && a.fiveHourRemainingPct === null);
       const weeklyCollapsed = (a.weeklyRemainingPct === 0);
       const fiveHDormant = (a.fiveHourRemainingPct === 0);
 
       a.curWeekly  = lerp(a.curWeekly,  a.weeklyRemainingPct === null ? 0.62 : (a.weeklyRemainingPct / 100), k);
-      a.curFiveH   = lerp(a.curFiveH,   weeklyCollapsed ? 0.05 : (a.fiveHourRemainingPct === null ? 0.22 : (a.fiveHourRemainingPct / 100)), k);
-      a.curTokens  = lerp(a.curTokens,  a.todayTotalTokens === null ? 0 : Math.min(1, Math.log1p(a.todayTotalTokens / 1000000) / Math.log1p(finite(settings.dailyTokenCeiling, 1000000000, 1000000, 1000000000000) / 1000000)), k);
+      a.curFiveH   = lerp(a.curFiveH,   weeklyCollapsed ? 0.05 : (a.fiveHourRemainingPct === null ? 0.46 : (a.fiveHourRemainingPct / 100)), k);
+      a.curTokens  = lerp(a.curTokens,  a.todayTotalTokens === null ? 0 : Math.min(1, Math.log1p(a.todayTotalTokens / 120000) / Math.log1p(finite(settings.dailyTokenCeiling, 30000000, 1000000, 1000000000000) / 120000)), k);
+      a.curWeekTokens = lerp(a.curWeekTokens, a.weeklyTotalTokens === null ? 0 : Math.min(1, Math.log1p(a.weeklyTotalTokens / 120000) / Math.log1p(finite(settings.weeklyTokenCeiling, 150000000, 1000000, 1000000000000) / 120000)), k);
       a.curRate    = lerp(a.curRate,    (weeklyCollapsed || fiveHDormant) ? 0.0 : (a.recentRateNorm ?? 0), k);
       a.curUnknown = lerp(a.curUnknown, isUnknown ? 1.0 : 0.0, k);
       a.curFlowSpeed = lerp(a.curFlowSpeed, (weeklyCollapsed || fiveHDormant) ? 0.20 : isUnknown ? 0.48 : (a.activity === 'idle' ? 0.45 : (a.activity === 'burst' ? 1.85 : a.activity === 'working' ? 1.0 : 0.35)), k);
@@ -1056,7 +1098,7 @@
       if (visible.includes(a) && config.showIcons && !config.pureArt) {
         el.style.left = ((a.curPosX * 0.5 + 0.5) * 100) + '%';
         el.style.top  = ((0.5 - a.curPosY * 0.5) * 100) + '%';
-        el.style.opacity = (!config.focusedId || config.focusedId === a.id) ? '0.30' : '0.14';
+        el.style.opacity = (!config.focusedId || config.focusedId === a.id) ? '0.78' : '0.35';
       } else {
         el.style.opacity = '0';
       }
@@ -1082,7 +1124,7 @@
 
     for (const a of visible) {
       const sScale = baseScale * a.curScaleBoost;
-      const dim = !config.focusedId ? 1.0 : (config.focusedId === a.id ? 1.12 : 0.56);
+      const dim = a.curDim ?? 1.0; const isF = config.focusedId === a.id; const hPart = isF ? config.curHoverPart : 0; const hAmt = isF ? config.curHoverAmt : 0;
       const igniteNorm  = a.igniteTimer >= 0 ? Math.min(1, a.igniteTimer / 2.2) : 0;
       const rebirthNorm = a.rebirthTimer >= 0 ? Math.min(1, a.rebirthTimer / 3.2) : 0;
       const dailyNorm   = a.dailyDissipateTimer >= 0 ? Math.min(1, a.dailyDissipateTimer / 3.5) : 0;
@@ -1104,7 +1146,7 @@
       gl.uniform1f(uStar.uFiveHProg, a.curFiveHProg);
       gl.uniform1f(uStar.uWeeklyProg, a.curWeeklyProg);
       gl.uniform1f(uStar.uFiveHKnown, a.curFiveHOrbKnown);
-      gl.uniform1f(uStar.uWeeklyKnown, a.curWeeklyOrbKnown);
+      gl.uniform1f(uStar.uWeeklyKnown, a.curWeeklyOrbKnown); gl.uniform1i(uStar.uHoverPart, hPart); gl.uniform1f(uStar.uHoverAmt, hAmt);
       gl.uniform1f(uStar.uIgnite, igniteNorm);
       gl.uniform1f(uStar.uRebirth, rebirthNorm);
       gl.uniform2f(uStar.uRot, config.rotX, config.rotY + a.phaseOffset * 0.4);
@@ -1127,7 +1169,7 @@
       gl.uniform1f(uRib.uWeekly, a.curWeekly);
       gl.uniform1f(uRib.uFiveH, a.curFiveH);
       gl.uniform1f(uRib.uFlowSpeed, a.curFlowSpeed);
-      gl.uniform1f(uRib.uUnknown, a.curUnknown);
+      gl.uniform1f(uRib.uUnknown, a.curUnknown); gl.uniform1i(uRib.uHoverPart, hPart); gl.uniform1f(uRib.uHoverAmt, hAmt);
       gl.uniform1f(uRib.uIgnite, igniteNorm);
       gl.uniform1f(uRib.uRebirth, rebirthNorm);
       gl.uniform2f(uRib.uRot, config.rotX, config.rotY + a.phaseOffset * 0.4);
@@ -1149,9 +1191,10 @@
       gl.uniform1f(uPart.uWeekly, a.curWeekly);
       gl.uniform1f(uPart.uFiveH, a.curFiveH);
       gl.uniform1f(uPart.uTokens, a.curTokens);
+      gl.uniform1f(uPart.uWeekTokens, a.curWeekTokens);
       gl.uniform1f(uPart.uRate, a.curRate);
       gl.uniform1f(uPart.uFlowSpeed, a.curFlowSpeed);
-      gl.uniform1f(uPart.uUnknown, a.curUnknown);
+      gl.uniform1f(uPart.uUnknown, a.curUnknown); gl.uniform1i(uPart.uHoverPart, hPart); gl.uniform1f(uPart.uHoverAmt, hAmt);
       gl.uniform1f(uPart.uDailyDissipate, dailyNorm);
       gl.uniform2f(uPart.uRot, config.rotX, config.rotY + a.phaseOffset * 0.4);
       gl.uniform2f(uPart.uMouse, config.mouseNDC[0], config.mouseNDC[1]);

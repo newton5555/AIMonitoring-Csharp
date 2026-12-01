@@ -7,7 +7,8 @@
   function adapt(frame, settings = {}, now = Date.now()) {
     if (!frame || frame.protocolVersion !== 1 || !Array.isArray(frame.agents) || !Array.isArray(frame.quotas)) return null;
     const generated = time(frame.generatedAt);
-    if (generated === null || generated > now + 30000 || generated < now - 20000) return null;
+    const maxAge = typeof settings.maxFrameAgeMs === 'number' && settings.maxFrameAgeMs > 0 ? Math.min(75000, Math.max(1000, settings.maxFrameAgeMs)) : 20000;
+    if (generated === null || generated > now + 30000 || generated < now - maxAge) return null;
     const agents = Object.create(null);
     for (const provider of ['codex','claude']) {
       const matches = frame.agents.filter(a => a && a.provider === provider);
@@ -36,6 +37,7 @@
         quotaAccountVerified:sources.length === 1 && windows.length > 0 ? sources[0].accountVerified === true : null,
         localDate:typeof stats?.localDate === 'string' ? stats.localDate : null,
         todayTotalTokens:nonnegative(stats?.today?.totalTokens),
+        weeklyTotalTokens:nonnegative(stats?.week?.totalTokens ?? stats?.weekly?.totalTokens),
         recentRateNorm:typeof rate === 'number' && Number.isFinite(rate) && rate >= 0 ? Math.min(1,Math.log1p(rate)/Math.log1p(ceiling)) : null,
         activity:a?.sessions?.state === 'fresh' ? ({Working:'working',Idle:'idle',NeedsUser:'waiting',Unknown:'unknown'})[a.activity] || 'unknown' : 'unknown'};
     }

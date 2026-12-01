@@ -42,9 +42,11 @@
     transition: opacity 0.4s ease;
   }
   .star-emblem {
-    position: absolute; width: 24px; height: 24px;
-    transform: translate(-50%, -50%);
-    opacity: 0.30; transition: opacity 0.35s ease;
+    position: absolute; width: 40px; height: 40px; padding: 8px;
+    transform: translate(-50%, -50%); border-radius: 50%;
+    background: radial-gradient(circle, rgba(2,6,16,0.56) 0%, rgba(2,6,16,0.22) 56%, rgba(2,6,16,0) 76%);
+    filter: drop-shadow(0 0 8px currentColor) drop-shadow(0 0 2px rgba(2,4,12,0.9));
+    opacity: 0.78; transition: opacity 0.35s ease;
   }
 
   .hud-layer {
@@ -265,5 +267,8 @@ body.show-summary .top-left {pointer-events:auto;}
 body:not(.pure-art) #restoreBtn {visibility:hidden;}
 body.pure-art #restoreBtn {visibility:visible;pointer-events:auto;}
 @media(max-width:600px){.top-right{right:12px;top:12px}.top-left{left:12px;top:54px}.drawer{right:12px;top:54px}.star-popover{left:12px;width:min(312px,calc(100vw - 24px))}}
+
+.pop-cell { cursor: pointer; transition: border-color 0.2s ease, background 0.2s ease, transform 0.2s ease; }
+.pop-cell:hover, .pop-cell.active { border-color: var(--border-active); background: rgba(110, 210, 255, 0.12); transform: translateY(-1px); }
 
 .quota-source-note{color:var(--muted);font-size:10.5px;margin:0 0 8px;}.quota-source-note:empty{display:none;}
