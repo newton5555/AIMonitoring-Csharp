@@ -17,6 +17,8 @@ AgentIsland-Csharp is a downstream consumer, not a dependency.
 
 STELLAR runs as an animated wallpaper with a labeled offline demo. Its optional Windows x64 tray and local Host add live usage and quota data for Codex, Claude Code, and Antigravity. See the [0.0.1 release and setup notes](docs/RELEASE-0.0.1.md).
 
+For versioning and automated builds, see [the release process](docs/RELEASING.md).
+
 ## Codex local consumption (experimental)
 
 ```sh

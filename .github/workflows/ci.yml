@@ -32,6 +32,9 @@ jobs:
         if: matrix.os == 'windows-latest'
         run: dotnet build src/AIMonitoring.Tray -c Release
       - run: dotnet test AIMonitoring.slnx -c Release --no-build --logger trx --results-directory TestResults
+      - name: Test wallpaper JavaScript
+        if: matrix.os == 'windows-latest' && matrix.sdk == '10.0.x'
+        run: node --test wallpaper/stellar/connection.test.cjs wallpaper/stellar/telemetry-adapter.test.cjs
       - name: Storage crash and replay probe
         run: dotnet run --project tools/AIMonitoring.Storage.Probe -c Release --no-build -- 10000
       - name: Quota RPC lifecycle probe
@@ -68,3 +71,88 @@ jobs:
           name: test-results-${{ matrix.os }}-${{ matrix.sdk }}
           path: TestResults/*.trx
           if-no-files-found: ignore
+
+  package:
+    name: Build Windows and Workshop release packages
+    needs: test
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build and verify release packages
+        shell: pwsh
+        run: |
+          $version = ([xml](Get-Content Directory.Build.props -Raw)).Project.PropertyGroup.Version
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and
+              ($version -cnotmatch '^\d+\.\d+\.\d+$' -or $env:GITHUB_REF_NAME -cne "v$version")) {
+              throw "Expected tag v$version for Directory.Build.props."
+          }
+          $notes = "docs/RELEASE-$version.md"
+          if (!(Test-Path -LiteralPath $notes -PathType Leaf)) { throw "Missing release notes: $notes" }
+          $output = Join-Path $env:RUNNER_TEMP 'stellar-release'
+          ./tools/Build-StellarRelease.ps1 -Portable -OutputDirectory $output
+          foreach ($line in Get-Content (Join-Path $output 'SHA256SUMS.txt')) {
+              $hash, $name = $line -split '  ', 2
+              if ((Get-FileHash -LiteralPath (Join-Path $output $name)).Hash -ne $hash) {
+                  throw "Checksum mismatch: $name"
+              }
+          }
+          Copy-Item -LiteralPath $notes -Destination (Join-Path $output 'RELEASE-NOTES.md')
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stellar-release
+          path: ${{ runner.temp }}/stellar-release/
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: package
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: github-release-${{ github.ref }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: stellar-release
+          path: release
+      - name: Upload and publish
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $version = $tag.Substring(1)
+          $assets = @("release/STELLAR-$version-Windows-x64.zip",
+                      "release/STELLAR-$version-Workshop.zip", 'release/SHA256SUMS.txt')
+          $release = gh release view $tag --repo $env:GITHUB_REPOSITORY --json isDraft 2>$null
+          if ($LASTEXITCODE -eq 0) {
+              if (!(($release | ConvertFrom-Json).isDraft)) {
+                  Write-Host "Release $tag is already published."
+                  exit 0
+              }
+              gh release upload $tag @assets --repo $env:GITHUB_REPOSITORY --clobber
+          } else {
+              gh release create $tag @assets --repo $env:GITHUB_REPOSITORY --verify-tag --draft `
+                  --title "STELLAR $version" --notes-file release/RELEASE-NOTES.md
+          }
+          if ($LASTEXITCODE) { throw 'Release attachment upload failed.' }
+          $uploaded = gh release view $tag --repo $env:GITHUB_REPOSITORY --json assets
+          if ($LASTEXITCODE) { throw 'Could not verify uploaded attachments.' }
+          $remoteAssets = ($uploaded | ConvertFrom-Json).assets
+          if (Compare-Object @($assets | Split-Path -Leaf) @($remoteAssets.name)) {
+              throw 'Uploaded attachment list does not match the build.'
+          }
+          foreach ($asset in $remoteAssets) {
+              $digest = 'sha256:' + (Get-FileHash -LiteralPath (Join-Path 'release' $asset.name)).Hash.ToLowerInvariant()
+              if ($asset.digest -ne $digest) { throw "Uploaded checksum mismatch: $($asset.name)" }
+          }
+          gh release edit $tag --repo $env:GITHUB_REPOSITORY --draft=false
+          if ($LASTEXITCODE) { throw 'Release publication failed.' }
