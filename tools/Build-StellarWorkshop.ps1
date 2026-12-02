@@ -15,6 +15,7 @@ if (Test-Path -LiteralPath $output) {
 
 $runtimeFiles = @(
     'project.json'
+    'preview.gif'
     'wallpaper-config.js'
     'telemetry-adapter.js'
     'renderer.js'
@@ -28,19 +29,23 @@ foreach ($inputPath in $inputs) {
     }
 }
 
+# Keep the stylesheet inline for Wallpaper Engine's file-origin renderer.
 $html = [IO.File]::ReadAllText((Join-Path $source 'index.html'))
 $css = [IO.File]::ReadAllText((Join-Path $source 'style.css'))
-$stylesheetLink = '<link rel="stylesheet" href="style.css">'
-if (!$html.Contains($stylesheetLink) -or $css -match '</style') {
-    throw 'Cannot inline the STELLAR stylesheet into the Workshop entry.'
+$stylesheet = '<link rel="stylesheet" href="style.css">'
+if (!$html.Contains($stylesheet) -or $css -match '</style') {
+    throw 'Cannot inline the STELLAR stylesheet.'
 }
-
-# Wallpaper Engine 2.8.42 preview crashed when loading the file:// stylesheet.
-$workshopHtml = $html.Replace($stylesheetLink, "<style>`n$css`n</style>")
+$workshopHtml = $html.Replace($stylesheet, "<style>`n$css`n</style>")
 $null = New-Item -Path $output -ItemType Directory
 foreach ($inputPath in $inputs) {
     Copy-Item -LiteralPath $inputPath -Destination $output
 }
+$version = ([xml](Get-Content (Join-Path $repoRoot 'Directory.Build.props') -Raw)).Project.PropertyGroup.Version
+$manifest = Join-Path $output 'project.json'
+$project = Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json
+$project.description += " · STELLAR $version"
+[IO.File]::WriteAllText($manifest, ($project | ConvertTo-Json -Depth 32))
 [IO.File]::WriteAllText((Join-Path $output 'index.html'), $workshopHtml)
 
 Write-Output $output

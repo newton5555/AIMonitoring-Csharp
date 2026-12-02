@@ -1,25 +1,123 @@
 {
   "contentrating": "Everyone",
-  "description": "STELLAR – Agent Constellation: local data-driven WebGL2 wallpaper with Codex, Claude Code and Gemini / AGY; configurable slots. Hosted HTTP entry required for live data.",
+  "description": "STELLAR · 本地 AI Agent 监控动态壁纸。支持 Codex、Claude Code 与 Antigravity，三个独立槽位。实时数据需启动 STELLAR Host。",
   "file": "index.html",
   "general": {
     "properties": {
       "connectlocalhost": {
         "type": "bool",
-        "text": "自动连接本机 Host（可用时读取监控）",
+        "text": "连接 | 自动连接本机后台",
         "value": true,
-        "order": 0
+        "order": 100,
+        "index": 0
       },
       "showhoststatus": {
         "type": "bool",
-        "text": "在壁纸上显示后端服务状态",
+        "text": "显示 | 后台连接状态",
         "value": false,
-        "order": 1
+        "order": 101,
+        "index": 1
+      },
+      "showsummary": {
+        "index": 2,
+        "order": 102,
+        "text": "显示 | 监控摘要",
+        "type": "bool",
+        "value": true
+      },
+      "showicons": {
+        "index": 3,
+        "order": 103,
+        "text": "显示 | Agent 图标",
+        "type": "bool",
+        "value": true
+      },
+      "showdetails": {
+        "index": 4,
+        "order": 104,
+        "text": "交互 | 点击恒星显示详情",
+        "type": "bool",
+        "value": true
+      },
+      "slot1": {
+        "index": 5,
+        "order": 105,
+        "text": "布局 | Agent 槽位 1",
+        "type": "combo",
+        "value": "codex",
+        "options": [
+          {
+            "label": "不显示",
+            "value": "none"
+          },
+          {
+            "label": "Codex",
+            "value": "codex"
+          },
+          {
+            "label": "Claude Code",
+            "value": "claude"
+          },
+          {
+            "label": "Antigravity",
+            "value": "antigravity"
+          }
+        ]
+      },
+      "slot2": {
+        "index": 6,
+        "order": 106,
+        "text": "布局 | Agent 槽位 2",
+        "type": "combo",
+        "value": "claude",
+        "options": [
+          {
+            "label": "不显示",
+            "value": "none"
+          },
+          {
+            "label": "Codex",
+            "value": "codex"
+          },
+          {
+            "label": "Claude Code",
+            "value": "claude"
+          },
+          {
+            "label": "Antigravity",
+            "value": "antigravity"
+          }
+        ]
+      },
+      "slot3": {
+        "index": 7,
+        "order": 107,
+        "text": "布局 | Agent 槽位 3",
+        "type": "combo",
+        "value": "antigravity",
+        "options": [
+          {
+            "label": "不显示",
+            "value": "none"
+          },
+          {
+            "label": "Codex",
+            "value": "codex"
+          },
+          {
+            "label": "Claude Code",
+            "value": "claude"
+          },
+          {
+            "label": "Antigravity",
+            "value": "antigravity"
+          }
+        ]
       },
       "starscale": {
-        "index": 1,
-        "order": 101,
-        "text": "Star Scale",
+        "index": 8,
+        "order": 108,
+        "text": "构图 | 恒星大小",
         "type": "slider",
         "min": 0.65,
         "max": 1.3,
@@ -28,9 +126,9 @@
         "value": 1
       },
       "offsety": {
-        "index": 2,
-        "order": 102,
-        "text": "Vertical Offset",
+        "index": 9,
+        "order": 109,
+        "text": "构图 | 垂直位置",
         "type": "slider",
         "min": -0.2,
         "max": 0.2,
@@ -39,9 +137,9 @@
         "value": 0
       },
       "particledensity": {
-        "index": 4,
-        "order": 104,
-        "text": "Particle Density",
+        "index": 10,
+        "order": 110,
+        "text": "动画 | 粒子密度",
         "type": "slider",
         "min": 0.25,
         "max": 1,
@@ -50,9 +148,9 @@
         "value": 0.8
       },
       "animspeed": {
-        "index": 5,
-        "order": 105,
-        "text": "Animation Speed",
+        "index": 11,
+        "order": 111,
+        "text": "动画 | 动画速度",
         "type": "slider",
         "min": 0.3,
         "max": 2,
@@ -61,147 +159,44 @@
         "value": 1
       },
       "mousemode": {
-        "index": 6,
-        "order": 106,
-        "text": "Mouse Gravity Interaction",
+        "index": 12,
+        "order": 112,
+        "text": "交互 | 鼠标引力",
         "type": "combo",
         "value": "attract",
         "options": [
           {
-            "label": "Attract",
+            "label": "吸引",
             "value": "attract"
           },
           {
-            "label": "Repel",
+            "label": "排斥",
             "value": "repel"
           },
           {
-            "label": "Off",
+            "label": "关闭",
             "value": "off"
           }
         ]
       },
       "quality": {
-        "index": 7,
-        "order": 107,
-        "text": "Render Quality Tier",
+        "index": 13,
+        "order": 113,
+        "text": "性能 | 渲染画质",
         "type": "combo",
         "value": "high",
         "options": [
           {
-            "label": "Performance (1080p)",
+            "label": "性能 (1080p)",
             "value": "low"
           },
           {
-            "label": "Balanced (1440p)",
+            "label": "均衡 (1440p)",
             "value": "high"
           },
           {
-            "label": "Ultra (4K)",
+            "label": "极清 (4K)",
             "value": "ultra"
-          }
-        ]
-      },
-      "showicons": {
-        "index": 8,
-        "order": 108,
-        "text": "Show Core Brand Anchors",
-        "type": "bool",
-        "value": true
-      },
-      "pureart": {
-        "index": 9,
-        "order": 109,
-        "text": "Pure Art Mode (Hide All UI)",
-        "type": "bool",
-        "value": false
-      },
-      "showsummary": {
-        "index": 10,
-        "order": 110,
-        "text": "Show compact monitoring summary",
-        "type": "bool",
-        "value": true
-      },
-      "showdetails": {
-        "index": 11,
-        "order": 111,
-        "text": "Click stars to show monitoring details",
-        "type": "bool",
-        "value": true
-      },
-      "slot1": {
-        "index": 12,
-        "order": 113,
-        "text": "Agent slot 1",
-        "type": "combo",
-        "value": "codex",
-        "options": [
-          {
-            "label": "Hidden",
-            "value": "none"
-          },
-          {
-            "label": "Codex",
-            "value": "codex"
-          },
-          {
-            "label": "Claude Code",
-            "value": "claude"
-          },
-          {
-            "label": "Gemini / AGY",
-            "value": "antigravity"
-          }
-        ]
-      },
-      "slot2": {
-        "index": 13,
-        "order": 114,
-        "text": "Agent slot 2",
-        "type": "combo",
-        "value": "claude",
-        "options": [
-          {
-            "label": "Hidden",
-            "value": "none"
-          },
-          {
-            "label": "Codex",
-            "value": "codex"
-          },
-          {
-            "label": "Claude Code",
-            "value": "claude"
-          },
-          {
-            "label": "Gemini / AGY",
-            "value": "antigravity"
-          }
-        ]
-      },
-      "slot3": {
-        "index": 14,
-        "order": 115,
-        "text": "Agent slot 3",
-        "type": "combo",
-        "value": "antigravity",
-        "options": [
-          {
-            "label": "Hidden",
-            "value": "none"
-          },
-          {
-            "label": "Codex",
-            "value": "codex"
-          },
-          {
-            "label": "Claude Code",
-            "value": "claude"
-          },
-          {
-            "label": "Gemini / AGY",
-            "value": "antigravity"
           }
         ]
       }
@@ -209,5 +204,6 @@
   },
   "title": "STELLAR — Agent Constellation",
   "type": "web",
-  "version": 1
+  "version": 1,
+  "preview": "preview.gif"
 }

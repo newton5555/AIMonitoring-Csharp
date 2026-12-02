@@ -7,7 +7,7 @@ namespace AIMonitoring.Service;
 
 /// <summary>Fixed local asset allowlist plus short-lived, read-only browser sessions.
 /// The regular API never accepts these cookies. No filesystem paths or launch commands are exposed.</summary>
-public sealed class WallpaperEndpoint(LocalApiAccess access, SnapshotPublisher publisher, WallpaperPairing pairing, WallpaperSessionStore sessions, ILogger<WallpaperEndpoint>? logger = null)
+public sealed class WallpaperEndpoint(LocalApiAccess access, SnapshotPublisher publisher, WallpaperPairing pairing, WallpaperSessionStore sessions, WallpaperRuntimeUiState ui, ILogger<WallpaperEndpoint>? logger = null)
 {
     private int _telemetrySeen;
     private int _telemetryRejected;
@@ -87,7 +87,7 @@ public sealed class WallpaperEndpoint(LocalApiAccess access, SnapshotPublisher p
             await stream.CopyToAsync(res.Body, context.RequestAborted);
             return;
         }
-        if (path is not ("/wallpaper/session" or "/wallpaper/pair" or "/wallpaper/disconnect" or "/wallpaper/telemetry"))
+        if (path is not ("/wallpaper/session" or "/wallpaper/pair" or "/wallpaper/disconnect" or "/wallpaper/telemetry" or "/wallpaper/ui-state"))
         { res.StatusCode = 404; return; }
         if (req.QueryString.HasValue || req.Headers["X-Stellar-Client"].ToString() != "1")
         { res.StatusCode = 403; return; }
@@ -111,6 +111,13 @@ public sealed class WallpaperEndpoint(LocalApiAccess access, SnapshotPublisher p
             logger?.LogInformation("Wallpaper authorization revoked.");
             res.Cookies.Delete(Cookie, Options());
             res.StatusCode = 204;
+            return;
+        }
+        if (path == "/wallpaper/ui-state" && HttpMethods.IsGet(req.Method))
+        {
+            if (!File.Exists(LocalStartup.LocalWallpaperOptIn) && !sessions.IsValid(req.Cookies[Cookie]))
+            { res.StatusCode = 401; return; }
+            await res.WriteAsJsonAsync(ui.SettingsPanelVisible, cancellationToken: context.RequestAborted);
             return;
         }
         if (path == "/wallpaper/telemetry" && HttpMethods.IsGet(req.Method))

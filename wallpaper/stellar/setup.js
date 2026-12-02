@@ -3,6 +3,14 @@
 const form = document.getElementById('connect');
 const code = document.getElementById('code');
 const status = document.getElementById('status');
+const entry = new URLSearchParams(location.hash.slice(1));
+const returnHash = new URLSearchParams();
+if (entry.get('we') === '1') {
+  returnHash.set('we','1');
+  if (entry.has('props')) returnHash.set('props',entry.get('props'));
+  if (entry.get('status') === '1') returnHash.set('status','1');
+}
+const returnFragment = returnHash.size ? '#' + returnHash.toString() : '';
 
 document.getElementById('keypad').addEventListener('click', event => {
   const button = event.target.closest('button');
@@ -19,8 +27,8 @@ async function pair(value) {
       credentials: 'same-origin',
       headers: { 'X-Stellar-Client': '1', 'X-Stellar-Pair': value }
     });
-    if (response.ok) location.replace('/wallpaper/');
-    else if (response.status === 401) status.textContent = '配对码无效或已过期。请重启 Host 获取新码。';
+    if (response.ok) location.replace('/wallpaper/' + returnFragment);
+    else if (response.status === 401) status.textContent = '配对码无效或已过期。请在托盘连接设置中获取新码。';
     else status.textContent = '连接失败，请稍后重试。';
   } catch {
     status.textContent = '无法连接本地服务。';
@@ -49,6 +57,6 @@ document.getElementById('disconnect').addEventListener('click', async () => {
 
 const launchCode = new URLSearchParams(location.hash.slice(1)).get('pair');
 if (launchCode) {
-  history.replaceState(null, '', location.pathname);
+  history.replaceState(null, '', location.pathname + returnFragment);
   void pair(launchCode);
 }

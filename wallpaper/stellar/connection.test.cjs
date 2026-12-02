@@ -1,0 +1,87 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+const fs = require('node:fs');
+const path = require('node:path');
+const script = fs.readFileSync(path.join(__dirname,'connection.js'),'utf8');
+const settle = () => new Promise(resolve=>setImmediate(resolve));
+
+function start({managed=true, enabled=true, file=false, available=true, panelResult=true, panelStatus=200}={}) {
+  const calls=[], applied=[], timers=[];
+  let disconnected=0, navigated=null, frames=0, demos=0;
+  const body={dataset:{autoConnect:String(enabled)}};
+  const panel={hidden:true};
+  const frame={protocolVersion:1,generatedAt:new Date().toISOString()};
+  let currentResult=panelResult, currentStatus=panelStatus;
+  const bridge={
+    startOfflineDemo:()=>demos++,
+    isManagedWallpaper:()=>managed,
+    wallpaperFragment:()=> '#we=1&props=%7B%7D',
+    applySettingsPanel:value=>applied.push(value),
+    applyMonitoringFrame:()=>frames++,
+    disconnect:()=>disconnected++
+  };
+  const context={
+    URLSearchParams, AbortController, Date, Error, SyntaxError,
+    location:{protocol:file?'file:':'http:',origin:file?'null':'http://127.0.0.1:18765',pathname:'/wallpaper/',hash:'',
+      replace:value=>navigated=value},
+    document:{body,getElementById:()=>panel,querySelectorAll:()=>[]},
+    window:{STELLAR_BRIDGE:bridge,STELLAR_SETTINGS:{maxFrameAgeMs:75000},addEventListener:()=>{}},
+    setTimeout(fn,ms){const timer={fn,ms,cleared:false};timers.push(timer);return timer;},
+    clearTimeout(timer){if(timer)timer.cleared=true;},
+    fetch:async (url, options)=>{
+      calls.push({url,options});
+      if(url==='/wallpaper/ui-state') return {ok:currentStatus===200,status:currentStatus,json:async()=>currentResult};
+      return {ok:true,status:200,json:async()=>frame};
+    },
+    Image: class {naturalWidth=7;naturalHeight=3;set src(value){if (available) this.onload?.(); else this.onerror?.();}}
+  };
+  vm.runInNewContext(script,context);
+  return {calls,applied,body,frames:()=>frames,demos:()=>demos,disconnected:()=>disconnected,navigated:()=>navigated,
+    setAvailable(){available=true;},
+    panel(value,status=200){currentResult=value;currentStatus=status;},
+    async tick(ms){const timer=timers.find(t=>!t.cleared&&t.ms===ms);assert.ok(timer,'timer '+ms);timer.cleared=true;timer.fn();await settle();}
+  };
+}
+
+test('native connected wallpaper reads transient flag and toggles both ways',async()=>{
+  const x=start();await settle();
+  assert.deepEqual(x.applied,[true]);
+  assert.equal(x.frames(),1);
+  assert.equal(x.demos(),0);
+  assert.equal(x.calls.find(c=>c.url==='/wallpaper/ui-state').options.headers['X-Stellar-Client'],'1');
+  x.panel(false);await x.tick(1200);assert.equal(x.applied.at(-1),false);
+});
+
+test('unauthorized or malformed UI state closes the drawer',async()=>{
+  const x=start();await settle();
+  x.panel(true,401);await x.tick(1200);assert.deepEqual(x.applied,[true,false]);
+  x.panel('true');await x.tick(1200);assert.deepEqual(x.applied,[true,false]);
+});
+
+test('disabling local connection stops both polling paths and clears display',async()=>{
+  const x=start({enabled:false});await settle();
+  assert.equal(x.calls.length,0);assert.ok(x.disconnected()>0);assert.deepEqual(x.applied,[]);
+  const connected=start();await settle();connected.body.dataset.autoConnect='false';
+  const n=connected.calls.length;await connected.tick(1200);await connected.tick(5000);
+  assert.equal(connected.calls.length,n);assert.equal(connected.applied.at(-1),false);assert.ok(connected.disconnected()>0);
+});
+
+test('browser preview follows changes to the shared UI state',async()=>{
+  const x=start({managed:false});await settle();
+  assert.deepEqual(x.applied,[true]);
+  await x.tick(1200);assert.deepEqual(x.applied,[true]);
+  x.panel(false);await x.tick(1200);assert.deepEqual(x.applied,[true,false]);
+  await x.tick(1200);assert.deepEqual(x.applied,[true,false]);
+  x.panel(true);await x.tick(1200);assert.deepEqual(x.applied,[true,false,true]);
+  assert.equal(x.frames(),1);
+});
+
+test('file entry preserves native context when navigating to Host',async()=>{
+  const x=start({file:true,available:false});await settle();
+  assert.equal(x.demos(),1);
+  assert.equal(x.navigated(),null);
+  x.setAvailable();await x.tick(5000);
+  assert.equal(x.navigated(),'http://127.0.0.1:18765/wallpaper/#we=1&props=%7B%7D');
+  const disabled=start({file:true,enabled:false});await settle();assert.equal(disabled.navigated(),null);
+});

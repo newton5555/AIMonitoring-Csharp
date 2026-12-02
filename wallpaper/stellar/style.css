@@ -24,19 +24,6 @@
   }
   #gl:active { cursor: grabbing; }
 
-  body.pure-art .hud-layer,
-  body.pure-art .brand-anchors { opacity: 0; pointer-events: none; }
-  body.pure-art #restoreBtn { opacity: 0.36; pointer-events: auto; }
-  #restoreBtn {
-    position: fixed; bottom: 18px; right: 18px; z-index: 40;
-    padding: 6px 12px; border-radius: 999px;
-    background: var(--glass); border: 1px solid var(--border);
-    color: var(--muted); font-size: 11px; letter-spacing: 0.08em;
-    cursor: pointer;
-    opacity: 0; pointer-events: none; transition: opacity 0.3s ease;
-  }
-  #restoreBtn:hover { opacity: 0.95 !important; color: var(--text); }
-
   .brand-anchors {
     position: fixed; inset: 0; pointer-events: none; z-index: 5;
     transition: opacity 0.4s ease;
@@ -86,14 +73,6 @@
   .agent-line .name { color: rgba(238, 244, 255, 0.88); font-weight: 500; min-width: 78px; display: inline-flex; align-items: center; gap: 6px; }
   .agent-line strong { color: var(--text); font-weight: 500; margin-left: 2px; font-variant-numeric: tabular-nums; }
   .dot { width: 6px; height: 6px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
-
-  /* Top-Right Compact Controls */
-  .top-right {
-    position: absolute; top: 20px; right: 24px; pointer-events: auto;
-    display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end;
-  }
-  .top-right[hidden] { display: none; }
-  .slot-status {color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap;padding:5px 8px;}
 
   .chip-btn {
     background: var(--glass); border: 1px solid var(--border);
@@ -216,18 +195,22 @@
 
   /* Wallpaper Engine Config Drawer */
   .drawer {
-    position: absolute; top: 64px; right: 24px; width: 312px;
+    position: fixed; top: 20px; left: 24px; width: 312px; z-index: 36;
     max-height: calc(100vh - 140px); overflow-y: auto;
-    padding: 15px 16px; border-radius: 16px;
-    background: var(--glass-strong); border: 1px solid var(--border);
+    padding: 16px 18px; border-radius: 14px;
+    background: #0b1220; border: 1px solid var(--border);
     pointer-events: auto;
-    display: none; flex-direction: column; gap: 11px;
+    display: none; flex-direction: column; gap: 8px;
+    color-scheme: dark; scrollbar-width: thin; scrollbar-color: #465670 #0b1220;
   }
   .drawer.open { display: flex; }
+  .drawer h2 { color: var(--text); font-size: 18px; font-weight: 650; }
   .drawer h3 {
-    font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase;
-    color: var(--muted); font-weight: 600; margin-top: 2px;
+    font-size: 12px; color: var(--text); font-weight: 600;
+    margin-top: 5px; padding-top: 10px; border-top: 1px solid var(--border);
   }
+  .settings-status { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--muted); }
+  .settings-status .host-reading { margin: 0; text-align: right; font-size: 11px; }
   .ctrl { display: flex; flex-direction: column; gap: 4px; }
   .ctrl-head { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--muted); }
   .ctrl-head span:last-child { color: var(--text); font-variant-numeric: tabular-nums; }
@@ -250,18 +233,16 @@
     padding: 24px; text-align: center;
   }
 
-body:not(.show-summary) .top-left {display:none;} .top-left{pointer-events:none;} .star-popover{bottom:26px;} body.pure-art .hud-layer,body.pure-art .brand-anchors{visibility:hidden;pointer-events:none;}
+body:not(.show-summary) .top-left {display:none;} .top-left{pointer-events:none;} .star-popover{bottom:26px;}
 
 /* Design-stage visual controls; independent of live telemetry. */
 body.show-summary .top-left {pointer-events:auto;}
-.drawer {max-height:calc(100vh - 84px);width:min(312px,calc(100vw - 32px));}
+.drawer {max-height:calc(100vh - 72px);width:min(352px,calc(100vw - 36px));}
 .toggle-row {display:flex;gap:12px;flex-wrap:wrap;font-size:11px;color:var(--muted);}
 .toggle-row label {display:flex;align-items:center;gap:5px;cursor:pointer;}
 .toggle-row input {accent-color:var(--codex);}
 #btnResetSettings {padding:7px;}
-body:not(.pure-art) #restoreBtn {visibility:hidden;}
-body.pure-art #restoreBtn {visibility:visible;pointer-events:auto;}
-@media(max-width:600px){.top-right{right:12px;top:12px}.top-left{left:12px;top:54px}.drawer{right:12px;top:54px}.star-popover{left:12px;width:min(312px,calc(100vw - 24px))}}
+@media(max-width:600px){.top-left{left:12px;top:54px}.drawer{left:12px;top:12px}.star-popover{left:12px;width:min(312px,calc(100vw - 24px))}}
 
 .pop-cell { cursor: pointer; transition: border-color 0.2s ease, background 0.2s ease, transform 0.2s ease; }
 .pop-cell:hover, .pop-cell.active { border-color: var(--border-active); background: rgba(110, 210, 255, 0.12); transform: translateY(-1px); }
@@ -287,6 +268,7 @@ body.pure-art #restoreBtn {visibility:visible;pointer-events:auto;}
   padding: 9px 10px; border: 1px solid var(--border); border-radius: 12px; background: var(--glass);
 }
 .top-left[hidden] { display: none; }
+body[data-demo="true"] .demo-badge { display: block; color: var(--codex); font-size: 11px; padding: 3px 6px; }
 .summary-head, .agent-line {
   display: grid;
   grid-template-columns: minmax(64px, 1.3fr) repeat(2,minmax(0,.8fr)) minmax(0,1.2fr);
@@ -318,14 +300,14 @@ body.pure-art #restoreBtn {visibility:visible;pointer-events:auto;}
 /* The desktop web view can expose the full physical viewport at 100% zoom.
    Scale the two panels by viewport size so Windows scaling is not counted twice. */
 @media (min-width: 2400px) and (min-height: 1350px) {
-  .top-left, .star-popover { zoom: 1.25; }
+  .top-left, .star-popover, .drawer { zoom: 1.25; }
   .star-popover { bottom: 48px; }
 }
 @media (min-width: 2880px) and (min-height: 1620px) {
-  .top-left, .star-popover { zoom: 1.5; }
+  .top-left, .star-popover, .drawer { zoom: 1.5; }
 }
 @media (min-width: 3600px) and (min-height: 2000px) {
-  .top-left, .star-popover { zoom: 2; }
+  .top-left, .star-popover, .drawer { zoom: 2; }
 }
 
 #hostStatusPanel {
@@ -334,6 +316,26 @@ body.pure-art #restoreBtn {visibility:visible;pointer-events:auto;}
   background: var(--glass-strong); font-size: clamp(14px, .86vw, 28px);
 }
 #hostStatusPanel b, #hostStatusPanel span { display: block; }
+body.settings-open #hostStatusPanel { display: none; }
+body[data-wallpaper-engine='true'] .browser-preview-hint { display: none; }
+.drawer [hidden] { display: none !important; }
+.engine-slot { position: relative; width: 66%; }
+.engine-slot button {
+  width: 100%; min-height: 28px; padding: 4px 9px; text-align: left;
+  font: inherit; color: var(--text); background: #172338;
+  border: 1px solid var(--border); border-radius: 6px; cursor: pointer;
+}
+.engine-slot button:hover, .engine-slot button:focus-visible { border-color: var(--codex); }
+.engine-slot-trigger::after { content: '▾'; float: right; color: var(--muted); }
+.engine-slot-choices {
+  position: absolute; z-index: 1; top: calc(100% + 3px); inset-inline: 0;
+  display: grid; gap: 2px; padding: 3px; border-radius: 7px;
+  border: 1px solid var(--border); background: #0b1220;
+}
+.engine-slot-choices button[aria-pressed="true"] { color: var(--codex); }
 .host-reading { margin-top: .35em; color: var(--text); }
 [data-host-pair] { color: var(--codex); }
 [data-host-pair][hidden] { display: none; }
+
+/* Native wallpaper settings are a temporary preview opened only by the tray. */
+.browser-preview-hint{font-size:11px;color:var(--muted);line-height:1.5;margin:0;}

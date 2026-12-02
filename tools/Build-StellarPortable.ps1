@@ -1,6 +1,7 @@
 param([Parameter(Mandatory)][string]$OutputDirectory)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
+$version = ([xml](Get-Content (Join-Path $root 'Directory.Build.props') -Raw)).Project.PropertyGroup.Version
 $out = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
 if (Test-Path -LiteralPath $out) { throw "Choose a fresh output directory: $out" }
 $parent = Split-Path -Parent $out
@@ -19,14 +20,15 @@ try {
     Copy-Item -LiteralPath (Join-Path $root 'LICENSE') -Destination $stage
     @('@echo off','start "" "%~dp0Tray\AIMonitoring.Tray.exe"') | Set-Content -LiteralPath (Join-Path $stage 'Start-STELLAR.cmd') -Encoding ASCII
     @(
-        'STELLAR - Windows x64 framework-dependent release',
+        "STELLAR $version - Windows x64 portable release",
         '',
         'Requires .NET 10 Desktop Runtime (x64) AND ASP.NET Core Runtime (x64).',
         'https://dotnet.microsoft.com/download/dotnet/10.0',
         '',
-        '1. Run Start-STELLAR.cmd or Tray\AIMonitoring.Tray.exe.',
-        '2. Import Wallpaper\index.html in Wallpaper Engine.',
-        '3. Generate a wallpaper pairing code from the tray if required.',
+        '1. Extract the whole ZIP before running Start-STELLAR.cmd.',
+        '2. Subscribe in Workshop or import Wallpaper\index.html in Wallpaper Engine.',
+        '3. For live monitoring, open the tray connection settings and get a pairing code if required.',
+        '   The wallpaper can show clearly labeled sample data before the Host is started.',
         '4. Exit the tray before replacing or moving this folder.',
         'Disable sign-in startup before moving; enable it again afterwards.',
         'Data and logs: %LOCALAPPDATA%\AIMonitoring.',
@@ -43,7 +45,9 @@ try {
     Write-Output $out
 }
 finally {
-    if ((Test-Path -LiteralPath $stage) -and (Split-Path -Leaf $stage) -match '^\.stellar-portable-[0-9a-f-]{36}$') {
-        Remove-Item -LiteralPath $stage -Recurse -Force
+    $scratch = (Resolve-Path -LiteralPath $stage -ErrorAction SilentlyContinue).Path
+    if ($scratch -and (Split-Path -Parent $scratch) -eq (Resolve-Path -LiteralPath $parent).Path -and
+        (Split-Path -Leaf $scratch) -match '^\.stellar-portable-[0-9a-f-]{36}$') {
+        Remove-Item -LiteralPath $scratch -Recurse -Force
     }
 }

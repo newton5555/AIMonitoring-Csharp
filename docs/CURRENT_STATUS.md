@@ -3,6 +3,14 @@
 > 记录日期：2026-12-02。设备 Lemon-PC；工作目录 `D:\Projects\AIMonitoring-Csharp`。
 > Git 基线：`main` / `775d314`（docs: hand off STELLAR Wallpaper Engine release）。本记录覆盖该基线上的未提交工作区；不是 GitHub 已发布版本。架构决策见 [DECISIONS.md](DECISIONS.md)。
 
+## 0.0.1 首发候选
+
+- 发布附件放在 `artifacts/STELLAR-0.0.1-release/`，含两个 ZIP 和 `SHA256SUMS.txt`。[发布与安装说明](RELEASE-0.0.1.md)可用于 GitHub Release。
+- 复现构建：`./tools/Build-StellarRelease.ps1 -Portable -OutputDirectory ./artifacts/STELLAR-0.0.1-release`。输出目录须尚未存在。GitHub 标签使用 `v0.0.1`。
+- 已核对两个 ZIP 的 SHA-256、便携包逐文件校验值、Host/Tray 二进制版本、工坊资源清单和动态预览。解包后的 Host 已通过临时配置初始化检查。
+- 本机实测覆盖引擎窗口的演示到真实数据切换和自绘槽位菜单。另一台 Windows 上的首次配对、真实桌面长时间运行以及双屏行为尚待验证。
+- 本机托盘和 Host 已从 0.0.1 便携包切换到 `artifacts/_runtime/STELLAR-0.0.1-Windows-x64/`。验证三条 Agent 遥测和设置接口后，旧联调归档与旧运行目录均移入回收站。
+
 ## 已实现
 
 - C# 核心与 Agent 采集层保持独立；STELLAR Web Wallpaper 使用现有 GLSL/WebGL2 渲染、三个 Agent 槽位和离线艺术模式。
@@ -83,3 +91,21 @@
 - 托盘菜单改为连接设置；自动连接时不请求配对码，安全配对模式才允许获取配对码。设置变更需主动保存，开启免配对需确认；不修改现有模式或放宽服务权限。切换后由 Service 下一次请求读取标记，无需重启。
 - 新增 ConnectionSettingsDialog.cs 与临时目录专项检查：默认安全模式、显式自动连接、幂等、恢复安全模式、两个模式的按钮状态、离线禁用配对等 11 项通过；检查使用隔离临时目录，不改变用户配置。WinForms 实际控件绘制预览已检查。
 - 最新本地候选 artifacts/STELLAR-0.1.0-alpha.2-win-x64-fdd-connection-fix/；Tray Release 0 警告/0 错误，FDD 发布成功，diff check 通过。已切换运行，Tray PID 30744、Service PID 26616，presence 和免配对 telemetry 均 HTTP 200；原免配对标记保留。提交前完整回归已补跑：C# 138/138、JS 20/20、Tray Release 0 警告/0 错误。真实安全配对与用户点击验收仍待完成；未公开发布。
+
+## 2026-12-02：删除纯艺术模式与属性中文化
+
+用户确认取消纯艺术模式，删除原生属性、H 快捷键、恢复按钮、CSS 及渲染状态。保留独立摘要、详情和品牌图标显示开关。Wallpaper Engine 的剩余属性统一中文并按用途排序，属性 ID 与已有数值保持不变。JS 20/20、语法检查及 diff check 通过；FDD 候选 artifacts/STELLAR-0.1.0-alpha.2-win-x64-fdd-no-pure-art/ 已生成。尚未切换正在运行的后台、未执行 WE 实机验证；浏览器与 WE 配置隔离及项目预览图更新仍待完成。
+
+## 2026-12-02：托盘临时壁纸设置与本地 WE 项目更新
+
+- ADR-014：托盘新增「显示壁纸设置／隐藏壁纸设置」，服务单例内存状态默认 false，重启恢复隐藏，不写配置文件或浏览器存储。Bearer 原生接口负责切换；壁纸仅同源、已授权、带 X-Stellar-Client 的 GET 读取。服务断线、关闭连接或未授权时抽屉关闭。所有已连接 WE 实例共享临时开关。
+- Wallpaper Engine 属性是持久视觉配置的来源；临时抽屉中的修改仅预览，关闭时恢复原生属性与原视角。浏览器预览保留独立本地视觉参数，不控制 WE。文件入口连接本地后台时保留原生上下文及安全的视觉属性片段，不携带凭据。
+- 原生属性 14 项中文化、取消纯艺术模式；项目预览采用现有恒星品牌图标制作 512x512 preview.jpg，项目元数据及 Workshop 打包包含预览。
+- 测试：C# 140/140、JS 25/25（5 个连接逻辑测试）、托盘 Release 编译 0 警告/0 错误、FDD 发布及 diff check 通过。HTTP 实测开关默认关闭、开、关、原生鉴权 401、非法查询及跨域 403、壁纸只读路径拒绝 POST 405、遥测 200；原免配对状态保留。
+- 最新本地发布：artifacts/STELLAR-0.1.0-alpha.2-win-x64-fdd-settings-panel/；已启动 Tray PID 37592、Service PID 19884。临时开关测试结束恢复 false。
+- 已更新现有 Wallpaper Engine 本地项目 D:\Program Files (x86)\Steam\steamapps\common\wallpaper_engine\projects\myprojects\index，保留项目身份和 12 项兼容属性值，静态资源 SHA256 与发布包一致。原目录备份 artifacts/we-project-backup-20261202-110806。未改变其他壁纸、未发布 Workshop。WE 实际 CEF 属性回调、抽屉互动和重载行为待用户手动验收。
+- 目前源码尚未提交本轮修改；上一次本地提交 cb181c4 尚未推送。
+
+## 2026-12-02：设置卡片控制 P0 阻塞（用户要求先交接）
+
+用户实测 WE 打开卡片后 CEF 崩溃，重启/切换壁纸仍失败；旧版本无可用入口，不能断言旧卡片正常。普通浏览器不跟随 WinForms 是当前两处 managedWallpaper 守卫的预期代码行为，与最新用户反馈不符。两次入口隔离未确认修复；实际安装入口临时使用最简 #we=1 跳转，内存开关已恢复 false，Host HTTP 200，不代表桌面恢复。详见 [WALLPAPER_UI_HANDOFF.md](WALLPAPER_UI_HANDOFF.md)。该问题为 P0，当前暂停源码修改，不提交/发布。

@@ -39,6 +39,9 @@ internal sealed class TrayContext : ApplicationContext
     private DateTimeOffset _startedAt;
     private bool _startupEnabled;
     private bool _pairing;
+    private bool _drawerVisible;
+    private bool _drawerChanging;
+    private long _drawerRevision;
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 3000 };
     private readonly HttpClient _http = new(new HttpClientHandler
     {
@@ -52,7 +55,8 @@ internal sealed class TrayContext : ApplicationContext
     public TrayContext()
     {
         _popup = new TrayPopupForm(
-            () => Open(BaseUrl + "/wallpaper/"),
+            () => Open(BaseUrl + "/wallpaper/#preview"),
+            async () => await ToggleSettingsPanelAsync(),
             async () => await ShowConnectionSettingsAsync(),
             () => { StopChild(); StartChild(); },
             ToggleStartup,
@@ -82,6 +86,9 @@ internal sealed class TrayContext : ApplicationContext
 
     private void StartChild()
     {
+        _drawerRevision++;
+        _drawerVisible = false;
+        _popup.SetSettingsPanelState(false, false);
         try
         {
             var exe = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "Host", "AIMonitoring.Service.exe"));
@@ -182,6 +189,7 @@ internal sealed class TrayContext : ApplicationContext
             if (child is null) return;
             if (child.HasExited)
             {
+                _popup.SetSettingsPanelState(false, false);
                 SetStatus(child.ExitCode == 0 ? HostState.Offline : HostState.Error,
                     child.ExitCode == 0 ? "已停止" : "后台异常 · 查看日志");
                 return;
@@ -195,17 +203,79 @@ internal sealed class TrayContext : ApplicationContext
                     case HttpStatusCode.ServiceUnavailable: SetStatus(HostState.Starting, "等待数据…"); break;
                     default: SetStatus(HostState.Error, "连接异常"); break;
                 }
+            if (!_closing && _child == child) await RefreshSettingsPanelAsync(child);
         }
         catch (Exception)
         {
             if (!_closing && _child == child)
             {
+                _popup.SetSettingsPanelState(false, false);
                 var starting = DateTimeOffset.UtcNow - _startedAt < TimeSpan.FromSeconds(30);
                 SetStatus(starting ? HostState.Starting : HostState.Offline,
                     starting ? "连接中…" : "连接中断");
             }
         }
         finally { _polling = false; }
+    }
+
+    private async Task ToggleSettingsPanelAsync()
+    {
+        if (_closing || _drawerChanging || _child is not { HasExited: false }) return;
+        var child = _child;
+        _drawerChanging = true;
+        _drawerRevision++;
+        _popup.SetSettingsPanelState(_drawerVisible, false);
+        try
+        {
+            using var request = Request(HttpMethod.Post, "/api/v1/wallpaper/settings-panel/toggle");
+            using var response = await _http.SendAsync(request);
+            response.EnsureSuccessStatusCode();
+            var visible = await ReadPanelStateAsync(response);
+            if (!_closing && _child == child)
+            {
+                _drawerVisible = visible;
+                _popup.SetSettingsPanelState(visible, true);
+            }
+        }
+        catch (Exception)
+        {
+            if (!_closing && _child == child)
+            {
+                _popup.SetSettingsPanelState(_drawerVisible, false);
+                Show("无法切换壁纸设置，请检查后台。");
+            }
+        }
+        finally { _drawerChanging = false; }
+    }
+
+    private static async Task<bool> ReadPanelStateAsync(HttpResponseMessage response)
+    {
+        var value = await response.Content.ReadAsStringAsync();
+        if (bool.TryParse(value, out var visible)) return visible;
+        throw new InvalidDataException("Invalid settings panel state.");
+    }
+
+    private async Task RefreshSettingsPanelAsync(Process child)
+    {
+        if (_drawerChanging || _closing || _child != child) return;
+        var revision = _drawerRevision;
+        try
+        {
+            using var request = Request(HttpMethod.Get, "/api/v1/wallpaper/settings-panel");
+            using var response = await _http.SendAsync(request);
+            response.EnsureSuccessStatusCode();
+            var visible = await ReadPanelStateAsync(response);
+            if (!_closing && _child == child && !_drawerChanging && revision == _drawerRevision)
+            {
+                _drawerVisible = visible;
+                _popup.SetSettingsPanelState(visible, true);
+            }
+        }
+        catch (Exception)
+        {
+            if (!_closing && _child == child && !_drawerChanging && revision == _drawerRevision)
+                _popup.SetSettingsPanelState(_drawerVisible, false);
+        }
     }
 
     private async Task ShowConnectionSettingsAsync()

@@ -78,7 +78,7 @@
       weekly: null, fiveH: null, tokens: null, rate: null, fiveHRem: null, weeklyRem: null, activity: 'unknown', phaseOffset: 2.3
     }),
     createAgentStar({
-      id: 'antigravity', name: 'Gemini / AGY', shortName: 'AGY', dotHex: '#a7a4ff', launchCmdHint: 'agy',
+      id: 'antigravity', name: 'Antigravity', shortName: 'Antigravity', dotHex: '#a7a4ff', launchCmdHint: 'agy',
       palette: { core: [0.89, 0.92, 1.00], mid: [0.42, 0.48, 1.00], outer: [0.27, 0.08, 0.72] },
       weekly: null, fiveH: null, tokens: null, rate: null, fiveHRem: null, weeklyRem: null, activity: 'unknown', phaseOffset: 4.6
     }),
@@ -105,7 +105,6 @@
     showDetails: settings.showDetails !== false,
     lastTelemetryAt: 0,
     lastGeneratedAt: -Infinity,
-    pureArt: false,
     paused: false,
     focusedId: null, hoverPart: 0, curHoverPart: 0, curHoverAmt: 0.0, stageAngle: 0.0, targetStageAngle: 0.0,
     // Launch integration intentionally deferred. No command execution in this version.
@@ -160,7 +159,59 @@
     return true;
   }
 
+  // Native properties own the persistent wallpaper settings. Browser preview preferences are separate.
+  const entryParams = new URLSearchParams(location.hash.slice(1));
+  let managedWallpaper = location.protocol === 'file:' || entryParams.get('we') === '1';
+  document.body.dataset.wallpaperEngine = String(managedWallpaper);
+  document.body.dataset.autoConnect = String(location.protocol !== 'file:');
+  const nativeKeys = ['connectlocalhost','showhoststatus','starscale','offsety','particledensity','animspeed',
+    'mousemode','quality','showicons','showsummary','showdetails','slot1','slot2','slot3','visiblecount'];
+  const nativeProps = {};
+
+  function rememberNative(props) {
+    for (const key of nativeKeys) {
+      const value = props[key]?.value;
+      if (typeof value === 'boolean' || typeof value === 'number' && Number.isFinite(value) ||
+          typeof value === 'string' && value.length <= 32) nativeProps[key] = {value};
+    }
+  }
+
+  function enterManagedWallpaper() {
+    if (managedWallpaper) return;
+    managedWallpaper = true;
+    document.body.dataset.wallpaperEngine = 'true';
+    setDrawer(false);
+    applyVisual(visualDefaults);
+  }
+
+  function beginNativeUpdate(props) {
+    enterManagedWallpaper();
+    rememberNative(props);
+  }
+
   window.STELLAR_BRIDGE = {
+    startOfflineDemo() {
+      if (location.protocol !== 'file:' || document.body.dataset.demo === 'true') return;
+      document.body.dataset.demo = 'true';
+      applyBackendSnapshot({
+        generatedAt: new Date().toISOString(),
+        agents: {
+          codex: {weeklyRemainingPct:78, fiveHourRemainingPct:66, todayTotalTokens:4200000, weeklyTotalTokens:25100000, recentRateNorm:.68, activity:'working'},
+          claude: {weeklyRemainingPct:62, fiveHourRemainingPct:43, todayTotalTokens:2600000, weeklyTotalTokens:16400000, recentRateNorm:.28, activity:'waiting'},
+          antigravity: {weeklyRemainingPct:91, fiveHourRemainingPct:82, todayTotalTokens:1700000, weeklyTotalTokens:10900000, recentRateNorm:.42, activity:'working'}
+        }
+      });
+    },
+    isManagedWallpaper: () => managedWallpaper,
+    wallpaperFragment() {
+      const params = new URLSearchParams({we:'1', props:JSON.stringify(nativeProps)});
+      if (!document.getElementById('hostStatusPanel').hidden) params.set('status','1');
+      return '#' + params.toString();
+    },
+    applySettingsPanel(visible) {
+      setDrawer(visible === true);
+    },
+
     applySnapshot: applyBackendSnapshot,
     applyMonitoringFrame(frame) {
       const adapted = window.STELLAR_TELEMETRY?.adapt(frame, settings);
@@ -178,6 +229,7 @@
 
   window.wallpaperPropertyListener = {
     applyUserProperties(props) {
+      beginNativeUpdate(props);
       const val = k => props[k]?.value;
       if (props.showhoststatus) document.getElementById('hostStatusPanel').hidden = !val('showhoststatus');
       if (props.connectlocalhost) document.body.dataset.autoConnect = String(val('connectlocalhost') === true);
@@ -203,12 +255,15 @@
       if (props.mousemode) config.mouseMode = oneOf(val('mousemode'),['attract','repel','off'],'attract');
       if (props.quality) setQuality(val('quality'));
       if (props.showicons) config.showIcons = val('showicons') === true;
-      if (props.pureart) setPureArt(val('pureart') === true);
       if (props.showsummary) { config.showSummary = val('showsummary') === true; document.body.classList.toggle('show-summary',config.showSummary); }
-      if (props.showdetails) { config.showDetails = val('showdetails') === true; if (!config.showDetails) clearFocus(); }
+      if (props.showdetails) setDetails(val('showdetails') === true);
       syncConfigUI();
     },
-    applyGeneralProperties(props) { if (props.fps) { config.fpsLimit = finite(Number(props.fps.value),30,1,60); syncConfigUI(); } },
+    applyGeneralProperties(props) {
+      beginNativeUpdate({});
+      if (props.fps) { config.fpsLimit = finite(Number(props.fps.value),30,1,60); nativeProps.fps={value:config.fpsLimit}; }
+      syncConfigUI();
+    },
     setPaused(isPaused) { config.paused = Boolean(isPaused); }
   };
 
@@ -889,12 +944,6 @@
 
   function renderSummaryRows() {
     const vis = getVisibleAgents();
-    const working = vis.filter(a=>a.activity==='working').length;
-    const unknown = vis.filter(a=>a.activity==='unknown').length;
-    const slotStatus = document.getElementById('slotStatus');
-    slotStatus.textContent = vis.length + '/3' + (working > 0 ? ' · '+working+' 工作中' : '');
-    slotStatus.title = '显示 '+vis.length+' / 3 个 Agent；已确认工作中 '+working+' 个'+(unknown ? '；'+unknown+' 个状态未知' : '');
-    // Only actual monitoring values, never mock data.
     const box = document.getElementById('agentSummaryRows');
     box.parentElement.hidden = vis.length === 0;
     box.innerHTML = vis.map(a => {
@@ -930,7 +979,7 @@
     if (!config.focusedId) return;
     const a = agentById(config.focusedId);
     document.getElementById('popTitle').innerHTML =
-      `<span class="dot" style="background:${a.dotHex};box-shadow:0 0 7px ${a.dotHex}"></span>${a.name} · 恒星状态`;
+      `<span class="dot" style="background:${a.dotHex};box-shadow:0 0 7px ${a.dotHex}"></span>${a.name} · ${document.body.dataset.demo === 'true' ? '演示数据' : '恒星状态'}`;
     document.getElementById('pWeekly').textContent = a.weeklyRemainingPct === null ? '未知' : Math.round(a.weeklyRemainingPct) + '%';
     document.getElementById('pFiveH').textContent = a.fiveHourRemainingPct === null ? '未知' : Math.round(a.fiveHourRemainingPct) + '%';
     showTokenValue('pTokens', a.todayTotalTokens);
@@ -949,7 +998,7 @@
       else if (a.quotaSource === 'headless') notes.push('CLI /usage');
       else if (a.quotaSource === 'statusline') notes.push('CLI Statusline');
       else if (a.quotaSource === 'current-cli') notes.push('CLI 当前账户');
-      else notes.push(({'cli-not-installed':'未安装 AGY CLI','cli-version-unsupported':'AGY CLI 版本过旧','headless-query-failed':'CLI /usage 查询失败','authorization-required':'本地额度接口需授权','no-listener':'未发现 AGY 监听服务','endpoint-unavailable':'本地额度接口不可读','ambiguous':'多个额度源，请选择安装路径'})[a.quotaFailure] || '额度暂不可用');
+      else notes.push(({'cli-not-installed':'未安装 Antigravity CLI','cli-version-unsupported':'Antigravity CLI 版本过旧','headless-query-failed':'CLI /usage 查询失败','authorization-required':'本地额度接口需授权','no-listener':'未发现 Antigravity 监听服务','endpoint-unavailable':'本地额度接口不可读','ambiguous':'多个额度源，请选择安装路径'})[a.quotaFailure] || '额度暂不可用');
       if (a.quotaObservedAt) notes.push(new Date(a.quotaObservedAt).toLocaleString());
       if (a.todayTotalTokens === 0) notes.push('今日无本机记录');
     }
@@ -980,19 +1029,63 @@
     if (config.quality === q) return;
     config.quality = q; resize();
   }
-  function setPureArt(flag) {
-    config.pureArt = flag;
-    document.body.classList.toggle('pure-art',flag);
-    if(flag) { clearFocus(); setDrawer(false); }
-    document.getElementById('restoreBtn').tabIndex = flag ? 0 : -1;
-    document.querySelector('.hud-layer').inert = flag;
-  }
   // Browser design controls share the same config as Wallpaper Engine properties.
   const byId = id => document.getElementById(id);
+  const engineSlotMenus = [];
+  function prepareEngineControls() {
+    if (engineSlotMenus.length) return;
+    for (const select of byId('drawer').querySelectorAll('.agent-slots select')) {
+      const wrapper = document.createElement('span');
+      wrapper.className = 'engine-slot';
+      const trigger = document.createElement('button');
+      trigger.type = 'button';
+      trigger.className = 'engine-slot-trigger';
+      trigger.setAttribute('aria-expanded', 'false');
+      const choices = document.createElement('span');
+      choices.className = 'engine-slot-choices';
+      choices.hidden = true;
+      const close = () => {
+        choices.hidden = true;
+        trigger.setAttribute('aria-expanded', 'false');
+      };
+      for (const option of select.options) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = option.textContent;
+        button.addEventListener('click', () => {
+          select.value = option.value;
+          select.dispatchEvent(new Event('change'));
+          close();
+          trigger.focus();
+        });
+        choices.appendChild(button);
+      }
+      trigger.addEventListener('click', () => {
+        const open = choices.hidden;
+        engineSlotMenus.forEach(menu => menu.close());
+        choices.hidden = !open;
+        trigger.setAttribute('aria-expanded', String(open));
+      });
+      engineSlotMenus.push({close, sync() {
+        trigger.textContent = select.selectedOptions[0]?.textContent;
+        trigger.setAttribute('aria-label', select.getAttribute('aria-label') + ' · ' + trigger.textContent);
+        Array.from(choices.children).forEach((option, i) => {
+          option.setAttribute('aria-pressed', String(i === select.selectedIndex));
+        });
+      }});
+      wrapper.append(trigger, choices);
+      select.hidden = true;
+      select.after(wrapper);
+    }
+  }
   function setDrawer(open) {
-    byId('drawer').classList.toggle('open',open);
-    byId('btnDrawer').classList.toggle('active',open);
-    byId('btnDrawer').setAttribute('aria-expanded',String(open));
+    if (open && managedWallpaper) {
+      prepareEngineControls();
+      syncConfigUI();
+    }
+    if (!open) engineSlotMenus.forEach(menu => menu.close());
+    byId('drawer').classList.toggle('open', open);
+    document.body.classList.toggle('settings-open', open);
   }
   function syncConfigUI() {
     config.agentSlots.forEach((id,i)=>{ const el=byId('agentSlot'+(i+1)); el.value=id; el.parentElement.classList.toggle('slot-inactive',id==='none'); });
@@ -1008,6 +1101,7 @@
     byId('vFps').textContent = Math.round(config.fpsLimit)+' FPS';
     byId('cSummary').checked = config.showSummary;
     byId('cDetails').checked = config.showDetails;
+    engineSlotMenus.forEach(menu => menu.sync());
     byId('vMouseMode').textContent = {attract:'吸引',repel:'排斥',off:'关闭'}[config.mouseMode];
     for (const [selector,active] of [
       ['#mouseSeg [data-val]',config.mouseMode],
@@ -1029,7 +1123,8 @@
   });
   const storageKey='stellar.visual.v3';
   function saveVisual() {
-    // Only explicitly allowed presentation settings; no telemetry, authentication or paths.
+    // Browser preview only; native wallpaper overrides are never stored.
+    if (managedWallpaper) return;
     try { localStorage.setItem(storageKey,JSON.stringify(Object.fromEntries(Object.keys(visualDefaults).map(k=>[k,config[k]])))); } catch {}
   }
   function applyVisual(v) {
@@ -1050,15 +1145,23 @@
     syncConfigUI();
   }
   try {
-    const saved=localStorage.getItem(storageKey);
+    const saved=managedWallpaper ? null : localStorage.getItem(storageKey);
     if(saved) applyVisual(JSON.parse(saved));
-    else {
+    else if (!managedWallpaper) {
       const previous=localStorage.getItem('stellar.visual.v2');
       const oldest=localStorage.getItem('stellar.visual.v1');
       if(previous) { applyVisual(JSON.parse(previous)); saveVisual(); }
       else if(oldest) { applyVisual({...JSON.parse(oldest),showIcons:visualDefaults.showIcons}); saveVisual(); }
     }
   } catch {}
+  if (managedWallpaper && entryParams.has('props')) {
+    try {
+      const initial = JSON.parse(entryParams.get('props'));
+      rememberNative(initial);
+      window.wallpaperPropertyListener.applyUserProperties(nativeProps);
+      if (initial.fps) window.wallpaperPropertyListener.applyGeneralProperties({fps:initial.fps});
+    } catch {}
+  }
   function updateVisual(fn) { fn(); syncConfigUI(); saveVisual(); }
   for (const [id,key,scale] of [['cScale','starScale',100],['cOffsetY','offsetY',100],['cParticles','particleDensity',100],['cSpeed','animSpeed',100],['cFps','fpsLimit',1]])
     byId(id).addEventListener('input',e=>updateVisual(()=>{config[key]=Number(e.target.value)/scale;}));
@@ -1070,20 +1173,13 @@
   byId('cDetails').addEventListener('change',e=>updateVisual(()=>setDetails(e.target.checked)));
   byId('btnResetCam').addEventListener('click',resetCamera);
   byId('btnResetSettings').addEventListener('click',()=>{applyVisual(visualDefaults); resetCamera();saveVisual();});
-  byId('btnDrawer').addEventListener('click',()=>setDrawer(!byId('drawer').classList.contains('open')));
-  byId('btnPureArt').addEventListener('click',()=>setPureArt(true));
-  byId('restoreBtn').addEventListener('click',()=>setPureArt(false));
   byId('popClose').addEventListener('click',clearFocus);
   document.querySelectorAll('#popGrid .pop-cell').forEach(c=>{c.addEventListener('pointerenter',()=>{config.hoverPart=Number(c.dataset.part)||0;document.querySelectorAll('#popGrid .pop-cell').forEach(x=>x.classList.toggle('active',x===c));});c.addEventListener('pointerleave',()=>{config.hoverPart=0;c.classList.remove('active');});});
   window.addEventListener('keydown',e=>{
-    if (e.key.toLowerCase() === 'c' && !e.repeat && !e.target.closest?.('input, select, textarea, [contenteditable]') && !config.pureArt)
-      setDrawer(!byId('drawer').classList.contains('open'));
     if (e.repeat || e.ctrlKey || e.altKey || e.metaKey || ['INPUT','TEXTAREA','SELECT'].includes(e.target?.tagName)) return;
-    if(e.key.toLowerCase()==='h') setPureArt(!config.pureArt);
-    if(e.key==='Escape') {if(config.pureArt)setPureArt(false);else if(byId('drawer').classList.contains('open'))setDrawer(false);else clearFocus();}
+    if(e.key==='Escape') { engineSlotMenus.forEach(menu => menu.close()); clearFocus(); }
   });
   syncConfigUI();
-  setPureArt(false);
   
   function agentAtPointer(e) {
     const mx = (e.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
@@ -1104,7 +1200,7 @@
 
   let hoveredAgentId = null;
   canvas.addEventListener('pointermove', event => {
-    hoveredAgentId = !config.pureArt && config.showDetails && !config.isDragging ? agentAtPointer(event)?.id ?? null : null;
+    hoveredAgentId = config.showDetails && !config.isDragging ? agentAtPointer(event)?.id ?? null : null;
     canvas.style.cursor = hoveredAgentId ? 'pointer' : '';
   });
   canvas.addEventListener('pointerleave', () => {
@@ -1130,7 +1226,7 @@
     }
   });
   canvas.addEventListener('click', e => {
-    if (!config.dragMoved && !config.pureArt) {
+    if (!config.dragMoved) {
       const hit = agentAtPointer(e);
       if (hit) focusAgent(hit.id);
       else clearFocus();
@@ -1148,7 +1244,8 @@
   setInterval(() => {
     const now = Date.now();
     const maxAge = finite(settings.maxFrameAgeMs, 20000, 1000, 75000);
-    const expired = config.lastTelemetryAt && (now - config.lastTelemetryAt > maxAge || now - config.lastGeneratedAt > maxAge);
+    const expired = document.body.dataset.demo !== 'true' && config.lastTelemetryAt &&
+      (now - config.lastTelemetryAt > maxAge || now - config.lastGeneratedAt > maxAge);
     if (expired) { window.STELLAR_BRIDGE.disconnect(); return; }
     for (const a of AGENTS) {
       if (a.fiveHourResetsAt && Date.parse(a.fiveHourResetsAt) <= now) { a.fiveHourResetsAt = null; a.fiveHourRemainingPct = null; }
@@ -1256,7 +1353,7 @@
 
     for (const a of AGENTS) {
       const el = emblemEls[a.id];
-      if (visible.includes(a) && config.showIcons && !config.pureArt) {
+      if (visible.includes(a) && config.showIcons) {
         el.style.left = ((a.curPosX * 0.5 + 0.5) * 100) + '%';
         el.style.top  = ((0.5 - a.curPosY * 0.5) * 100) + '%';
         el.style.opacity = (!config.focusedId || config.focusedId === a.id) ? '0.86' : '0.28';
@@ -1290,7 +1387,7 @@
 
     for (const a of visible) {
       const sScale = baseScale * a.curScaleBoost;
-      const highlighted = hoveredAgentId === a.id && config.showDetails && !config.pureArt && !config.isDragging;
+      const highlighted = hoveredAgentId === a.id && config.showDetails && !config.isDragging;
       const dim = (a.curDim ?? 1.0) * (highlighted ? 1.16 : 1);
       const isF = config.focusedId === a.id; const hPart = isF ? config.curHoverPart : 0; const hAmt = isF ? config.curHoverAmt : 0;
       const igniteNorm  = a.igniteTimer >= 0 ? Math.min(1, a.igniteTimer / 2.2) : 0;

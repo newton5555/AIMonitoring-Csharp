@@ -1,5 +1,7 @@
 # STELLAR → Work/Codex 交接与 Wallpaper Engine 发行门槛
 
+> **当前候选为 0.0.1。** [发布与安装说明](RELEASE-0.0.1.md)记录用户操作。[壁纸设置与 CEF 排查](WALLPAPER_UI_HANDOFF.md)保留原故障和复测证据。当前候选使用自绘槽位菜单，已在引擎弹出窗口验证设置交互及离线演示到真实数据的切换。公开发行前仍需按当前状态记录核对实机覆盖。
+
 > **2026-12-02 更新入口：** 当前进度与实测证据见 [CURRENT_STATUS.md](CURRENT_STATUS.md)，已确认决策见 [DECISIONS.md](DECISIONS.md)。本文件保留 2026-12-01 历史交接；如与更新文档冲突，以后者为准。当前优先 FDD 文件夹发布，不再以安装器为前置。
 
 

@@ -1,13 +1,13 @@
 param(
     [Parameter(Mandatory)][string]$OutputDirectory,
-    [string]$Compiler = 'ISCC.exe'
+    [string]$Compiler = 'ISCC.exe',
+    [switch]$Portable
 )
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $version = ([xml](Get-Content (Join-Path $root 'Directory.Build.props') -Raw)).Project.PropertyGroup.Version
 $out = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
-$iscc = (Get-Command $Compiler -CommandType Application).Source
 if (Test-Path -LiteralPath $out) { throw "Choose a fresh output directory: $out" }
 $stage = Join-Path ([IO.Path]::GetTempPath()) ('stellar-release-' + [guid]::NewGuid())
 $hostDir = Join-Path $stage 'Host'
@@ -15,20 +15,24 @@ $trayDir = Join-Path $stage 'Tray'
 $wallpaper = Join-Path $stage 'Wallpaper'
 $null = New-Item -ItemType Directory -Path $stage
 try {
-    & (Join-Path $PSScriptRoot 'Build-StellarWorkshop.ps1') -OutputDirectory $wallpaper | Out-Null
-    $manifest = Join-Path $wallpaper 'project.json'
-    $project = Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json
-    $project.description += " STELLAR release $version."
-    [IO.File]::WriteAllText($manifest, ($project | ConvertTo-Json -Depth 32))
-    dotnet publish (Join-Path $root 'src/AIMonitoring.Service') -c Release -r win-x64 --self-contained true -o $hostDir -p:DebugType=None -p:DebugSymbols=false
-    if ($LASTEXITCODE -ne 0) { throw 'Self-contained Host publish failed.' }
-    dotnet publish (Join-Path $root 'src/AIMonitoring.Tray') -c Release -r win-x64 --self-contained true -o $trayDir -p:DebugType=None -p:DebugSymbols=false
-    if ($LASTEXITCODE -ne 0) { throw 'Self-contained Tray publish failed.' }
-    Copy-Item -LiteralPath (Join-Path $root 'LICENSE') -Destination $hostDir
     $assembled = Join-Path $stage 'release'
     $null = New-Item -ItemType Directory -Path $assembled
-    & $iscc /Qp "/DReleaseVersion=$version" "/DReleaseDir=$assembled" "/DHostDir=$hostDir" "/DTrayDir=$trayDir" "/DWallpaperDir=$wallpaper" (Join-Path $PSScriptRoot 'StellarHost.iss')
-    if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed.' }
+    if ($Portable) {
+        $bundle = Join-Path $stage "STELLAR-$version-Windows-x64"
+        & (Join-Path $PSScriptRoot 'Build-StellarPortable.ps1') -OutputDirectory $bundle | Out-Null
+        Compress-Archive -LiteralPath $bundle -DestinationPath (Join-Path $assembled "STELLAR-$version-Windows-x64.zip")
+        $wallpaper = Join-Path $bundle 'Wallpaper'
+    } else {
+        $iscc = (Get-Command $Compiler -CommandType Application).Source
+        & (Join-Path $PSScriptRoot 'Build-StellarWorkshop.ps1') -OutputDirectory $wallpaper | Out-Null
+        dotnet publish (Join-Path $root 'src/AIMonitoring.Service') -c Release -r win-x64 --self-contained true -o $hostDir -p:DebugType=None -p:DebugSymbols=false
+        if ($LASTEXITCODE -ne 0) { throw 'Self-contained Host publish failed.' }
+        dotnet publish (Join-Path $root 'src/AIMonitoring.Tray') -c Release -r win-x64 --self-contained true -o $trayDir -p:DebugType=None -p:DebugSymbols=false
+        if ($LASTEXITCODE -ne 0) { throw 'Self-contained Tray publish failed.' }
+        Copy-Item -LiteralPath (Join-Path $root 'LICENSE') -Destination $hostDir
+        & $iscc /Qp "/DReleaseVersion=$version" "/DReleaseDir=$assembled" "/DHostDir=$hostDir" "/DTrayDir=$trayDir" "/DWallpaperDir=$wallpaper" (Join-Path $PSScriptRoot 'StellarHost.iss')
+        if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed.' }
+    }
     Compress-Archive -Path "$wallpaper/*" -DestinationPath (Join-Path $assembled "STELLAR-$version-Workshop.zip")
     $checksums = Get-ChildItem -LiteralPath $assembled -File | Sort-Object Name | ForEach-Object {
         (Get-FileHash -LiteralPath $_.FullName).Hash.ToLowerInvariant() + '  ' + $_.Name
@@ -36,6 +40,7 @@ try {
     [IO.File]::WriteAllLines((Join-Path $assembled 'SHA256SUMS.txt'), [string[]]$checksums)
     $null = New-Item -ItemType Directory -Force -Path (Split-Path -Parent $out)
     Move-Item -LiteralPath $assembled -Destination $out
+    Write-Output $out
 }
 finally {
     $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\','/')

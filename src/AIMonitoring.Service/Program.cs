@@ -76,6 +76,7 @@ try
     builder.Services.AddSingleton(access);
     builder.Services.AddSingleton(pairing);
     builder.Services.AddSingleton(sessions);
+    builder.Services.AddSingleton<WallpaperRuntimeUiState>();
     builder.Services.AddSingleton<WallpaperEndpoint>();
     await using var app = builder.Build();
     app.Use(async (context, next) =>
@@ -94,6 +95,13 @@ try
     app.MapGet("/api/v1/stream", (HttpContext context, SnapshotPublisher publisher,
         SnapshotStream stream, IHostApplicationLifetime lifetime) =>
         stream.SendAsync(context, publisher, lifetime.ApplicationStopping));
+    // The tray can change ephemeral presentation state, not persisted visual preferences.
+    app.MapGet("/api/v1/wallpaper/settings-panel", (HttpContext context, WallpaperRuntimeUiState ui) =>
+        context.Request.Headers.ContainsKey("Origin") || context.Request.QueryString.HasValue
+            ? (IResult)Results.StatusCode(403) : Results.Json(ui.SettingsPanelVisible));
+    app.MapPost("/api/v1/wallpaper/settings-panel/toggle", (HttpContext context, WallpaperRuntimeUiState ui) =>
+        context.Request.Headers.ContainsKey("Origin") || context.Request.QueryString.HasValue
+            ? (IResult)Results.StatusCode(403) : Results.Json(ui.ToggleSettingsPanel()));
     // Native tray only: bearer middleware authenticates; browser origins cannot request codes.
     app.MapPost("/api/v1/wallpaper/pairing-code", (HttpContext context, WallpaperPairing codes) =>
     {

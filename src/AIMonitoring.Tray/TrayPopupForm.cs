@@ -10,6 +10,7 @@ internal sealed class TrayPopupForm : Form
     private readonly StatusRow _status = new();
     private readonly List<Panel> _lines = [];
     private readonly List<PopupButton> _buttons = [];
+    private readonly PopupButton _drawer;
     private readonly PopupButton _pair;
     private readonly PopupButton _startup;
     private readonly Font _brandFont = new("Segoe UI", 14f, FontStyle.Bold);
@@ -18,7 +19,7 @@ internal sealed class TrayPopupForm : Form
     private PopupPalette _palette = PopupPalette.Create();
     private Region? _shape;
 
-    public TrayPopupForm(Action open, Action pair, Action restart, Action startup, Action logs, Action updates, Action exit)
+    public TrayPopupForm(Action open, Action drawer, Action pair, Action restart, Action startup, Action logs, Action updates, Action exit)
     {
         Text = "STELLAR";
         FormBorderStyle = FormBorderStyle.None;
@@ -36,6 +37,8 @@ internal sealed class TrayPopupForm : Form
         Controls.Add(_status);
         AddLine();
         AddAction("打开壁纸", open);
+        _drawer = AddAction("显示壁纸设置", drawer);
+        _drawer.Enabled = false;
         _pair = AddAction("连接设置", pair);
         AddAction("重启监控", restart);
         AddLine();
@@ -89,13 +92,13 @@ internal sealed class TrayPopupForm : Form
     {
         SuspendLayout();
         // Original prototype aspect ratio; compact enough for a desktop corner.
-        ClientSize = new Size(S(300), S(356));
+        ClientSize = new Size(S(300), S(388));
         _brand.SetBounds(S(10), S(10), S(280), S(27));
         _status.SetBounds(S(10), S(38), S(280), S(22));
-        int[] lineY = [72, 189, 306];
+        int[] lineY = [72, 221, 338];
         for (var i = 0; i < _lines.Count; i++)
             _lines[i].SetBounds(S(10), S(lineY[i]), S(280), Math.Max(1, S(1)));
-        int[] buttonY = [81, 113, 145, 198, 230, 262, 315];
+        int[] buttonY = [81, 113, 145, 177, 230, 262, 294, 347];
         for (var i = 0; i < _buttons.Count; i++)
             _buttons[i].SetBounds(S(7), S(buttonY[i]), S(286), S(32));
         UpdateShape();
@@ -159,6 +162,14 @@ internal sealed class TrayPopupForm : Form
     }
 
     public void SetPairEnabled(bool enabled) => _pair.Enabled = enabled;
+
+    public void SetSettingsPanelState(bool visible, bool enabled)
+    {
+        _drawer.Text = visible ? "隐藏壁纸设置" : "显示壁纸设置";
+        _drawer.AccessibleName = _drawer.Text;
+        _drawer.Enabled = enabled;
+        _drawer.Invalidate();
+    }
 
     public void ShowNear(Point anchor)
     {

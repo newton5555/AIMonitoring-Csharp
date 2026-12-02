@@ -21,12 +21,19 @@
   }, true);
   const hostPage = 'http://127.0.0.1:18765/wallpaper/';
   const panel = document.getElementById('hostStatusPanel');
-  if (location.hash === '#host-status') panel.hidden = false;
+  const entry = new URLSearchParams(location.hash.slice(1));
+  if (location.hash === '#host-status' || entry.get('status') === '1') panel.hidden = false;
+  const managed = () => window.STELLAR_BRIDGE?.isManagedWallpaper() === true;
+  const enabled = () => document.body.dataset.autoConnect === 'true';
   function status(message, pairing = false) {
     document.querySelectorAll('[data-host-reading]').forEach(el => { el.textContent = message; });
-    document.querySelectorAll('[data-host-pair]').forEach(el => { el.hidden = !pairing; });
+    document.querySelectorAll('[data-host-pair]').forEach(el => {
+      el.hidden = !pairing;
+      el.href = hostPage + 'setup' + (managed() ? window.STELLAR_BRIDGE.wallpaperFragment() : '');
+    });
   }
   if (location.protocol === 'file:') {
+    window.STELLAR_BRIDGE?.startOfflineDemo();
     async function probe() {
       const available = await new Promise(resolve => {
         const marker = new Image();
@@ -40,8 +47,8 @@
         marker.onerror = () => finish(false);
         marker.src = hostPage + 'presence.svg';
       });
-      if (available && document.body.dataset.autoConnect === 'true') {
-        location.replace(hostPage + (panel.hidden ? '' : '#host-status'));
+      if (available && enabled() && window.STELLAR_BRIDGE) {
+        location.replace(hostPage + window.STELLAR_BRIDGE.wallpaperFragment());
         return;
       }
       status(available ? '在线 · 可在壁纸属性中开启自动连接' : '未检测到服务 · 请安装或启动 STELLAR Host');
@@ -68,8 +75,36 @@
       panel.textContent = `RAF ${frames} | move ${moves} | down ${presses} | click ${clicks} | Host ${polls} (${lastResult}) | GL ${context}`;
     }, 250);
   }
+  // Separate lightweight UI-state poll: no telemetry mutation, only read the transient flag.
+  let panelState;
+  function updatePanel(visible) {
+    if (visible === panelState) return;
+    if (panelState !== undefined || visible) window.STELLAR_BRIDGE?.applySettingsPanel(visible);
+    panelState = visible;
+  }
+  async function pollPanel() {
+    if (!enabled()) { updatePanel(false); setTimeout(pollPanel, 1200); return; }
+    let timer;
+    try {
+      const abort = new AbortController();
+      timer = setTimeout(() => abort.abort(), 2000);
+      const response = await fetch('/wallpaper/ui-state', {credentials:'same-origin', cache:'no-store',
+        headers:{'X-Stellar-Client':'1'}, signal:abort.signal});
+      const visible = response.ok && await response.json() === true;
+      updatePanel(enabled() && visible);
+    } catch { updatePanel(false); }
+    finally { clearTimeout(timer); setTimeout(pollPanel, 1200); }
+  }
+  pollPanel();
   let delay = 5000;
   async function poll() {
+    if (!enabled()) {
+      window.STELLAR_BRIDGE?.disconnect();
+      status('未连接 · 已关闭本机后台连接');
+      delay = 5000;
+      setTimeout(poll, 1200);
+      return;
+    }
     let timer;
     try {
       const abort = new AbortController();
@@ -85,6 +120,7 @@
         throw Error('Unavailable');
       }
       const frame = await response.json();
+      if (!enabled()) { window.STELLAR_BRIDGE?.disconnect(); return; }
       window.STELLAR_BRIDGE?.applyMonitoringFrame(frame);
       const age = Date.now() - Date.parse(frame.generatedAt);
       status(frame.protocolVersion === 1 && age >= -30000 && age <= window.STELLAR_SETTINGS.maxFrameAgeMs
