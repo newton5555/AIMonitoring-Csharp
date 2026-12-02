@@ -52,7 +52,7 @@ jobs:
         run: |
           $feed = Join-Path (Get-Location) 'artifacts/nupkgs'
           $cache = Join-Path $env:RUNNER_TEMP 'aimonitoring-package-cache'
-          dotnet pack AIMonitoring.slnx -c Release --no-build -o $feed
+          dotnet pack AIMonitoring.CrossPlatform.slnf -c Release --no-build -o $feed
           if ($LASTEXITCODE -ne 0) { throw 'pack failed' }
           dotnet restore samples/AIMonitoring.PackageSmoke --configfile samples/AIMonitoring.PackageSmoke/NuGet.Config --packages $cache
           if ($LASTEXITCODE -ne 0) { throw 'package restore failed' }

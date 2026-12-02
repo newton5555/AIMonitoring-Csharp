@@ -3,11 +3,19 @@
     <TargetFramework>net10.0-windows</TargetFramework>
     <OutputType>WinExe</OutputType>
     <UseWindowsForms>true</UseWindowsForms>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <IsPackable>false</IsPackable>
     <ApplicationIcon>../../assets/icons/stellar.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="../../assets/icons/stellar-*.ico" LogicalName="Stellar.Icons.%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Build the local Service from source before launching Tray during development without copying Host binaries into Tray. -->
+    <ProjectReference Include="../AIMonitoring.Service/AIMonitoring.Service.csproj"
+                      ReferenceOutputAssembly="false"
+                      Private="false"
+                      SkipGetTargetFrameworkProperties="true" />
   </ItemGroup>
 </Project>

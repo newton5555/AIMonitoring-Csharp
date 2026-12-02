@@ -1,0 +1,25 @@
+root = true
+
+[*]
+charset = utf-8
+indent_style = space
+trim_trailing_whitespace = true
+insert_final_newline = true
+
+[*.cs]
+indent_size = 4
+
+[*.ps1]
+indent_size = 4
+
+[*.{csproj,props,targets,slnx,slnf,xml,yml,yaml,json,js,cjs,mjs,css,html}]
+indent_size = 2
+
+[*.{cmd,bat,iss}]
+end_of_line = crlf
+
+[*.sh]
+end_of_line = lf
+
+[*.md]
+trim_trailing_whitespace = false

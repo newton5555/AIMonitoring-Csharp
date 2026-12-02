@@ -91,8 +91,8 @@ internal sealed class TrayContext : ApplicationContext
         _popup.SetSettingsPanelState(false, false);
         try
         {
-            var exe = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "Host", "AIMonitoring.Service.exe"));
-            if (!File.Exists(exe)) { SetStatus(HostState.Error, "缺少后台程序"); return; }
+            var exe = ResolveHostExecutable();
+            if (exe is null) { SetStatus(HostState.Error, "缺少后台程序"); return; }
             Directory.CreateDirectory(Logs);
             var log = Path.Combine(Logs, "host.log");
             lock (_logGate)
@@ -128,6 +128,49 @@ internal sealed class TrayContext : ApplicationContext
             SetStatus(HostState.Error, "启动失败");
             WriteLog("Tray start failed: " + ex.GetType().Name);
         }
+    }
+
+    private static string? ResolveHostExecutable()
+    {
+        var packaged = ValidateExecutable(Path.Combine(AppContext.BaseDirectory, "..", "Host", "AIMonitoring.Service.exe"));
+        if (packaged is not null) return packaged;
+
+        var configs =
+#if DEBUG
+            new[] { "Debug", "Release" };
+#else
+            new[] { "Release", "Debug" };
+#endif
+        var dir = new DirectoryInfo(Path.GetFullPath(AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)));
+        var rid = dir.Parent?.Name.StartsWith("net", StringComparison.OrdinalIgnoreCase) == true ? dir.Name : null;
+        for (var depth = 0; dir is not null && depth < 10; depth++, dir = dir.Parent)
+        {
+            if (!dir.Exists || dir.Attributes.HasFlag(FileAttributes.ReparsePoint)) break;
+            if (!File.Exists(Path.Combine(dir.FullName, "AIMonitoring.slnx")) ||
+                !File.Exists(Path.Combine(dir.FullName, "src", "AIMonitoring.Service", "AIMonitoring.Service.csproj")))
+                continue;
+
+            foreach (var config in configs)
+            {
+                if (rid is not null)
+                {
+                    var ridCandidate = ValidateExecutable(Path.Combine(
+                        dir.FullName, "src", "AIMonitoring.Service", "bin", config, "net10.0", rid, "AIMonitoring.Service.exe"));
+                    if (ridCandidate is not null) return ridCandidate;
+                }
+                var candidate = ValidateExecutable(Path.Combine(
+                    dir.FullName, "src", "AIMonitoring.Service", "bin", config, "net10.0", "AIMonitoring.Service.exe"));
+                if (candidate is not null) return candidate;
+            }
+            break;
+        }
+        return null;
+    }
+
+    private static string? ValidateExecutable(string path)
+    {
+        var full = Path.GetFullPath(path);
+        return File.Exists(full) && !File.GetAttributes(full).HasFlag(FileAttributes.ReparsePoint) ? full : null;
     }
 
     private void WriteLog(string? line)
