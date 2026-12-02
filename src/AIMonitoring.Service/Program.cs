@@ -8,17 +8,33 @@ using var startupFactory = LoggerFactory.Create(ServiceLogging.Configure);
 var startupLog = startupFactory.CreateLogger("AIMonitoring.Service.Startup");
 try
 {
+    if (args is ["--allow-local-wallpaper"] or ["--require-wallpaper-pairing"])
+    {
+        if (args[0] == "--allow-local-wallpaper")
+        {
+            Directory.CreateDirectory(LocalStartup.StateDirectory);
+            using var marker = File.Open(LocalStartup.LocalWallpaperOptIn, FileMode.OpenOrCreate, FileAccess.Write, FileShare.Read);
+            Console.WriteLine("Local applications may now read wallpaper telemetry without pairing.");
+        }
+        else
+        {
+            File.Delete(LocalStartup.LocalWallpaperOptIn);
+            Console.WriteLine("Wallpaper telemetry requires pairing.");
+        }
+        return 0;
+    }
     if (args is ["--init", var initPath])
     {
         LocalConfigInitializer.WriteDefaults(initPath);
         startupLog.LogInformation("Created local configuration. Review it before starting monitoring; quota sources are opt-in.");
         return 0;
     }
-    var automatic = args.Length == 0 || args is ["--auto", _];
+    var background = args is ["--background"] or ["--background", "--stop-on-stdin-close"];
+    var automatic = args.Length == 0 || background || args is ["--auto", _];
     var supervised = args is [_, "--stop-on-stdin-close"];
     if (!automatic && args.Length != 1 && !supervised)
     {
-        Console.Error.WriteLine("Usage: AIMonitoring.Service [--auto <local config path>] | <absolute local config path> [--stop-on-stdin-close] | --init <absolute local config path>");
+        Console.Error.WriteLine("Usage: AIMonitoring.Service [--background | --auto <local config path>] | <absolute local config path> [--stop-on-stdin-close] | --init <absolute local config path>");
         return 2;
     }
     if (supervised && !Console.IsInputRedirected)
@@ -30,7 +46,7 @@ try
     var key = suppliedKey ?? LocalStartup.GetOrCreateKey(LocalStartup.StateDirectory);
     startupLog.LogDebug("API authorization: {Mode}", suppliedKey is null ? "local persisted key" : "environment key");
     var access = new LocalApiAccess(key, Environment.GetEnvironmentVariable("AIMONITORING_BROWSER_ORIGINS"));
-    var configPath = args.Length == 0 ? LocalStartup.DefaultConfig : automatic ? Path.GetFullPath(args[1]) : args[0];
+    var configPath = args.Length == 0 || background ? LocalStartup.DefaultConfig : automatic ? Path.GetFullPath(args[1]) : args[0];
     startupLog.LogDebug("Loading configuration: {Kind}, exists={Exists}", args.Length == 0 ? "user profile" : "explicit path", File.Exists(configPath));
     var options = automatic ? await LocalStartup.PrepareAsync(configPath, true, startupLog) : LocalMonitoringOptions.Load(configPath);
     startupLog.LogInformation("Configuration loaded. Codex logs={Codex}, Claude logs={Claude}, AGY logs={Agy}, Codex quota sources={QuotaCount}, Claude statusline={Statusline}",
@@ -78,22 +94,33 @@ try
     app.MapGet("/api/v1/stream", (HttpContext context, SnapshotPublisher publisher,
         SnapshotStream stream, IHostApplicationLifetime lifetime) =>
         stream.SendAsync(context, publisher, lifetime.ApplicationStopping));
+    // Native tray only: bearer middleware authenticates; browser origins cannot request codes.
+    app.MapPost("/api/v1/wallpaper/pairing-code", (HttpContext context, WallpaperPairing codes) =>
+    {
+        if (context.Request.Headers.ContainsKey("Origin") || context.Request.QueryString.HasValue ||
+            File.Exists(LocalStartup.LocalWallpaperOptIn))
+            return Results.StatusCode(403);
+        return Results.Text(codes.IssueManualCode(), "text/plain");
+    });
     var log = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("AIMonitoring.Service.Lifetime");
     log.LogInformation("Starting local HTTP listener on 127.0.0.1:18765.");
     app.Lifetime.ApplicationStarted.Register(() =>
     {
         log.LogInformation("Local API ready: http://127.0.0.1:18765/api/v1/snapshot (Bearer authentication required)");
         log.LogInformation("STELLAR ready: http://127.0.0.1:18765/wallpaper/");
+        if (OperatingSystem.IsWindows() && !supervised && !Console.IsErrorRedirected && !File.Exists(LocalStartup.LocalWallpaperOptIn))
+            Console.Error.WriteLine($"Wallpaper Engine pairing code (valid for 2 minutes): {pairing.IssueManualCode()}");
     });
     app.Lifetime.ApplicationStopping.Register(() => log.LogInformation("Local service stopping."));
     app.Lifetime.ApplicationStopped.Register(() => log.LogInformation("Local service stopped."));
-    if (automatic && OperatingSystem.IsWindows())
+    if (automatic && !background && OperatingSystem.IsWindows())
     {
         app.Lifetime.ApplicationStarted.Register(() =>
         {
             try
             {
-                var url = "http://127.0.0.1:18765/wallpaper/setup#pair=" + pairing.Issue();
+                var url = File.Exists(LocalStartup.LocalWallpaperOptIn) ? "http://127.0.0.1:18765/wallpaper/" :
+                    "http://127.0.0.1:18765/wallpaper/setup#pair=" + pairing.Issue();
                 using var browser = Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
                 log.LogInformation("Opened STELLAR with one-time local authorization.");
             }

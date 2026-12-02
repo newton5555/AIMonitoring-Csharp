@@ -4,6 +4,18 @@
   "file": "index.html",
   "general": {
     "properties": {
+      "connectlocalhost": {
+        "type": "bool",
+        "text": "自动连接本机 Host（可用时读取监控）",
+        "value": true,
+        "order": 0
+      },
+      "showhoststatus": {
+        "type": "bool",
+        "text": "在壁纸上显示后端服务状态",
+        "value": false,
+        "order": 1
+      },
       "starscale": {
         "index": 1,
         "order": 101,
@@ -109,7 +121,7 @@
         "order": 110,
         "text": "Show compact monitoring summary",
         "type": "bool",
-        "value": false
+        "value": true
       },
       "showdetails": {
         "index": 11,

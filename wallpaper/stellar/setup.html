@@ -1,1 +1,38 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>STELLAR · 本地连接</title><link rel="stylesheet" href="setup.css"></head><body><main><h1>STELLAR</h1><p>本地壁纸连接</p><form id="connect"><label for="key">AIMonitoring API 密钥</label><input id="key" type="password" autocomplete="off" required minlength="32" maxlength="256" spellcheck="false"><button>连接并打开壁纸</button></form><p id="status" role="status">授权仅限读取壁纸监控数据。密钥不会保存到壁纸文件。</p><a href="/wallpaper/">打开壁纸</a><button id="disconnect" type="button">断开授权</button></main><script src="setup.js"></script></body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>STELLAR · 本地连接</title>
+  <link rel="stylesheet" href="setup.css">
+</head>
+<body>
+<main>
+  <h1>STELLAR</h1>
+  <p>本地壁纸连接</p>
+  <form id="connect">
+    <label for="code">Host 启动窗口中的 8 位配对码</label>
+    <input id="code" type="text" inputmode="numeric" autocomplete="off" required pattern="[0-9]{8}" maxlength="8">
+    <div id="keypad" class="keypad" role="group" aria-label="鼠标输入配对码">
+      <button type="button" data-digit="1">1</button>
+      <button type="button" data-digit="2">2</button>
+      <button type="button" data-digit="3">3</button>
+      <button type="button" data-digit="4">4</button>
+      <button type="button" data-digit="5">5</button>
+      <button type="button" data-digit="6">6</button>
+      <button type="button" data-digit="7">7</button>
+      <button type="button" data-digit="8">8</button>
+      <button type="button" data-digit="9">9</button>
+      <button type="button" data-clear>清空</button>
+      <button type="button" data-digit="0">0</button>
+      <button type="button" data-backspace>退格</button>
+    </div>
+    <button>连接并打开壁纸</button>
+  </form>
+  <p id="status" role="status">配对码两分钟内有效，仅授权读取壁纸监控数据。</p>
+  <a href="/wallpaper/">打开壁纸</a>
+  <button id="disconnect" type="button">断开授权</button>
+</main>
+<script src="setup.js"></script>
+</body>
+</html>

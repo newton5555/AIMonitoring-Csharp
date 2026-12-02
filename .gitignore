@@ -14,7 +14,7 @@ TestResults/
 accounts.json
 accounts.local.json
 
-artifacts/nupkgs/
+artifacts/
 
 # Explicit local service config
 monitoring.local.json

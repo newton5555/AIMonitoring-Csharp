@@ -1,5 +1,9 @@
 # STELLAR → Work/Codex 交接与 Wallpaper Engine 发行门槛
 
+> **2026-12-02 更新入口：** 当前进度与实测证据见 [CURRENT_STATUS.md](CURRENT_STATUS.md)，已确认决策见 [DECISIONS.md](DECISIONS.md)。本文件保留 2026-12-01 历史交接；如与更新文档冲突，以后者为准。当前优先 FDD 文件夹发布，不再以安装器为前置。
+
+
+
 > 交接日期：2026-12-01。仓库：`F:\Projects\AIMonitoring-Csharp` / `https://github.com/newton5555/AIMonitoring-Csharp`。本次交接基线为 `main` 的 `ece1e551c32e51e0dc4bee7bbfad707ca4fe4a79`；以下“已验证”只指此前记录或该基线的现状，不代表创意工坊发行验收。
 
 ## 目标与边界
@@ -19,6 +23,10 @@
 ## 执行顺序与逐项验收
 
 ### P0 — 真实 Wallpaper Engine 最小 PoC（发行阻塞）
+
+内嵌浏览器从本地项目跳转时发送 `Sec-Fetch-Site: cross-site`、`Sec-Fetch-Mode: navigate`、`Sec-Fetch-Dest: document`。Host 对壁纸和配对 HTML 的顶层跳转作了限定放行，并内联两页的样式。两页已在编辑器中渲染。跨站请求遥测和配对接口仍返回 403，同源未配对遥测返回 401。配对页改为手输 Windows Host 启动窗口显示的 8 位一次性码，有效期两分钟，最多试错五次。已有的普通浏览器自动配对继续使用独立的启动码。8 位码的编辑器内实测和授权后的重连仍待验证。
+
+实机记录（Windows，Wallpaper Engine 2.8.42，基线 `775d314`）：导入网页项目后，最小 HTML 与最小 WebGL2 清屏均通过，预览报告 `file:` 协议和 `file://` origin。STELLAR 带外链 CSS 时显示 “Aw, Snap!”，移除渲染脚本或给样式表换名仍复现。将原样式内联后，实际生成的候选入口在编辑器中显示三个星体并持续动画。用 `tools/Build-StellarWorkshop.ps1 -OutputDirectory <新目录>` 生成此本地联调候选，导入其中的 `index.html`。此验证覆盖编辑器离线预览，Host 授权、断线与重连仍待验证。
 
 1. 在已安装的 Wallpaper Engine 编辑器中导入当前 `project.json`，记录其实际加载 URL/origin、CEF 网络与 cookie 行为；先用本机浏览器完成 `/wallpaper/setup` 配对，再验证 WE 自身是否有独立会话。不得仅凭普通浏览器成功推断 WE 成功。
 2. 在真实 WE 环境中验证：可加载壁纸；授权后获取真实 `/wallpaper/telemetry`；关闭/重开 WE、重启 Host 后仍可恢复；无 Host 或授权失效时正确显示离线/未知；没有密钥进入工程文件、URL、日志或创意工坊包。

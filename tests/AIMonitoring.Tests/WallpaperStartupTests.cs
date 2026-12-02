@@ -30,5 +30,23 @@ public sealed class WallpaperStartupTests : IDisposable
         Assert.True(pairing.Redeem(second));
         Assert.False(pairing.Redeem(second));
     }
+    [Fact]
+    public void ManualPairingIsSingleUseAndLocksAfterFiveGuesses()
+    {
+        var pairing = new WallpaperPairing();
+        var launchCode = pairing.Issue();
+        var manualCode = pairing.IssueManualCode();
+        Assert.Matches("^[0-9]{8}$", manualCode);
+        Assert.True(pairing.Redeem(manualCode));
+        Assert.False(pairing.Redeem(manualCode));
+        Assert.True(pairing.Redeem(launchCode));
+
+        manualCode = pairing.IssueManualCode();
+        var wrongCode = manualCode == "00000000" ? "11111111" : "00000000";
+        for (var attempt = 0; attempt < 5; attempt++)
+            Assert.False(pairing.Redeem(wrongCode));
+        Assert.False(pairing.Redeem(manualCode));
+    }
+
     public void Dispose(){if(Directory.Exists(_dir))Directory.Delete(_dir,true);}
 }

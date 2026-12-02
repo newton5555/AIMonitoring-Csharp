@@ -1,29 +1,54 @@
 'use strict';
-const form=document.getElementById('connect'),key=document.getElementById('key'),status=document.getElementById('status');
-form.addEventListener('submit',async e=>{
-  e.preventDefault();
-  const token=key.value.trim();
-  key.value='';
-  try {
-    const response=await fetch('/wallpaper/session',{method:'POST',credentials:'same-origin',
-      headers:{Authorization:'Bearer '+token,'X-Stellar-Client':'1'}});
-    if(!response.ok){status.textContent=response.status===401?'密钥无效，请检查当前服务的 API 密钥。':'连接失败：'+response.status;return;}
-    location.replace('/wallpaper/');
-  } catch {status.textContent='无法连接本地监控服务。';}
-});
-document.getElementById('disconnect').addEventListener('click',async()=>{
-  try{const r=await fetch('/wallpaper/disconnect',{method:'POST',credentials:'same-origin',headers:{'X-Stellar-Client':'1'}});status.textContent=r.ok?'已断开此浏览器的壁纸授权。':'断开失败。';}catch{status.textContent='服务不可用。';}
+
+const form = document.getElementById('connect');
+const code = document.getElementById('code');
+const status = document.getElementById('status');
+
+document.getElementById('keypad').addEventListener('click', event => {
+  const button = event.target.closest('button');
+  if (!button) return;
+  if (button.hasAttribute('data-clear')) code.value = '';
+  else if (button.hasAttribute('data-backspace')) code.value = code.value.slice(0, -1);
+  else if (code.value.length < code.maxLength) code.value += button.dataset.digit;
 });
 
-// Native bootstrap: consume the fragment once, remove it before making any request.
-(async () => {
-  const pair = new URLSearchParams(location.hash.slice(1)).get('pair');
-  if (!pair) return;
-  history.replaceState(null,'',location.pathname);
+async function pair(value) {
   try {
-    const response = await fetch('/wallpaper/pair',{method:'POST',credentials:'same-origin',
-      headers:{'X-Stellar-Client':'1','X-Stellar-Pair':pair}});
+    const response = await fetch('/wallpaper/pair', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'X-Stellar-Client': '1', 'X-Stellar-Pair': value }
+    });
     if (response.ok) location.replace('/wallpaper/');
-    else status.textContent = '自动授权未完成，请重新启动自动模式或使用本地 API 密钥。';
-  } catch { status.textContent = '无法连接本地服务。'; }
-})();
+    else if (response.status === 401) status.textContent = '配对码无效或已过期。请重启 Host 获取新码。';
+    else status.textContent = '连接失败，请稍后重试。';
+  } catch {
+    status.textContent = '无法连接本地服务。';
+  }
+}
+
+form.addEventListener('submit', async event => {
+  event.preventDefault();
+  const value = code.value;
+  code.value = '';
+  await pair(value);
+});
+
+document.getElementById('disconnect').addEventListener('click', async () => {
+  try {
+    const response = await fetch('/wallpaper/disconnect', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'X-Stellar-Client': '1' }
+    });
+    status.textContent = response.ok ? '已断开此浏览器的壁纸授权。' : '断开失败。';
+  } catch {
+    status.textContent = '服务不可用。';
+  }
+});
+
+const launchCode = new URLSearchParams(location.hash.slice(1)).get('pair');
+if (launchCode) {
+  history.replaceState(null, '', location.pathname);
+  void pair(launchCode);
+}

@@ -36,16 +36,54 @@ public sealed class WallpaperEndpoint(LocalApiAccess access, SnapshotPublisher p
         res.Headers["X-Content-Type-Options"] = "nosniff";
         res.Headers["Referrer-Policy"] = "no-referrer";
         res.Headers["Content-Security-Policy"] = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+        var path = req.Path.Value ?? "";
+        // The offline file wallpaper can load this fixed-size image without CORS or credentials.
+        // It carries no telemetry, installation paths, configuration or account information.
+        if (path == "/wallpaper/presence.svg" && HttpMethods.IsGet(req.Method) &&
+            req.Host.Host == "127.0.0.1" && req.Host.Port == 18765 && !req.QueryString.HasValue &&
+            (!req.Headers.TryGetValue("Origin", out var imageOrigin) || imageOrigin.ToString() is "null" or Origin))
+        {
+            res.ContentType = "image/svg+xml";
+            await res.WriteAsync("<svg xmlns='http://www.w3.org/2000/svg' width='7' height='3'/>", context.RequestAborted);
+            return;
+        }
+        // Imported Wallpaper Engine projects open these public pages from a file origin.
+        var opensPublicPage = HttpMethods.IsGet(req.Method) &&
+            path is ("/wallpaper/" or "/wallpaper/setup") &&
+            !req.QueryString.HasValue &&
+            !req.Headers.ContainsKey("Origin") &&
+            req.Headers["Sec-Fetch-Mode"].ToString() == "navigate" &&
+            req.Headers["Sec-Fetch-Dest"].ToString() == "document";
         if (req.Host.Host != "127.0.0.1" || req.Host.Port != 18765 ||
             (req.Headers.TryGetValue("Origin", out var origin) && (origin.Count != 1 || origin[0] != Origin)) ||
-            (req.Headers.TryGetValue("Sec-Fetch-Site", out var site) && (site.Count != 1 || site[0] is not ("same-origin" or "none"))))
+            (req.Headers.TryGetValue("Sec-Fetch-Site", out var site) &&
+                (site.Count != 1 || site[0] is not ("same-origin" or "none") &&
+                    !(site[0] == "cross-site" && opensPublicPage))))
         { res.StatusCode = 403; return; }
-        var path = req.Path.Value ?? "";
         if (HttpMethods.IsGet(req.Method) && Assets.TryGetValue(path, out var asset))
         {
+            if (path == "/wallpaper/setup" && File.Exists(LocalStartup.LocalWallpaperOptIn))
+            {
+                res.Redirect("/wallpaper/");
+                return;
+            }
             await using var stream = typeof(WallpaperEndpoint).Assembly.GetManifestResourceStream("Stellar." + asset.Name);
             if (stream is null) { res.StatusCode = 404; return; }
             res.ContentType = asset.Type;
+            if (asset.Name is ("index.html" or "setup.html"))
+            {
+                // The embedded Wallpaper Engine browser can crash on external stylesheets.
+                var stylesheet = asset.Name == "index.html" ? "style.css" : "setup.css";
+                await using var stylesheetStream = typeof(WallpaperEndpoint).Assembly.GetManifestResourceStream("Stellar." + stylesheet);
+                if (stylesheetStream is null) { res.StatusCode = 404; return; }
+                using var htmlReader = new StreamReader(stream);
+                using var cssReader = new StreamReader(stylesheetStream);
+                var html = await htmlReader.ReadToEndAsync(context.RequestAborted);
+                var css = await cssReader.ReadToEndAsync(context.RequestAborted);
+                await res.WriteAsync(html.Replace($"<link rel=\"stylesheet\" href=\"{stylesheet}\">",
+                    $"<style>\n{css}\n</style>", StringComparison.Ordinal), context.RequestAborted);
+                return;
+            }
             await stream.CopyToAsync(res.Body, context.RequestAborted);
             return;
         }
@@ -77,7 +115,7 @@ public sealed class WallpaperEndpoint(LocalApiAccess access, SnapshotPublisher p
         }
         if (path == "/wallpaper/telemetry" && HttpMethods.IsGet(req.Method))
         {
-            if (!sessions.IsValid(req.Cookies[Cookie]))
+            if (!File.Exists(LocalStartup.LocalWallpaperOptIn) && !sessions.IsValid(req.Cookies[Cookie]))
             {
                 if (Interlocked.Exchange(ref _telemetryRejected, 1) == 0)
                     logger?.LogDebug("Wallpaper telemetry awaiting valid authorization.");

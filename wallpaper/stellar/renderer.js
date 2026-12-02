@@ -179,6 +179,8 @@
   window.wallpaperPropertyListener = {
     applyUserProperties(props) {
       const val = k => props[k]?.value;
+      if (props.showhoststatus) document.getElementById('hostStatusPanel').hidden = !val('showhoststatus');
+      if (props.connectlocalhost) document.body.dataset.autoConnect = String(val('connectlocalhost') === true);
       if (props.slot1 || props.slot2 || props.slot3) {
         const specified = ['slot1','slot2','slot3'].filter(k=>props[k]);
         if (specified.length === 1) {
@@ -894,20 +896,17 @@
     slotStatus.title = '显示 '+vis.length+' / 3 个 Agent；已确认工作中 '+working+' 个'+(unknown ? '；'+unknown+' 个状态未知' : '');
     // Only actual monitoring values, never mock data.
     const box = document.getElementById('agentSummaryRows');
-    // Keep top-left minimal: show up to 3 lines cleanly when <=3 stars, compact 2-column grid when 4–6
-    box.style.display = vis.length > 3 ? 'grid' : 'flex';
-    box.style.gridTemplateColumns = vis.length > 3 ? 'auto auto' : '';
-    box.style.columnGap = vis.length > 3 ? '18px' : '';
+    box.parentElement.hidden = vis.length === 0;
     box.innerHTML = vis.map(a => {
       const w = a.weeklyRemainingPct === null ? '未知' : Math.round(a.weeklyRemainingPct) + '%';
       const f = a.fiveHourRemainingPct === null ? '未知' : Math.round(a.fiveHourRemainingPct) + '%';
       const t = fmtTokens(a.todayTotalTokens);
-      return `<div class="agent-line ${config.focusedId === a.id ? 'focused' : ''}" data-open="${a.id}">
+      return `<button type="button" class="agent-line ${config.focusedId === a.id ? 'focused' : ''}" data-open="${a.id}" ${config.showDetails ? '' : 'disabled'}>
         <span class="name"><span class="dot" style="background:${a.dotHex};box-shadow:0 0 6px ${a.dotHex}"></span>${a.shortName}</span>
-        <span>周<strong>${w}</strong></span>
-        <span>5h<strong>${f}</strong></span>
-        <span>今<strong title="${exactTokens(a.todayTotalTokens)}">${t}</strong></span>
-      </div>`;
+        <strong aria-label="周剩余 ${w}">${w}</strong>
+        <strong aria-label="5h 剩余 ${f}">${f}</strong>
+        <strong aria-label="今日 Token ${t}" title="${exactTokens(a.todayTotalTokens)}">${t}</strong>
+      </button>`;
     }).join('');
     box.querySelectorAll('.agent-line').forEach(el => {
       el.addEventListener('click', () => focusAgent(el.dataset.open));
@@ -1020,7 +1019,7 @@
     });
   }
   function setSummary(flag) { config.showSummary=flag; document.body.classList.toggle('show-summary',flag); }
-  function setDetails(flag) { config.showDetails=flag; if(!flag) clearFocus(); }
+  function setDetails(flag) { config.showDetails=flag; if(!flag) clearFocus(); else renderSummaryRows(); }
   function resetCamera() { config.targetRotX=.2; config.targetRotY=0; }
   const visualDefaults = Object.freeze({
     agentSlots:[...config.agentSlots], starScale:config.starScale, offsetY:config.offsetY,
@@ -1077,6 +1076,8 @@
   byId('popClose').addEventListener('click',clearFocus);
   document.querySelectorAll('#popGrid .pop-cell').forEach(c=>{c.addEventListener('pointerenter',()=>{config.hoverPart=Number(c.dataset.part)||0;document.querySelectorAll('#popGrid .pop-cell').forEach(x=>x.classList.toggle('active',x===c));});c.addEventListener('pointerleave',()=>{config.hoverPart=0;c.classList.remove('active');});});
   window.addEventListener('keydown',e=>{
+    if (e.key.toLowerCase() === 'c' && !e.repeat && !e.target.closest?.('input, select, textarea, [contenteditable]') && !config.pureArt)
+      setDrawer(!byId('drawer').classList.contains('open'));
     if (e.repeat || e.ctrlKey || e.altKey || e.metaKey || ['INPUT','TEXTAREA','SELECT'].includes(e.target?.tagName)) return;
     if(e.key.toLowerCase()==='h') setPureArt(!config.pureArt);
     if(e.key==='Escape') {if(config.pureArt)setPureArt(false);else if(byId('drawer').classList.contains('open'))setDrawer(false);else clearFocus();}
@@ -1084,6 +1085,33 @@
   syncConfigUI();
   setPureArt(false);
   
+  function agentAtPointer(e) {
+    const mx = (e.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
+    const my = 1 - (e.clientY / Math.max(1, window.innerHeight)) * 2;
+    const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+    const visible = getVisibleAgents();
+    const baseScale = config.starScale * (CONSTELLATION_LAYOUTS[visible.length]?.scale ?? 1);
+    let hit = null, bestD = Infinity;
+    for (const a of visible) {
+      const dx = (mx - a.curPosX) * (aspect > 1 ? aspect * 0.5 : 0.5);
+      const dy = (my - a.curPosY) * (aspect > 1 ? 0.5 : 0.5 / aspect);
+      const d = Math.hypot(dx, dy);
+      const hitRadius = 0.24 * baseScale * a.curScaleBoost;
+      if (d < hitRadius && d < bestD) { bestD = d; hit = a; }
+    }
+    return hit;
+  }
+
+  let hoveredAgentId = null;
+  canvas.addEventListener('pointermove', event => {
+    hoveredAgentId = !config.pureArt && config.showDetails && !config.isDragging ? agentAtPointer(event)?.id ?? null : null;
+    canvas.style.cursor = hoveredAgentId ? 'pointer' : '';
+  });
+  canvas.addEventListener('pointerleave', () => {
+    hoveredAgentId = null;
+    canvas.style.cursor = '';
+  });
+
   canvas.addEventListener('pointerdown', e => {
     config.isDragging = true; config.dragMoved = false;
     config.dragStartX = e.clientX; config.dragStartY = e.clientY;
@@ -1101,26 +1129,15 @@
       config.dragStartX = e.clientX; config.dragStartY = e.clientY;
     }
   });
-  window.addEventListener('pointerup', e => {
-    if (config.isDragging && !config.dragMoved && !config.pureArt) {
-      const mx = (e.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
-      const my = 1 - (e.clientY / Math.max(1, window.innerHeight)) * 2;
-      const aspect = window.innerWidth / Math.max(1, window.innerHeight);
-      const visible = getVisibleAgents();
-      const baseScale = config.starScale * (CONSTELLATION_LAYOUTS[visible.length]?.scale ?? 1);
-      let hit = null, bestD = Infinity;
-      for (const a of visible) {
-        const dx = (mx - a.curPosX) * (aspect > 1 ? aspect * 0.5 : 0.5);
-        const dy = (my - a.curPosY) * (aspect > 1 ? 0.5 : 0.5 / aspect);
-        const d = Math.hypot(dx, dy);
-        const hitRadius = 0.24 * baseScale * a.curScaleBoost;
-        if (d < hitRadius && d < bestD) { bestD = d; hit = a; }
-      }
+  canvas.addEventListener('click', e => {
+    if (!config.dragMoved && !config.pureArt) {
+      const hit = agentAtPointer(e);
       if (hit) focusAgent(hit.id);
       else clearFocus();
     }
-    config.isDragging = false;
+    config.dragMoved = false;
   });
+  window.addEventListener('pointerup', () => { config.isDragging = false; });
   window.addEventListener('pointerleave', () => { config.mouseTargetActive = 0.0; });
   window.addEventListener('pointercancel', () => { config.isDragging = false; config.mouseTargetActive = 0; });
   canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); config.paused = true; });
@@ -1273,7 +1290,9 @@
 
     for (const a of visible) {
       const sScale = baseScale * a.curScaleBoost;
-      const dim = a.curDim ?? 1.0; const isF = config.focusedId === a.id; const hPart = isF ? config.curHoverPart : 0; const hAmt = isF ? config.curHoverAmt : 0;
+      const highlighted = hoveredAgentId === a.id && config.showDetails && !config.pureArt && !config.isDragging;
+      const dim = (a.curDim ?? 1.0) * (highlighted ? 1.16 : 1);
+      const isF = config.focusedId === a.id; const hPart = isF ? config.curHoverPart : 0; const hAmt = isF ? config.curHoverAmt : 0;
       const igniteNorm  = a.igniteTimer >= 0 ? Math.min(1, a.igniteTimer / 2.2) : 0;
       const rebirthNorm = a.rebirthTimer >= 0 ? Math.min(1, a.rebirthTimer / 3.2) : 0;
       const dailyNorm   = a.dailyDissipateTimer >= 0 ? Math.min(1, a.dailyDissipateTimer / 3.5) : 0;

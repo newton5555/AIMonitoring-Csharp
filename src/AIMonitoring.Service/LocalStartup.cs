@@ -13,6 +13,7 @@ public static class LocalStartup
 {
     public static string StateDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AIMonitoring");
     public static string DefaultConfig => Path.Combine(StateDirectory, "monitoring.local.json");
+    public static string LocalWallpaperOptIn => Path.Combine(StateDirectory, "allow-local-wallpaper");
     public static string GetOrCreateKey(string directory)
     {
         Directory.CreateDirectory(directory);
