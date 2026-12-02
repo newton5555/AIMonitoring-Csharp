@@ -24,18 +24,31 @@
   };
   
   const BRAND_SVGS = {
-    codex: `<g stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    codex: `<g stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none">
       <circle cx="32" cy="32" r="7.5" fill="currentColor" fill-opacity="0.16"/>
       <path d="M32 10 L43 16.5 L43 29.5 M51 21 L51 34 L39.5 40.5 M51 43 L39.5 49.5 L28 43 M32 54 L21 47.5 L21 34.5 M13 43 L13 30 L24.5 23.5 M13 21 L24.5 14.5 L36 21"/>
     </g>`,
-    claude: `<g stroke="currentColor" stroke-width="2.4" stroke-linecap="round" fill="none">
+    claude: `<g stroke="currentColor" stroke-width="2.8" stroke-linecap="round" fill="none">
       <line x1="32" y1="10" x2="32" y2="54"/><line x1="10" y1="32" x2="54" y2="32"/>
       <line x1="16.4" y1="16.4" x2="47.6" y2="47.6"/><line x1="47.6" y1="16.4" x2="16.4" y2="47.6"/>
       <circle cx="32" cy="32" r="4.5" fill="currentColor" stroke="none"/>
     </g>`,
   };
 
-  BRAND_SVGS.antigravity = '<path fill="currentColor" d="M32 5 C35 21 43 29 59 32 C43 35 35 43 32 59 C29 43 21 35 5 32 C21 29 29 21 32 5Z" fill-opacity=".84"/>';
+  BRAND_SVGS.antigravity = `<defs>
+    <clipPath id="agyStarClip"><path d="M32 5 C34.8 21.2 42.8 29.2 59 32 C42.8 34.8 34.8 42.8 32 59 C29.2 42.8 21.2 34.8 5 32 C21.2 29.2 29.2 21.2 32 5 Z"/></clipPath>
+    <radialGradient id="agyRed" cx="50%" cy="8%" r="58%"><stop offset="0%" stop-color="#EA4335"/><stop offset="65%" stop-color="#EA4335" stop-opacity="0.72"/><stop offset="100%" stop-color="#EA4335" stop-opacity="0"/></radialGradient>
+    <radialGradient id="agyYel" cx="8%" cy="50%" r="58%"><stop offset="0%" stop-color="#FBBC04"/><stop offset="62%" stop-color="#FBBC04" stop-opacity="0.78"/><stop offset="100%" stop-color="#FBBC04" stop-opacity="0"/></radialGradient>
+    <radialGradient id="agyGrn" cx="50%" cy="92%" r="58%"><stop offset="0%" stop-color="#34A853"/><stop offset="62%" stop-color="#34A853" stop-opacity="0.78"/><stop offset="100%" stop-color="#34A853" stop-opacity="0"/></radialGradient>
+    <radialGradient id="agyBlu" cx="90%" cy="50%" r="66%"><stop offset="0%" stop-color="#4285F4"/><stop offset="65%" stop-color="#4285F4" stop-opacity="0.88"/><stop offset="100%" stop-color="#4285F4" stop-opacity="0"/></radialGradient>
+  </defs>
+  <g clip-path="url(#agyStarClip)">
+    <rect x="0" y="0" width="64" height="64" fill="#4285F4"/>
+    <rect x="0" y="0" width="64" height="64" fill="url(#agyRed)"/>
+    <rect x="0" y="0" width="64" height="64" fill="url(#agyYel)"/>
+    <rect x="0" y="0" width="64" height="64" fill="url(#agyGrn)"/>
+    <rect x="0" y="0" width="64" height="64" fill="url(#agyBlu)"/>
+  </g>`;
   function createAgentStar(cfg) {
     return {
       id: cfg.id, name: cfg.name, shortName: cfg.shortName || cfg.name,
@@ -358,6 +371,7 @@
   uniform float uWeeklyKnown;
   uniform int uHoverPart;
   uniform float uHoverAmt;
+  uniform float uPrismatic;
   uniform float uIgnite;
   uniform float uRebirth;
   uniform vec2 uRot;
@@ -434,7 +448,7 @@
   void evalStellarVolume(vec3 p, float radius, float t, out float dens, out vec3 emit) {
     float r = length(p);
     float rn = r / max(radius, 0.08);
-    float lum = 0.22 + 0.78 * uFiveH;
+    float lum = 0.12 + 0.92 * pow(clamp(uFiveH, 0.0, 1.0), 1.45);
     float alive = smoothstep(0.03, 0.22, uWeekly);
     float rebirthPulse = (uRebirth > 0.0) ? sin(uRebirth * 3.14159265) * 0.75 : 0.0;
     float ignitePulse  = (uIgnite > 0.0)  ? exp(-uIgnite * 3.2) * 0.75 : 0.0;
@@ -468,6 +482,19 @@
     vec3 cHeart  = mix(cMid, cCore, clamp(heart * 0.92 + filaments * 0.45, 0.0, 1.0));
     vec3 cVeins  = mix(cOut, cMid, clamp(filaments * 0.95 + 0.15, 0.0, 1.0));
     vec3 cCorona = mix(cOut, cMid, clamp(filaments * 0.72, 0.0, 1.0));
+    if (uPrismatic > 0.01) {
+      // Subtle Google 4-color prismatic iridescence around Antigravity's energy core
+      vec3 pn = normalize(p + vec3(0.0001));
+      float wRed = smoothstep(0.0, 0.85,  pn.y);
+      float wGrn = smoothstep(0.0, 0.85, -pn.y);
+      float wBlu = smoothstep(0.0, 0.85,  pn.x);
+      float wYel = smoothstep(0.0, 0.85, -pn.x);
+      vec3 gCol = (vec3(0.92, 0.26, 0.21) * wRed + vec3(0.20, 0.66, 0.33) * wGrn
+                 + vec3(0.26, 0.52, 0.96) * wBlu + vec3(0.98, 0.74, 0.02) * wYel)
+                 / max(0.35, wRed + wGrn + wBlu + wYel);
+      cVeins  = mix(cVeins,  gCol, 0.48 * uPrismatic * (1.0 - uUnknown * 0.6));
+      cCorona = mix(cCorona, gCol, 0.36 * uPrismatic * (1.0 - uUnknown * 0.6));
+    }
 
     float lumScale = (mix(0.24, 1.0, alive) * lum + rebirthPulse + ignitePulse) * uDimFactor;
     float coreBoost = (uHoverPart == 1) ? (1.0 + 0.55 * uHoverAmt) : (uHoverPart >= 3 ? (1.0 - 0.18 * uHoverAmt) : 1.0);
@@ -805,7 +832,7 @@
 
   const getU = (p, ns) => Object.fromEntries(ns.map(n => [n, gl.getUniformLocation(p, n)]));
   const uBg = getU(progBg, ['uRes','uTime','uNebLeft','uNebRight','uNebBottom']);
-  const uStar = getU(progStar, ['uRes','uTime','uStarOffset','uStarScale','uDimFactor','uWeekly','uFiveH','uTokens','uRate','uFlowSpeed','uUnknown','uFiveHProg','uWeeklyProg','uFiveHKnown','uWeeklyKnown','uHoverPart','uHoverAmt','uIgnite','uRebirth','uRot','uMouse','uMouseActive','uMouseSign','uColCore','uColMid','uColOut','uSteps']);
+  const uStar = getU(progStar, ['uRes','uTime','uStarOffset','uStarScale','uDimFactor','uWeekly','uFiveH','uTokens','uRate','uFlowSpeed','uUnknown','uFiveHProg','uWeeklyProg','uFiveHKnown','uWeeklyKnown','uHoverPart','uHoverAmt','uPrismatic','uIgnite','uRebirth','uRot','uMouse','uMouseActive','uMouseSign','uColCore','uColMid','uColOut','uSteps']);
   const uRib = getU(progRib, ['uRes','uTime','uStarOffset','uStarScale','uDimFactor','uWeekly','uFiveH','uFlowSpeed','uUnknown','uHoverPart','uHoverAmt','uIgnite','uRebirth','uRot','uMouse','uMouseActive','uMouseSign','uColCore','uColMid','uColOut']);
   const uPart = getU(progPart, ['uRes','uTime','uStarOffset','uStarScale','uDimFactor','uWeekly','uFiveH','uTokens','uWeekTokens','uRate','uFlowSpeed','uUnknown','uHoverPart','uHoverAmt','uDailyDissipate','uRot','uMouse','uMouseActive','uMouseSign','uDpr','uColCore','uColMid','uColOut']);
   const uBright = getU(progBright, ['uTex']), uBlur = getU(progBlur, ['uTex','uDir']), uComp = getU(progComp, ['uScene','uBloom','uBloomStrength']);
@@ -909,6 +936,7 @@
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.setAttribute('viewBox', '0 0 64 64');
     svg.classList.add('star-emblem');
+    if (a.id === 'antigravity') svg.classList.add('emblem-multicolor');
     svg.style.color = a.dotHex;
     svg.innerHTML = BRAND_SVGS[a.id] || BRAND_SVGS.codex;
     anchorContainer.appendChild(svg);
@@ -1305,6 +1333,8 @@
     if (config.hoverPart > 0) config.curHoverPart = config.hoverPart;
     config.curHoverAmt = lerp(config.curHoverAmt, config.hoverPart > 0 ? 1.0 : 0.0, k * 1.4);
     if (config.curHoverAmt < 0.01 && config.hoverPart === 0) config.curHoverPart = 0;
+    const drawerOpen = document.body.classList.contains('settings-open');
+    const drawerShiftX = drawerOpen ? 0.18 : 0.0;
     const focusIdx = config.focusedId ? visible.findIndex(x => x.id === config.focusedId) : -1;
     config.targetStageAngle = focusIdx < 0 ? 0.0 : ((focusIdx - (nVis - 1) * 0.5) * -0.22);
     config.stageAngle = lerp(config.stageAngle, config.targetStageAngle, k * 0.85);
@@ -1312,14 +1342,15 @@
 
     visible.forEach((a, idx) => {
       const pt = preset.pts[idx] || [0, 0];
-      let tgtX = pt[0], tgtY = pt[1] + config.offsetY, tgtScale = 1.0, tgtDim = 1.0;
+      let tgtX = pt[0] + drawerShiftX * 0.65, tgtY = pt[1] + config.offsetY, tgtScale = drawerOpen ? 0.92 : 1.0, tgtDim = 1.0;
       if (focusIdx >= 0) {
-        if (idx === focusIdx) { tgtX = 0.0; tgtY = 0.02 + config.offsetY - arcLift; tgtScale = 1.22; tgtDim = 1.10; }
+        if (idx === focusIdx) { tgtX = drawerShiftX; tgtY = 0.02 + config.offsetY - arcLift; tgtScale = drawerOpen ? 1.12 : 1.22; tgtDim = 1.10; }
         else {
           const others = visible.filter((_, j) => j !== focusIdx);
           const oIdx = others.indexOf(a);
           const side = nVis === 3 ? (oIdx === 0 ? -1.0 : 1.0) : (idx < focusIdx ? -1.0 : 1.0);
-          tgtX = side * 0.66; tgtY = 0.17 + config.offsetY + arcLift * 0.8; tgtScale = 0.55; tgtDim = 0.36;
+          const flankX = drawerOpen ? (side < 0 ? -0.34 : 0.72) : (side * 0.66);
+          tgtX = flankX; tgtY = (drawerOpen && side < 0 ? 0.24 : 0.17) + config.offsetY + arcLift * 0.8; tgtScale = 0.54; tgtDim = 0.38;
         }
       }
       a.posX = tgtX; a.posY = tgtY;
@@ -1411,7 +1442,7 @@
       gl.uniform1f(uStar.uFiveHProg, a.curFiveHProg);
       gl.uniform1f(uStar.uWeeklyProg, a.curWeeklyProg);
       gl.uniform1f(uStar.uFiveHKnown, a.curFiveHOrbKnown);
-      gl.uniform1f(uStar.uWeeklyKnown, a.curWeeklyOrbKnown); gl.uniform1i(uStar.uHoverPart, hPart); gl.uniform1f(uStar.uHoverAmt, hAmt);
+      gl.uniform1f(uStar.uWeeklyKnown, a.curWeeklyOrbKnown); gl.uniform1i(uStar.uHoverPart, hPart); gl.uniform1f(uStar.uHoverAmt, hAmt); gl.uniform1f(uStar.uPrismatic, a.id === 'antigravity' ? 1.0 : 0.0);
       gl.uniform1f(uStar.uIgnite, igniteNorm);
       gl.uniform1f(uStar.uRebirth, rebirthNorm);
       gl.uniform2f(uStar.uRot, config.rotX, config.rotY + config.stageAngle + a.phaseOffset * 0.4);

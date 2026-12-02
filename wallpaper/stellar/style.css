@@ -29,19 +29,21 @@
     transition: opacity 0.4s ease;
   }
   .star-emblem {
-    position: absolute; width: 32px; height: 32px; padding: 3px;
+    position: absolute; width: 34px; height: 34px; padding: 3px;
     transform: translate(-50%, -50%);
     background: none;
-    filter: drop-shadow(0 0 1.2px rgba(2, 6, 18, 0.88)) drop-shadow(0 0 9px currentColor);
-    opacity: 0.84; transition: opacity 0.35s ease;
+    filter: drop-shadow(0 0 2px rgba(2, 6, 18, 0.92)) drop-shadow(0 0 10px currentColor);
+    opacity: 0.90; transition: opacity 0.35s ease;
     will-change: transform, opacity;
   }
-  .star-emblem g, .star-emblem path {
-    stroke: rgba(255, 255, 255, 0.90);
+  .star-emblem:not(.emblem-multicolor) g,
+  .star-emblem:not(.emblem-multicolor) path {
+    stroke: rgba(255, 255, 255, 0.94);
   }
-  .star-emblem path[fill="currentColor"] {
-    fill: rgba(255, 255, 255, 0.88);
-    stroke: none;
+  .star-emblem.emblem-multicolor {
+    width: 36px; height: 36px;
+    filter: drop-shadow(0 0 2.5px rgba(2, 6, 18, 0.85)) drop-shadow(0 0 10px rgba(120, 170, 255, 0.55));
+    opacity: 0.96;
   }
 
   .hud-layer {
@@ -81,86 +83,6 @@
   }
   .chip-btn:hover { color: var(--text); border-color: rgba(255,255,255,0.28); }
   .chip-btn.active { color: var(--text); border-color: var(--border-active); background: rgba(110, 210, 255, 0.14); }
-
-  #eventToast {
-    position: absolute; top: 70px; left: 50%; transform: translate(-50%, -8px);
-    padding: 7px 16px; border-radius: 999px;
-    background: var(--glass-strong); border: 1px solid var(--border-active);
-    color: var(--text); font-size: 12px; opacity: 0; pointer-events: none; transition: opacity 0.35s ease, transform 0.35s ease;
-    white-space: nowrap;
-  }
-  #eventToast.show { opacity: 1; transform: translate(-50%, 0); }
-
-  /* =========================================================================
-     Bottom Minimalist Constellation Launch Dock (Agent Icons + Launch)
-     ========================================================================= */
-  .dock-zone {
-    position: absolute; bottom: 0; left: 50%; transform: translateX(-50%);
-    padding: 26px 24px 18px; pointer-events: auto;
-    display: flex; flex-direction: column; align-items: center; gap: 6px;
-  }
-  .dock-zone.auto-fade .launch-dock { opacity: 0.28; transform: translateY(6px); }
-  .dock-zone.auto-fade:hover .launch-dock { opacity: 1; transform: translateY(0); }
-
-  .launch-dock {
-    display: flex; align-items: center; gap: 8px; padding: 7px 11px;
-    border-radius: 20px; background: rgba(6, 10, 20, 0.62);
-    border: 1px solid rgba(175, 205, 245, 0.15);
-    box-shadow: 0 12px 34px rgba(0, 0, 0, 0.45);
-    transition: opacity 0.3s ease, transform 0.3s ease;
-  }
-  .dock-item {
-    position: relative; width: 42px; height: 42px; border-radius: 13px;
-    background: rgba(255, 255, 255, 0.035);
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    display: flex; align-items: center; justify-content: center;
-    cursor: pointer; transition: transform 0.22s ease, border-color 0.22s ease, background 0.22s ease;
-  }
-  .dock-item:hover {
-    transform: translateY(-4px) scale(1.06);
-    background: rgba(255, 255, 255, 0.08);
-    border-color: rgba(255, 255, 255, 0.28);
-  }
-  .dock-item.focused {
-    border-color: var(--item-color, #52e5ff);
-    background: rgba(255, 255, 255, 0.09);
-    box-shadow: 0 0 16px rgba(100, 200, 255, 0.18);
-  }
-  .dock-item svg { width: 21px; height: 21px; pointer-events: none; }
-  .dock-item .state-dot {
-    position: absolute; bottom: 3px; width: 4px; height: 4px; border-radius: 50%;
-    background: var(--item-color, #52e5ff);
-    box-shadow: 0 0 6px var(--item-color, #52e5ff);
-  }
-  .dock-item .state-dot.dormant { opacity: 0.3; box-shadow: none; }
-  .dock-item .state-dot.collapsed { background: #ff6b6b; box-shadow: 0 0 6px #ff6b6b; }
-  .dock-item .state-dot.unknown { background: #8c9bb8; box-shadow: none; }
-
-  /* Subtle hover tooltip & quick-launch badge */
-  .dock-item .tip {
-    position: absolute; bottom: calc(100% + 9px); left: 50%; transform: translateX(-50%) translateY(4px);
-    padding: 4px 9px; border-radius: 8px;
-    background: var(--glass-strong); border: 1px solid var(--border);
-    color: var(--text); font-size: 10.5px; white-space: nowrap;
-    opacity: 0; pointer-events: none; transition: opacity 0.18s, transform 0.18s;
-  }
-  .dock-item:hover .tip { opacity: 1; transform: translateX(-50%) translateY(0); }
-
-  .dock-item .launch-badge {
-    position: absolute; top: -5px; right: -5px; width: 16px; height: 16px;
-    border-radius: 50%; background: rgba(12, 20, 38, 0.94);
-    border: 1px solid rgba(190, 220, 255, 0.35);
-    color: #eef4ff; font-size: 9px; line-height: 14px; text-align: center;
-    opacity: 0; transform: scale(0.8); transition: all 0.18s ease;
-  }
-  .dock-item:hover .launch-badge { opacity: 1; transform: scale(1); }
-  .dock-item .launch-badge:hover { background: var(--item-color, #52e5ff); color: #020308; border-color: transparent; }
-
-  @keyframes dockPulse {
-    0% { box-shadow: 0 0 0 0 rgba(120, 220, 255, 0.65); }
-    100% { box-shadow: 0 0 0 18px rgba(120, 220, 255, 0); }
-  }
-  .dock-item.launching { animation: dockPulse 0.7s ease-out; }
 
   /* Star Detail Popover */
   .star-popover {
@@ -237,7 +159,7 @@ body:not(.show-summary) .top-left {display:none;} .top-left{pointer-events:none;
 
 /* Design-stage visual controls; independent of live telemetry. */
 body.show-summary .top-left {pointer-events:auto;}
-.drawer {max-height:calc(100vh - 72px);width:min(352px,calc(100vw - 36px));}
+.drawer {max-height:calc(100vh - 44px);width:min(306px,calc(100vw - 32px));padding:13px 15px;gap:6px;}
 .toggle-row {display:flex;gap:12px;flex-wrap:wrap;font-size:11px;color:var(--muted);}
 .toggle-row label {display:flex;align-items:center;gap:5px;cursor:pointer;}
 .toggle-row input {accent-color:var(--codex);}
@@ -264,14 +186,14 @@ body.show-summary .top-left {pointer-events:auto;}
 
 .top-left {
   left: auto; right: 24px; top: 20px;
-  width: min(324px, calc(100vw - 24px));
+  width: min(344px, calc(100vw - 24px));
   padding: 9px 10px; border: 1px solid var(--border); border-radius: 12px; background: var(--glass);
 }
 .top-left[hidden] { display: none; }
 body[data-demo="true"] .demo-badge { display: block; color: var(--codex); font-size: 11px; padding: 3px 6px; }
 .summary-head, .agent-line {
   display: grid;
-  grid-template-columns: minmax(64px, 1.3fr) repeat(2,minmax(0,.8fr)) minmax(0,1.2fr);
+  grid-template-columns: minmax(92px, 1.48fr) repeat(2,minmax(0,.78fr)) minmax(0,1.15fr);
   gap: 6px;
   align-items: center;
   text-align: right; padding: 4px 6px;
@@ -294,7 +216,7 @@ body[data-demo="true"] .demo-badge { display: block; color: var(--codex); font-s
 .pop-cell strong { display: block; margin-top: 3px; font-size: 16px; }
 @media (max-width: 600px) {
   .top-left { right: 12px; top: 12px; }
-  .star-popover { right: 12px; bottom: 12px; width: min(324px, calc(100vw - 24px)); }
+  .star-popover { right: 12px; bottom: 12px; width: min(344px, calc(100vw - 24px)); }
 }
 
 /* The desktop web view can expose the full physical viewport at 100% zoom.
@@ -339,3 +261,11 @@ body[data-wallpaper-engine='true'] .browser-preview-hint { display: none; }
 
 /* Native wallpaper settings are a temporary preview opened only by the tray. */
 .browser-preview-hint{font-size:11px;color:var(--muted);line-height:1.5;margin:0;}
+
+/* Compact drawer tuning for 1080p single-screen fit */
+.drawer h2 { font-size: 16px; margin-bottom: 2px; }
+.drawer h3 { font-size: 11px; margin-top: 3px; padding-top: 7px; }
+.drawer .ctrl { gap: 3px; }
+.drawer .seg-btn { padding: 5px 4px; font-size: 10.5px; }
+.drawer .agent-slots { gap: 5px; }
+.drawer .slot-hint { font-size: 10.5px; line-height: 1.35; }
