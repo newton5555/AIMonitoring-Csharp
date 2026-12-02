@@ -320,6 +320,7 @@
   uniform vec3 uNebLeft;
   uniform vec3 uNebRight;
   uniform vec3 uNebBottom;
+  uniform float uPreDither;
   ${GLSL_COMMON}
   float hash21(vec2 p) {
     p = fract(p * vec2(234.34, 435.345)); p += dot(p, p + 34.23); return fract(p.x * p.y);
@@ -344,6 +345,11 @@
         float twinkle = 0.68 + 0.32 * sin(uTime * (0.9 + fract(h * 31.0) * 1.7) + h * 60.0);
         col += vec3(0.84, 0.90, 1.0) * smoothstep(0.08, 0.0, d) * twinkle * (i == 0 ? 0.42 : 0.22);
       }
+    }
+    if (uPreDither > 0.5) {
+      float d1 = hash21(gl_FragCoord.xy);
+      float d2 = hash21(gl_FragCoord.xy + vec2(17.3, 31.7));
+      col = max(col + (d1 + d2 - 1.0) * (0.85 / 255.0), 0.0);
     }
     fragColor = vec4(col, 1.0);
   }`;
@@ -562,7 +568,7 @@
       col += uColCore * sw * 0.85;
     }
 
-    float edgeMask = smoothstep(0.74, 0.30, distCenter);
+    float edgeMask = smoothstep(0.75, 0.16, distCenter); edgeMask *= edgeMask;
     float angGlow = gyroid(vec3(uv * 3.5, uTime * 0.08)) * 0.12 + 0.88;
     col += mix(uColOut, uColMid, 0.28) * exp(-distCenter * 4.8) * (0.045 + 0.085 * uFiveH) * (0.3 + 0.7 * uWeekly) * angGlow * edgeMask * uDimFactor;
 
@@ -788,7 +794,12 @@
 
   const BRIGHT_FS = `#version 300 es
   precision highp float; precision highp int; in vec2 vUv; out vec4 fragColor; uniform sampler2D uTex;
-  void main() { vec3 c = texture(uTex, vUv).rgb; fragColor = vec4(c * smoothstep(0.38, 0.92, dot(c, vec3(0.2126, 0.7152, 0.0722))), 1.0); }`;
+  void main() {
+    vec3 c = texture(uTex, vUv).rgb;
+    float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    float knee = lum > 1.0 ? (1.0 + (lum - 1.0) * 0.35) / lum : 1.0;
+    fragColor = vec4(c * knee * smoothstep(0.38, 0.92, lum), 1.0);
+  }`;
 
   const BLUR_FS = `#version 300 es
   precision highp float; precision highp int; in vec2 vUv; out vec4 fragColor; uniform sampler2D uTex; uniform vec2 uDir;
@@ -831,7 +842,7 @@
   }
 
   const getU = (p, ns) => Object.fromEntries(ns.map(n => [n, gl.getUniformLocation(p, n)]));
-  const uBg = getU(progBg, ['uRes','uTime','uNebLeft','uNebRight','uNebBottom']);
+  const uBg = getU(progBg, ['uRes','uTime','uNebLeft','uNebRight','uNebBottom','uPreDither']);
   const uStar = getU(progStar, ['uRes','uTime','uStarOffset','uStarScale','uDimFactor','uWeekly','uFiveH','uTokens','uRate','uFlowSpeed','uUnknown','uFiveHProg','uWeeklyProg','uFiveHKnown','uWeeklyKnown','uHoverPart','uHoverAmt','uPrismatic','uIgnite','uRebirth','uRot','uMouse','uMouseActive','uMouseSign','uColCore','uColMid','uColOut','uSteps']);
   const uRib = getU(progRib, ['uRes','uTime','uStarOffset','uStarScale','uDimFactor','uWeekly','uFiveH','uFlowSpeed','uUnknown','uHoverPart','uHoverAmt','uIgnite','uRebirth','uRot','uMouse','uMouseActive','uMouseSign','uColCore','uColMid','uColOut']);
   const uPart = getU(progPart, ['uRes','uTime','uStarOffset','uStarScale','uDimFactor','uWeekly','uFiveH','uTokens','uWeekTokens','uRate','uFlowSpeed','uUnknown','uHoverPart','uHoverAmt','uDailyDissipate','uRot','uMouse','uMouseActive','uMouseSign','uDpr','uColCore','uColMid','uColOut']);
@@ -883,18 +894,55 @@
   gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
   gl.bindVertexArray(null);
 
-  function createFBO(w, h) {
+  // Probe safe 16-bit half-float FBO support (eliminates 8-bit dark-sky color banding & preserves HDR detail)
+  let useHalfFloatFBO = (() => {
+    while (gl.getError() !== gl.NO_ERROR) {}
+    const ext = gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float');
+    if (!ext) return false;
+    gl.getExtension('EXT_float_blend');
+    const tTex = gl.createTexture();
+    const tFbo = gl.createFramebuffer();
+    let ok = false;
+    try {
+      gl.bindTexture(gl.TEXTURE_2D, tTex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, 2, 2, 0, gl.RGBA, gl.HALF_FLOAT, null);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, tFbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tTex, 0);
+      ok = (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE) && (gl.getError() === gl.NO_ERROR);
+    } catch (_) { ok = false; }
+    while (gl.getError() !== gl.NO_ERROR) {}
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.deleteFramebuffer(tFbo);
+    gl.deleteTexture(tTex);
+    return ok;
+  })();
+
+  function createFBO(w, h, halfFloat) {
     const tex = gl.createTexture();
+    const fbo = gl.createFramebuffer();
     gl.bindTexture(gl.TEXTURE_2D, tex);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    if (halfFloat) {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
+    } else {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    }
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    const fbo = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
-    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw Error('Framebuffer allocation failed');
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE || gl.getError() !== gl.NO_ERROR) {
+      while (gl.getError() !== gl.NO_ERROR) {}
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.deleteFramebuffer(fbo);
+      gl.deleteTexture(tex);
+      throw Error('Framebuffer allocation failed');
+    }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     return { fbo, tex, w, h };
   }
@@ -909,6 +957,23 @@
     ultra: { scale: 1.00, maxDpr: 2.0, steps: 38, strands: 60, particles: 7200 }
   };
 
+  function allocateFBOs(w, h) {
+    destroyFBO(fboScene); destroyFBO(fboBloomA); destroyFBO(fboBloomB);
+    fboScene = fboBloomA = fboBloomB = null;
+    try {
+      fboScene = createFBO(w, h, useHalfFloatFBO);
+      fboBloomA = createFBO(Math.max(2, w >> 1), Math.max(2, h >> 1), useHalfFloatFBO);
+      fboBloomB = createFBO(Math.max(2, w >> 1), Math.max(2, h >> 1), useHalfFloatFBO);
+    } catch (err) {
+      if (!useHalfFloatFBO) throw err;
+      useHalfFloatFBO = false;
+      destroyFBO(fboScene); destroyFBO(fboBloomA); destroyFBO(fboBloomB);
+      fboScene = createFBO(w, h, false);
+      fboBloomA = createFBO(Math.max(2, w >> 1), Math.max(2, h >> 1), false);
+      fboBloomB = createFBO(Math.max(2, w >> 1), Math.max(2, h >> 1), false);
+    }
+  }
+
   function resize() {
     const cw = Math.max(1, canvas.clientWidth || window.innerWidth || 1280);
     const ch = Math.max(1, canvas.clientHeight || window.innerHeight || 720);
@@ -919,11 +984,8 @@
     renderW = Math.max(2, Math.floor(cw * renderDpr * q.scale));
     renderH = Math.max(2, Math.floor(ch * renderDpr * q.scale));
     canvas.width = renderW; canvas.height = renderH;
-    destroyFBO(fboScene); destroyFBO(fboBloomA); destroyFBO(fboBloomB);
-    fboScene = createFBO(renderW, renderH);
-    fboBloomA = createFBO(Math.max(2, renderW >> 1), Math.max(2, renderH >> 1));
-    fboBloomB = createFBO(Math.max(2, renderW >> 1), Math.max(2, renderH >> 1));
-    document.getElementById('resReadout').textContent = `Canvas: ${renderW}×${renderH}`;
+    allocateFBOs(renderW, renderH);
+    document.getElementById('resReadout').textContent = `Canvas: ${renderW}×${renderH} (${useHalfFloatFBO ? '16F' : '8b'})`;
   }
   window.addEventListener('resize', resize);
   if (typeof ResizeObserver !== 'undefined') new ResizeObserver(resize).observe(canvas);
@@ -1408,6 +1470,7 @@
     gl.uniform3f(uBg.uNebRight, rPal[0] * 0.6, rPal[1] * 0.6, rPal[2] * 0.6);
     const bPal = nVis >= 3 ? (visible[2]?.palette.outer ?? quietNebula) : [ (lPal[0]+rPal[0])*0.5, (lPal[1]+rPal[1])*0.5, (lPal[2]+rPal[2])*0.5 ];
     gl.uniform3f(uBg.uNebBottom, bPal[0] * 0.55, bPal[1] * 0.55, bPal[2] * 0.55);
+    gl.uniform1f(uBg.uPreDither, useHalfFloatFBO ? 0.0 : 1.0);
     gl.bindVertexArray(emptyVao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
