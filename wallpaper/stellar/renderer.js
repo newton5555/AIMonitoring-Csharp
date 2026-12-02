@@ -682,15 +682,25 @@
     vec2 perp = (len > 0.00001) ? vec2(-dir.y, dir.x) / len : vec2(0.0, 1.0);
     float aspect = uRes.x / uRes.y;
     vec2 aspectFix = (aspect > 1.0) ? vec2(1.0 / aspect, 1.0) : vec2(1.0, aspect);
+    float rank = fract(floor(sid * 60.0 + 0.5) * 0.61803398875);
+    float fiveQuota = clamp(uFiveH, 0.0, 1.0);
+    float activeSpan = fiveQuota * 1.12;
+    float strandActive = (fiveQuota <= 0.005) ? 0.0 : smoothstep(activeSpan, activeSpan - 0.12, rank);
     float magHi = (uHoverPart == 2) ? uHoverAmt : 0.0;
-    float pulse = pow(0.5 + 0.5 * sin((t * 6.28318 * 1.5) - animT * (1.35 + seed * 1.1 + 1.8 * magHi) + seed * 24.0), 3.0);
+    float activeHover = magHi * strandActive;
+    float ghostHover = magHi * (1.0 - strandActive);
+    float pulse = pow(0.5 + 0.5 * sin((t * 6.28318 * 1.5) - animT * (1.35 + seed * 1.1 + 1.8 * activeHover) + seed * 24.0), 3.0);
     float burst = (uIgnite > 0.0 ? exp(-uIgnite * 2.5) * 0.7 : 0.0) + (uRebirth > 0.3 ? sin(uRebirth * 3.14159) * 0.8 : 0.0);
     float taper = sin(t * 3.14159265);
-    float width = (0.0020 + 0.0036 * clamp(pulse + burst, 0.0, 1.2) + 0.0028 * magHi) * (0.35 + 0.65 * taper) * clamp(4.8 / max(camZ0, 1.5), 0.45, 1.35) * uStarScale;
+    float strandScale = mix(0.52, 1.0, strandActive);
+    float width = (0.0018 + 0.0036 * clamp(pulse * mix(0.25, 1.0, strandActive) + burst, 0.0, 1.2) + 0.0030 * activeHover) * strandScale * (0.35 + 0.65 * taper) * clamp(4.8 / max(camZ0, 1.5), 0.45, 1.35) * uStarScale;
     gl_Position = vec4(ndc0 + perp * aspectFix * side * width, 0.0, 1.0);
     vSide = side;
-    vEnergy = clamp(pulse + burst * 0.6 + 0.70 * magHi, 0.0, 1.0);
-    vAlpha = taper * clamp(1.32 - (camZ0 - 4.0) * 0.26, 0.16, 1.15) * (0.12 + 0.88 * uFiveH + burst * 0.45 + 0.75 * magHi) * (0.16 + 0.84 * smoothstep(0.02, 0.25, uWeekly)) * (1.0 - 0.35 * uUnknown) * uDimFactor;
+    float activeEnergy = clamp(pulse + burst * 0.6 + 0.72 * activeHover, 0.0, 1.0);
+    vEnergy = mix(0.08 * pulse, activeEnergy, strandActive);
+    float restAlpha = mix(0.055, 0.32 + 0.68 * fiveQuota, strandActive);
+    float hoverAlpha = 0.88 * activeHover + 0.06 * ghostHover;
+    vAlpha = taper * clamp(1.32 - (camZ0 - 4.0) * 0.26, 0.16, 1.15) * (restAlpha + burst * 0.45 * mix(0.35, 1.0, strandActive) + hoverAlpha) * (0.16 + 0.84 * smoothstep(0.02, 0.25, uWeekly)) * (1.0 - 0.35 * uUnknown) * uDimFactor;
   }`;
 
   const RIBBON_FS = `#version 300 es
