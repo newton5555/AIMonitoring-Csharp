@@ -37,7 +37,8 @@ try
     File.WriteAllText(Path.Combine(quotaHome, "mode"), "success");
     var quotaExe = Path.GetFullPath(args[1]);
     // Only the existing synthetic quota probe apphost is accepted here.
-    Require(Path.GetFileNameWithoutExtension(quotaExe) == "AIMonitoring.Quota.Probe", "Expected synthetic quota probe apphost.");
+    var quotaAppHost = OperatingSystem.IsWindows() ? "AIMonitoring.Quota.Probe.exe" : "AIMonitoring.Quota.Probe";
+    Require(Path.GetFileName(quotaExe) == quotaAppHost, "Expected synthetic quota probe apphost.");
     var project = Path.Combine(dir, "claude", "projects", "fixture");
     Directory.CreateDirectory(project);
     File.WriteAllText(Path.Combine(project, "session.jsonl"), JsonSerializer.Serialize(new
