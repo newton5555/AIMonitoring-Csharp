@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using AIMonitoring.Core;
+using AIMonitoring.Processes;
 
 namespace AIMonitoring.Subscriptions.Antigravity;
 
@@ -33,13 +34,15 @@ public sealed class GeminiHeadlessQuotaSource(string? executable, TimeProvider? 
             throw new GeminiHeadlessNotInstalledException();
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
         budget.CancelAfter(TimeSpan.FromSeconds(25));
+        string? workingDirectory = null;
         try
         {
+            workingDirectory = Directory.CreateTempSubdirectory("aimonitoring-agy-").FullName;
             // The official changelog introduced non-interactive read-only slash commands in 1.1.11.
             // Never send /usage as a prompt to an older or unrecognized executable version.
-            var version = await RunAsync(path, home, ["--version"], budget.Token).ConfigureAwait(false);
+            var version = await RunAsync(path, workingDirectory, ["--version"], budget.Token).ConfigureAwait(false);
             if (!SupportsReadOnlyUsage(version)) throw new GeminiHeadlessUnsupportedVersionException();
-            var json = await RunAsync(path, home, ["--print", "/usage", "--output-format", "json",
+            var json = await RunAsync(path, workingDirectory, ["--print", "/usage", "--output-format", "json",
                 "--print-timeout", "15s", "--settings", SessionSettings], budget.Token).ConfigureAwait(false);
             using var doc = JsonDocument.Parse(json);
             return Parse(doc.RootElement, (clock ?? TimeProvider.System).GetUtcNow())
@@ -48,6 +51,14 @@ public sealed class GeminiHeadlessQuotaSource(string? executable, TimeProvider? 
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new GeminiHeadlessQueryException(); }
         catch (Exception ex) when (ex is JsonException or IOException or System.ComponentModel.Win32Exception)
         { throw new GeminiHeadlessQueryException(); }
+        finally
+        {
+            if (workingDirectory is not null)
+            {
+                try { Directory.Delete(workingDirectory, recursive: false); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            }
+        }
     }
 
     public static bool SupportsReadOnlyUsage(string version) =>
@@ -112,17 +123,20 @@ public sealed class GeminiHeadlessQuotaSource(string? executable, TimeProvider? 
             value.ValueKind == JsonValueKind.Object;
     }
 
-    private static async Task<string> RunAsync(string executable, string home, string[] args, CancellationToken ct)
+    private static async Task<string> RunAsync(string executable, string workingDirectory, string[] args, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         var start = new ProcessStartInfo(executable)
         {
-            WorkingDirectory = home, UseShellExecute = false, CreateNoWindow = true,
+            WorkingDirectory = workingDirectory, UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
             StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8
         };
+        // Scheduled quota reads should not trigger a CLI update.
+        start.Environment["AGY_CLI_DISABLE_AUTO_UPDATE"] = "true";
         foreach (var arg in args) start.ArgumentList.Add(arg);
         using var process = Process.Start(start) ?? throw new GeminiHeadlessQueryException();
+        using var job = QuotaProcessJob.TryAttach(process);
         try
         {
             process.StandardInput.Close();

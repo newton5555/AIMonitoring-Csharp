@@ -20,7 +20,7 @@ public sealed class CodexSessionTests : IDisposable
         JsonSerializer.Serialize(new { type = "event_msg", timestamp = time, payload = new { type } });
 
     [Fact]
-    public void LatestBoundaryWinsAndOldOpenTurnsStayUnknown()
+    public void LatestBoundaryWinsAndOldOpenTurnsBecomeIdle()
     {
         Write("a", [Meta("a"), Event("task_complete", Now.AddMinutes(-1)), Event("task_started", Now.AddSeconds(-5))]);
         Write("b", [Meta("b"), Event("task_complete", Now.AddMinutes(-1))]);
@@ -32,11 +32,41 @@ public sealed class CodexSessionTests : IDisposable
         var sessions = scan.Sessions.ToDictionary(x => x.SessionId);
         Assert.Equal(SessionActivity.Working, sessions["a"].Activity);
         Assert.Equal(SessionActivity.NeedsUser, sessions["b"].Activity);
-        Assert.Equal(SessionActivity.Unknown, sessions["c"].Activity);
+        Assert.Equal(SessionActivity.Idle, sessions["c"].Activity);
         Assert.Equal(SessionActivity.Idle, sessions["d"].Activity);
         Assert.Equal(SessionActivity.Idle, sessions["e"].Activity);
         Assert.False(sessions.ContainsKey("f"));
         Assert.Equal(6, scan.Coverage.DiscoveredFiles);
+    }
+
+    [Fact]
+    public void ProgressKeepsOpenTurnsAliveButDoesNotOverrideCompletion()
+    {
+        var large = JsonSerializer.Serialize(new { type = "ignored", data = new string('x', 1100000) });
+        Write("active", [Meta("active"), Event("task_started", Now.AddMinutes(-30)), large,
+            Event("token_count", Now.AddMinutes(-1))]);
+        Write("done", [Meta("done"), Event("task_started", Now.AddMinutes(-30)),
+            Event("task_complete", Now.AddMinutes(-21)), Event("token_count", Now.AddMinutes(-1))]);
+        var sessions = new CodexSessionScanner().Scan(Home, Now).Sessions.ToDictionary(x => x.SessionId);
+        Assert.Equal(SessionActivity.Working, sessions["active"].Activity);
+        Assert.Equal(SessionActivity.Idle, sessions["done"].Activity);
+    }
+
+    [Theory]
+    [InlineData("event_msg", "item_completed", "active", SessionActivity.Working)]
+    [InlineData("token_usage_record", null, "active", SessionActivity.Working)]
+    [InlineData("token_usage_record", null, "another", SessionActivity.Idle)]
+    public void TaggedProgressCrossesUntaggedUserMessages(string type, string? subtype, string progressTurn,
+        SessionActivity expected)
+    {
+        var start = JsonSerializer.Serialize(new { type = "event_msg", timestamp = Now.AddMinutes(-25),
+            payload = new { type = "task_started", turn_id = "active" } });
+        var user = JsonSerializer.Serialize(new { type = "response_item", timestamp = Now.AddMinutes(-24),
+            payload = new { type = "message", role = "user" } });
+        var progress = JsonSerializer.Serialize(new { type, timestamp = Now.AddMinutes(-1),
+            turn_id = progressTurn, payload = new { type = subtype } });
+        Write("active", [Meta("active"), start, user, user, progress]);
+        Assert.Equal(expected, Assert.Single(new CodexSessionScanner().Scan(Home, Now).Sessions).Activity);
     }
 
     [Fact]

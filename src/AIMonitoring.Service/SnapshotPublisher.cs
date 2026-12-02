@@ -142,7 +142,9 @@ public sealed class SnapshotPublisher(IMonitoringReader reader, ConsumptionStati
             var activity = sessionHealth.State != "fresh" || s is null ? SessionActivity.Unknown :
                 s.Sessions.Any(x => x.Activity == SessionActivity.Working) ? SessionActivity.Working :
                 s.Sessions.Any(x => x.Activity == SessionActivity.NeedsUser) ? SessionActivity.NeedsUser :
-                s.Sessions.Any(x => x.Activity == SessionActivity.Unknown) ? SessionActivity.Unknown : SessionActivity.Idle;
+                s.Sessions.Any(x => x.Activity == SessionActivity.Idle) ||
+                (s.Sessions.IsEmpty && s.Coverage is { FailedFiles: 0, DeferredFiles: 0 })
+                    ? SessionActivity.Idle : SessionActivity.Unknown;
             agents.Add(new(provider, activity, s?.Sessions.Length, s?.Sessions.Count(x => x.Activity == SessionActivity.Working),
                 s?.Sessions.Count(x => x.Activity == SessionActivity.NeedsUser),
                 sessionHealth, consumptionHealth,

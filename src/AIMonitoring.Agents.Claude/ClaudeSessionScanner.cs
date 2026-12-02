@@ -12,7 +12,8 @@ public sealed record ClaudeSessionScan(ImmutableArray<AgentSession> Sessions, Ag
 /// infer a project path from ambiguous directory names, or map a PID to a session.</summary>
 public sealed class ClaudeSessionScanner
 {
-    private const int TailLimit = 1024 * 1024;
+    private const int InitialTailLimit = 1024 * 1024;
+    private const int TailLimit = 4 * InitialTailLimit;
     public ClaudeSessionScan Scan(string claudeHome, DateTimeOffset now, int limit = 120,
         CancellationToken cancellationToken = default)
     {
@@ -67,7 +68,18 @@ public sealed class ClaudeSessionScanner
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read,
             FileShare.ReadWrite | FileShare.Delete, 64 * 1024);
         var size = stream.Length;
-        var start = Math.Max(0, size - TailLimit);
+        var fileSession = Path.GetFileNameWithoutExtension(path);
+        for (var window = InitialTailLimit; ; window *= 2)
+        {
+            var (session, resolved) = ReadTail(stream, size, window, fileSession, now, ct);
+            if (resolved || size <= window || window == TailLimit) return session;
+        }
+    }
+
+    private static (AgentSession? Session, bool Resolved) ReadTail(
+        FileStream stream, long size, int window, string fileSession, DateTimeOffset now, CancellationToken ct)
+    {
+        var start = Math.Max(0, size - window);
         var tail = new byte[(int)(size - start)];
         stream.Position = start;
         stream.ReadExactly(tail);
@@ -75,7 +87,8 @@ public sealed class ClaudeSessionScanner
         DateTimeOffset? at = null;
         var activity = SessionActivity.Unknown;
         var boundary = false;
-        var invalidTail = tail.Length > 0 && tail[^1] != (byte)'\n';
+        var invalidTail = false;
+        DateTimeOffset? progressAt = null;
         var last = Array.LastIndexOf(tail, (byte)'\n');
         while (last >= 0)
         {
@@ -94,10 +107,13 @@ public sealed class ClaudeSessionScanner
                 var id = Text(row, "sessionId");
                 if (string.IsNullOrWhiteSpace(id)) continue;
                 // Only main transcript records matching its filename are accepted.
-                if (!string.Equals(id, Path.GetFileNameWithoutExtension(path), StringComparison.OrdinalIgnoreCase)) continue;
+                if (!string.Equals(id, fileSession, StringComparison.OrdinalIgnoreCase)) continue;
                 session ??= id;
                 project ??= Text(row, "cwd");
-                if (!boundary && Text(row, "type") is "user" or "assistant")
+                var type = Text(row, "type");
+                var apiError = Property(row, "isApiErrorMessage").ValueKind == JsonValueKind.True ||
+                    (type == "system" && Text(row, "subtype") == "api_error");
+                if (!boundary && (type is "user" or "assistant" || apiError))
                 {
                     boundary = true;
                     if (DateTimeOffset.TryParse(Text(row, "timestamp"), CultureInfo.InvariantCulture,
@@ -105,22 +121,35 @@ public sealed class ClaudeSessionScanner
                     {
                         at = stamp;
                         var age = now - stamp;
-                        if (!invalidTail && Property(row, "isApiErrorMessage").ValueKind != JsonValueKind.True)
+                        if (!invalidTail)
                         {
                             var stop = Text(Property(row, "message"), "stop_reason");
                             var done = Text(row, "type") == "assistant" && stop is "end_turn" or "stop_sequence" or "stop";
-                            activity = done
+                            if (!done && !apiError && progressAt is { } progressStamp && progressStamp > stamp)
+                            {
+                                at = progressStamp;
+                                age = now - progressStamp;
+                            }
+                            activity = apiError
+                                ? age > TimeSpan.FromMinutes(20) ? SessionActivity.Idle : SessionActivity.Unknown
+                                : done
                                 ? age <= TimeSpan.FromMinutes(20) ? SessionActivity.NeedsUser : SessionActivity.Idle
-                                : age <= TimeSpan.FromMinutes(5) ? SessionActivity.Working : SessionActivity.Unknown;
+                                : age <= TimeSpan.FromMinutes(5) ? SessionActivity.Working
+                                    : age > TimeSpan.FromMinutes(20) ? SessionActivity.Idle : SessionActivity.Unknown;
                         }
                     }
                 }
+                if (!boundary && type is "progress" or "api-request" or "tools-used" &&
+                    DateTimeOffset.TryParse(Text(row, "timestamp"), CultureInfo.InvariantCulture,
+                        DateTimeStyles.AssumeUniversal, out var progressTime) && progressTime <= now &&
+                    (progressAt is null || progressTime > progressAt))
+                    progressAt = progressTime;
                 if (boundary && project is not null) break;
             }
             catch (JsonException) { if (!boundary) invalidTail = true; }
         }
-        return session is null ? null : new AgentSession(session, project, activity)
-        { Kind = AgentSessionKind.Interactive, LastActivityAt = at };
+        return (session is null ? null : new AgentSession(session, project, activity)
+        { Kind = AgentSessionKind.Interactive, LastActivityAt = at }, boundary || invalidTail);
     }
     private static JsonElement Property(JsonElement root, string name) =>
         root.ValueKind == JsonValueKind.Object && root.TryGetProperty(name, out var value) ? value : default;

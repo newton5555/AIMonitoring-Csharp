@@ -9,7 +9,14 @@ internal static class Program
 {
     private static async Task<int> Main(string[] args)
     {
-        if (args is ["app-server", "--listen", "stdio://"])
+        if (args is ["job-descendant"])
+        {
+            await Task.Delay(TimeSpan.FromSeconds(25));
+            return 0;
+        }
+
+        if (args is ["-c", "features.plugins=false", "-c", "features.remote_plugin=false",
+            "-c", "features.apps=false", "app-server", "--listen", "stdio://"])
             return await RunChildAsync();
 
         var executable = Path.Combine(AppContext.BaseDirectory,
@@ -37,6 +44,8 @@ internal static class Program
             await VerifyFailure<CodexQuotaProtocolException>(root, executable, "malformed");
             await VerifyFailure<CodexQuotaProtocolException>(root, executable, "oversized");
             await VerifyFailure<CodexQuotaProtocolException>(root, executable, "eof");
+            if (OperatingSystem.IsWindows())
+                await VerifyFailure<TimeoutException>(root, executable, "parent-first", TimeSpan.FromSeconds(3));
             await VerifyFailure<TimeoutException>(root, executable, "timeout", TimeSpan.FromSeconds(3));
             var cancelledHome = Setup(root, "cancel", "timeout");
             using var cancel = new CancellationTokenSource();
@@ -79,6 +88,19 @@ internal static class Program
         }
         catch (T) { }
         AssertExited(home);
+        if (mode == "parent-first")
+        {
+            var descendant = Path.Combine(home, "descendant-pid");
+            Require(File.Exists(descendant), "Probe did not start a descendant.");
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            var pid = int.Parse(File.ReadAllText(descendant), CultureInfo.InvariantCulture);
+            try
+            {
+                using var child = Process.GetProcessById(pid);
+                await child.WaitForExitAsync(deadline.Token);
+            }
+            catch (ArgumentException) { }
+        }
         Console.WriteLine(JsonSerializer.Serialize(new { scenario = mode, elapsedMs = sw.Elapsed.TotalMilliseconds }));
     }
 
@@ -103,6 +125,18 @@ internal static class Program
         await ExpectMethod("initialized", null);
         await ExpectMethod("account/rateLimits/read", 2);
         File.WriteAllText(Path.Combine(home, "ready"), "");
+        if (mode == "parent-first")
+        {
+            var start = new ProcessStartInfo(Environment.ProcessPath!)
+            {
+                UseShellExecute = false, CreateNoWindow = true,
+                RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true
+            };
+            start.ArgumentList.Add("job-descendant");
+            using var child = Process.Start(start) ?? throw new InvalidOperationException("Descendant did not start.");
+            File.WriteAllText(Path.Combine(home, "descendant-pid"), child.Id.ToString(CultureInfo.InvariantCulture));
+            return 0;
+        }
         if (mode == "eof") return 0;
         if (mode == "timeout") await Task.Delay(Timeout.InfiniteTimeSpan);
         else if (mode == "rpc-error") Console.WriteLine("""{"id":2,"error":{"code":-32000,"message":"synthetic"}}""");

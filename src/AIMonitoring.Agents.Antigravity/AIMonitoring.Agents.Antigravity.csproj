@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <ProjectReference Include="../AIMonitoring.Agents/AIMonitoring.Agents.csproj" />
     <ProjectReference Include="../AIMonitoring.Storage/AIMonitoring.Storage.csproj" />
   </ItemGroup>
 </Project>

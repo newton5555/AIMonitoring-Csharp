@@ -37,14 +37,15 @@ public sealed class ClaudeSessionTests : IDisposable
     }
 
     [Fact]
-    public void PartialAndMalformedTailNeverReportStaleCompletion()
+    public void PartialTailUsesPreviousBoundaryButMalformedCompleteLineDoesNot()
     {
         var path = Write("partial", [Row("partial","assistant","end_turn")]);
         File.AppendAllText(path, "{");
         Write("bad", [Row("bad","assistant","end_turn"), "broken"]);
         var result = new ClaudeSessionScanner().Scan(_home, Now);
         Assert.Equal(2, result.Sessions.Length);
-        Assert.All(result.Sessions, s => Assert.Equal(SessionActivity.Unknown, s.Activity));
+        Assert.Equal(SessionActivity.NeedsUser, result.Sessions.Single(s => s.SessionId == "partial").Activity);
+        Assert.Equal(SessionActivity.Unknown, result.Sessions.Single(s => s.SessionId == "bad").Activity);
     }
 
     [Fact]

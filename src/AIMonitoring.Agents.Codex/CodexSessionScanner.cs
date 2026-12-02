@@ -14,7 +14,8 @@ public sealed record CodexSessionScan(ImmutableArray<AgentSession> Sessions, Age
 public sealed class CodexSessionScanner
 {
     private const int HeadLimit = 2 * 1024 * 1024;
-    private const int TailLimit = 1024 * 1024;
+    private const int InitialTailLimit = 1024 * 1024;
+    private const int TailLimit = 4 * InitialTailLimit;
 
     public CodexSessionScan Scan(string codexHome, DateTimeOffset now, int limit = 120,
         CancellationToken cancellationToken = default)
@@ -84,7 +85,18 @@ public sealed class CodexSessionScanner
         var kind = Kind(payload);
         if (kind != AgentSessionKind.Interactive) return null;
 
-        var tailStart = Math.Max(0, size - TailLimit);
+        for (var window = InitialTailLimit; ; window *= 2)
+        {
+            var (activity, at, resolved) = ReadTail(stream, size, window, now, ct);
+            if (resolved || size <= window || window == TailLimit)
+                return new AgentSession(id, Text(payload, "cwd"), activity) { Kind = kind, LastActivityAt = at };
+        }
+    }
+
+    private static (SessionActivity Activity, DateTimeOffset? At, bool Resolved) ReadTail(
+        FileStream stream, long size, int window, DateTimeOffset now, CancellationToken ct)
+    {
+        var tailStart = Math.Max(0, size - window);
         stream.Position = tailStart;
         var tail = new byte[(int)(size - tailStart)];
         stream.ReadExactly(tail);
@@ -94,8 +106,12 @@ public sealed class CodexSessionScanner
         // A corrupt complete record makes evidence unknown instead of falling
         // back to a potentially stale completed turn.
         var last = Array.LastIndexOf(tail, (byte)'\n');
+        var resolved = false;
         var activity = SessionActivity.Unknown;
         DateTimeOffset? at = null;
+        DateTimeOffset? untaggedProgress = null;
+        DateTimeOffset? untaggedUserAt = null;
+        var progressByTurn = new Dictionary<string, DateTimeOffset>(StringComparer.Ordinal);
         while (last >= 0)
         {
             ct.ThrowIfCancellationRequested();
@@ -112,32 +128,77 @@ public sealed class CodexSessionScanner
                     var body = Property(root, "payload");
                     var type = Text(root, "type");
                     var sub = Text(body, "type");
+                    var turnId = Text(body, "turn_id") ?? Text(body, "turnId") ?? Text(root, "turn_id") ?? Text(root, "turnId");
+                    var progress = type == "token_usage_record" && turnId is not null || (type == "event_msg" && sub is "token_count" or "item_completed") ||
+                        (type == "response_item" && sub is "function_call" or "function_call_output" or
+                            "custom_tool_call" or "custom_tool_call_output" or "reasoning") ||
+                        (type == "response_item" && sub == "message" && Text(body, "role") == "assistant");
                     var finished = type == "event_msg" && sub is "task_complete" or "turn/completed";
                     var interrupted = type == "event_msg" && sub is "turn_aborted" or "task_aborted" or "turn/aborted";
                     var started = type == "event_msg" && (sub is "task_started" or "turn/started" or "user_message" ||
                         sub?.EndsWith("/task_started", StringComparison.Ordinal) == true ||
                         sub?.EndsWith("/user_message", StringComparison.Ordinal) == true) ||
                         type == "response_item" && sub == "message" && Text(body, "role") == "user";
+                    var parsed = DateTimeOffset.TryParse(Text(root, "timestamp"), CultureInfo.InvariantCulture,
+                        DateTimeStyles.AssumeUniversal, out var stamp) && stamp <= now;
+                    var softUser = started && turnId is null && (type == "response_item" ||
+                        sub?.EndsWith("user_message", StringComparison.Ordinal) == true);
+                    if (softUser && parsed)
+                    {
+                        untaggedUserAt ??= stamp;
+                        last = previous;
+                        continue;
+                    }
+
                     if (finished || interrupted || started)
                     {
-                        if (DateTimeOffset.TryParse(Text(root, "timestamp"), CultureInfo.InvariantCulture,
-                            DateTimeStyles.AssumeUniversal, out var stamp) && stamp <= now)
+                        if (untaggedUserAt is { } userAt)
                         {
-                            at = stamp;
-                            var age = now - stamp;
+                            var explicitStart = parsed && started && !softUser && stamp <= userAt;
+                            if (!explicitStart) turnId = null;
+                            stamp = userAt;
+                            parsed = true;
+                            finished = interrupted = false;
+                        }
+                        if (parsed)
+                        {
+                            var progressAt = turnId is not null && progressByTurn.TryGetValue(turnId, out var matching) &&
+                                (untaggedProgress is null || matching > untaggedProgress) ? matching : untaggedProgress;
+                            at = !finished && !interrupted && progressAt is { } progressStamp && progressStamp > stamp
+                                ? progressStamp : stamp;
+                            var age = now - at.Value;
                             activity = interrupted ? SessionActivity.Idle :
                                 finished ? (age <= TimeSpan.FromMinutes(20) ? SessionActivity.NeedsUser : SessionActivity.Idle) :
-                                age <= TimeSpan.FromMinutes(5) ? SessionActivity.Working : SessionActivity.Unknown;
+                                age <= TimeSpan.FromMinutes(5) ? SessionActivity.Working :
+                                age > TimeSpan.FromMinutes(20) ? SessionActivity.Idle : SessionActivity.Unknown;
                         }
+                        resolved = true;
                         break;
                     }
+                    var progressTime = stamp;
+                    if (progress && parsed && untaggedUserAt is null)
+                    {
+                        if (turnId is null)
+                        {
+                            if (untaggedProgress is null || progressTime > untaggedProgress) untaggedProgress = progressTime;
+                        }
+                        else if (!progressByTurn.TryGetValue(turnId, out var previousProgress) || progressTime > previousProgress)
+                            progressByTurn[turnId] = progressTime;
+                    }
                 }
-                catch (JsonException) { break; }
+                catch (JsonException) { resolved = true; break; }
             }
             last = previous;
         }
 
-        return new AgentSession(id, Text(payload, "cwd"), activity) { Kind = kind, LastActivityAt = at };
+        if (!resolved && untaggedUserAt is { } fallback && (tailStart == 0 || window == TailLimit))
+        {
+            at = untaggedProgress is { } recent && recent > fallback ? recent : fallback;
+            var age = now - at.Value;
+            activity = age <= TimeSpan.FromMinutes(5) ? SessionActivity.Working :
+                age > TimeSpan.FromMinutes(20) ? SessionActivity.Idle : SessionActivity.Unknown;
+        }
+        return (activity, at, resolved);
     }
 
     private static AgentSessionKind Kind(JsonElement payload)
