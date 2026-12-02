@@ -47,12 +47,17 @@ public static class LocalStartup
     public static async Task<LocalMonitoringOptions> PrepareAsync(string path, bool discover, ILogger? logger = null)
     {
         logger ??= NullLogger.Instance;
-        if (!File.Exists(path))
+        if (discover && !File.Exists(path))
         {
             LocalConfigInitializer.WriteDefaults(path);
             logger.LogInformation("Created default local monitoring configuration.");
         }
-        var options = LocalMonitoringOptions.Load(path);
+        // AGY can enter its own login flow. This host only uses passive Antigravity sources.
+        var options = LocalMonitoringOptions.Load(path) with
+        {
+            AntigravityAutoDiscover = false,
+            AntigravityCurrentExecutable = null
+        };
         if (!discover) return options;
         if (options.Agents.AntigravityRoots is null)
         {
@@ -65,7 +70,6 @@ public static class LocalStartup
         }
         if (options.Agents.IsEnabled("antigravity"))
         {
-            var exe = options.AntigravityCurrentExecutable;
             var cache = options.AntigravityIslandCachePath;
             if (cache is null)
             {
@@ -77,10 +81,10 @@ public static class LocalStartup
             if (statusline is null && (File.Exists(Path.Combine(agyHome, "aimonitoring-statusline.ps1")) ||
                 File.Exists(Path.Combine(agyHome, "aimonitoring-gemini-quota.json"))))
                 statusline = Path.Combine(agyHome, "aimonitoring-gemini-quota.json");
-            options = (options with { AntigravityAutoDiscover = exe is null, AntigravityIslandCachePath = cache,
+            options = (options with { AntigravityIslandCachePath = cache,
                 AntigravityStatuslinePath = statusline }).Validate();
-            logger.LogInformation("AGY optional statusline fallback: {Enabled}", statusline is not null);
-            logger.LogInformation("AGY Gemini quota: official headless CLI discovery={Discovery}, Island fallback={Cache}; no script required.", exe is null ? "automatic" : "explicit", cache is not null);
+            logger.LogInformation("AGY passive quota sources: statusline={Statusline}, Island cache={Cache}.",
+                statusline is not null, cache is not null);
         }
         if (options.ClaudeStatuslinePath is null && options.Agents.ClaudeHome is { } claudeHome)
         {

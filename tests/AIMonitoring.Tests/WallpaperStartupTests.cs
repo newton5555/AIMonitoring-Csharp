@@ -1,4 +1,5 @@
 using AIMonitoring.Service;
+using System.Text.Json;
 using Xunit;
 
 namespace AIMonitoring.Tests;
@@ -46,6 +47,35 @@ public sealed class WallpaperStartupTests : IDisposable
         for (var attempt = 0; attempt < 5; attempt++)
             Assert.False(pairing.Redeem(wrongCode));
         Assert.False(pairing.Redeem(manualCode));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HostStartupUsesOnlyPassiveAntigravitySources(bool discover)
+    {
+        Directory.CreateDirectory(_dir);
+        var config = Path.Combine(_dir, "monitoring.json");
+        var statusline = Path.Combine(_dir, "quota-capture.json");
+        var cache = Path.Combine(_dir, "island.json");
+        var executable = Path.Combine(_dir, "agy.exe");
+        await File.WriteAllTextAsync(executable, "");
+        await File.WriteAllTextAsync(config, JsonSerializer.Serialize(new
+        {
+            agents = new { databasePath = Path.Combine(_dir, "usage.db"), antigravityRoots = new[] { _dir } },
+            antigravityAutoDiscover = true,
+            antigravityCurrentExecutable = executable,
+            antigravityStatuslinePath = statusline,
+            antigravityIslandCachePath = cache
+        }));
+
+        var options = await LocalStartup.PrepareAsync(config, discover);
+
+        Assert.False(options.AntigravityAutoDiscover);
+        Assert.Null(options.AntigravityCurrentExecutable);
+        Assert.Equal(statusline, options.AntigravityStatuslinePath);
+        Assert.Equal(cache, options.AntigravityIslandCachePath);
+        Assert.True(options.Agents.IsEnabled("antigravity"));
     }
 
     public void Dispose(){if(Directory.Exists(_dir))Directory.Delete(_dir,true);}

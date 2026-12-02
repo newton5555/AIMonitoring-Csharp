@@ -33,9 +33,9 @@ AGY first-stage support is local Token-only monitoring: automatic startup discov
 
 ## Gemini-only AGY quota
 
-Automatic Windows startup uses the installed AGY CLI's official read-only headless command: agy --print /usage --output-format json. It discovers the two standard per-user installations and PATH, preferring LocalAppData/agy/bin; an absolute antigravityCurrentExecutable overrides discovery. It checks the CLI version (1.1.11+ per the official changelog), uses a bounded subprocess with session-only settings to enable slash commands and disable statusline callbacks, and polls every three minutes. The existing CLI login is reused; no provider credentials are read, no AGY configuration is changed, and an interactive CLI need not be running. No script installation is required on a new computer. The response must identify the usage command, succeed with zero turns and zero tokens, and contain the structured command.data.groups buckets. Only gemini-weekly and gemini-5h are used. The 1.5.20 response does not contain a plan tier, so it remains unknown. These unbound observations are not account history. Missing, expired, malformed or stale windows are not inferred. See https://antigravity.google/docs/cli/headless/ and https://antigravity.google/changelog.
+STELLAR Host reads local Antigravity usage and passive quota sources. It can discover an existing statusline capture or AgentIsland cache in automatic mode. Antigravity CLI quota queries are disabled in Host, including when an older Host configuration lists a CLI executable or discovery flag.
 
-Optional passive fallbacks are the existing official statusline capture and recent Island cache (antigravityStatuslinePath and antigravityIslandCachePath). A valid headless observation takes precedence, including an empty pool; fallbacks are never merged with it. The legacy internal loopback RPC is no longer scheduled by default. Local token totals remain machine-scoped and independent of subscription quotas.
+Quota sources are the existing statusline capture and recent AgentIsland cache (`antigravityStatuslinePath` and `antigravityIslandCachePath`). Expired or missing quota is shown as unknown. Local Token totals are independent of subscription quotas.
 
 ### Optional AGY statusline fallback
 

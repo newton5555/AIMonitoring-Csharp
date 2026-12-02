@@ -48,7 +48,7 @@ try
     var access = new LocalApiAccess(key, Environment.GetEnvironmentVariable("AIMONITORING_BROWSER_ORIGINS"));
     var configPath = args.Length == 0 || background ? LocalStartup.DefaultConfig : automatic ? Path.GetFullPath(args[1]) : args[0];
     startupLog.LogDebug("Loading configuration: {Kind}, exists={Exists}", args.Length == 0 ? "user profile" : "explicit path", File.Exists(configPath));
-    var options = automatic ? await LocalStartup.PrepareAsync(configPath, true, startupLog) : LocalMonitoringOptions.Load(configPath);
+    var options = await LocalStartup.PrepareAsync(configPath, automatic, startupLog);
     startupLog.LogInformation("Configuration loaded. Codex logs={Codex}, Claude logs={Claude}, AGY logs={Agy}, Codex quota sources={QuotaCount}, Claude statusline={Statusline}",
         options.Agents.CodexHome is not null, options.Agents.ClaudeHome is not null, options.Agents.IsEnabled("antigravity"),
         (options.CodexAccounts?.Accounts.Count(a => a.Enabled) ?? 0) + (options.CodexCurrentExecutable is null ? 0 : 1), options.ClaudeStatuslinePath is not null);
