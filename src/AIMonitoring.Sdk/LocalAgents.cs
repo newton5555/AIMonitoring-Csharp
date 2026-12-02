@@ -58,6 +58,8 @@ public static class LocalAgents
         }
         if (options.AntigravityRoots is { Length: > 0 } agyRoots)
         {
+            services.AddSingleton<IMonitoringSource>(sp => new AntigravitySessionSource(agyRoots, subject,
+                sp.GetRequiredService<TimeProvider>()));
             services.AddSingleton<IMonitoringSource>(sp => new AntigravityConsumptionSource(agyRoots,
                 new(MonitoringDomain.Agent, "antigravity", subject), sp.GetRequiredService<SqliteConsumptionStore>(),
                 sp.GetRequiredService<TimeProvider>()));

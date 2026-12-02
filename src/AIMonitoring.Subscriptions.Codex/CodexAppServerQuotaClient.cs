@@ -1,3 +1,4 @@
+using AIMonitoring.Processes;
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
@@ -47,11 +48,17 @@ public sealed class CodexAppServerQuotaClient : ICodexQuotaClient
             StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8
         };
+        foreach (var feature in new[] { "plugins", "remote_plugin", "apps" })
+        {
+            start.ArgumentList.Add("-c");
+            start.ArgumentList.Add($"features.{feature}=false");
+        }
         start.ArgumentList.Add("app-server");
         start.ArgumentList.Add("--listen");
         start.ArgumentList.Add("stdio://");
         start.Environment["CODEX_HOME"] = _home;
         using var process = Process.Start(start) ?? throw new CodexQuotaProtocolException();
+        using var job = QuotaProcessJob.TryAttach(process);
         using var drainStop = new CancellationTokenSource();
         var drain = DrainAsync(process.StandardError, drainStop.Token);
         try

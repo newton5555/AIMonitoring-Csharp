@@ -108,6 +108,19 @@ public sealed class LocalMonitoringTests : IDisposable
         Assert.Throws<ArgumentException>(() => statistics.Read(Key with { Domain = MonitoringDomain.Subscription }));
     }
 
+    [Theory]
+    [InlineData(SessionActivity.Idle, SessionActivity.Idle)]
+    [InlineData(SessionActivity.Unknown, SessionActivity.Unknown)]
+    public void SessionAggregationPreservesKnownIdle(SessionActivity other, SessionActivity expected)
+    {
+        var clock = new FakeTimeProvider(Now);
+        var store = new SqliteConsumptionStore(Db);
+        var publisher = new SnapshotPublisher(new EmptyReader(), new(store, clock, TimeZoneInfo.Utc), Options, clock);
+        var session = new AgentObservation(Now, [new("a", null, SessionActivity.Unknown), new("b", null, other)], null, null);
+        var frame = publisher.Build([new(Key with { Subject = "fixture/sessions" }, session, Now, null, 1)], Now);
+        Assert.Equal(expected, frame.Agents.Single(a => a.Provider == "codex").Activity);
+    }
+
     [Fact]
     public void ApiProjectionPreservesUnboundAndStaleQuotasAndOmitsPrivateSessionData()
     {

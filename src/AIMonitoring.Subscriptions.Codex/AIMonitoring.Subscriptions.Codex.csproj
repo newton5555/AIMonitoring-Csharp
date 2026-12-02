@@ -1,3 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup><ProjectReference Include="../AIMonitoring.Core/AIMonitoring.Core.csproj" /></ItemGroup>
+  <ItemGroup>
+    <Compile Include="../Shared/QuotaProcessJob.cs" Link="QuotaProcessJob.cs" />
+  </ItemGroup>
 </Project>
