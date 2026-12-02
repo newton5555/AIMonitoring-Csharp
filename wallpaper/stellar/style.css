@@ -86,14 +86,14 @@
 
   /* Star Detail Popover */
   .star-popover {
-    position: absolute; left: 26px; bottom: 92px; width: 312px;
+    position: absolute; left: auto; right: 24px; top: 50%; bottom: auto; width: 312px;
     padding: 15px 16px; border-radius: 15px;
     background: var(--glass-strong); border: 1px solid var(--border);
     pointer-events: none;
-    opacity: 0; transform: translateY(10px);
+    opacity: 0; transform: translateY(calc(-50% + 10px));
     transition: opacity 0.24s ease, transform 0.24s ease;
   }
-  .star-popover.visible { opacity: 1; transform: translateY(0); pointer-events: auto; }
+  .star-popover.visible { opacity: 1; transform: translateY(-50%); pointer-events: auto; }
   .pop-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
   .pop-title { font-size: 13px; font-weight: 600; display: inline-flex; align-items: center; gap: 7px; }
   .pop-close {
@@ -155,7 +155,7 @@
     padding: 24px; text-align: center;
   }
 
-body:not(.show-summary) .top-left {display:none;} .top-left{pointer-events:none;} .star-popover{bottom:26px;}
+body:not(.show-summary) .top-left {display:none;} .top-left{pointer-events:none;}
 
 /* Design-stage visual controls; independent of live telemetry. */
 body.show-summary .top-left {pointer-events:auto;}
@@ -164,7 +164,7 @@ body.show-summary .top-left {pointer-events:auto;}
 .toggle-row label {display:flex;align-items:center;gap:5px;cursor:pointer;}
 .toggle-row input {accent-color:var(--codex);}
 #btnResetSettings {padding:7px;}
-@media(max-width:600px){.top-left{left:12px;top:54px}.drawer{left:12px;top:12px}.star-popover{left:12px;width:min(312px,calc(100vw - 24px))}}
+@media(max-width:600px){.top-left{left:12px;top:54px}.drawer{left:12px;top:12px}}
 
 .pop-cell { cursor: pointer; transition: border-color 0.2s ease, background 0.2s ease, transform 0.2s ease; }
 .pop-cell:hover, .pop-cell.active { border-color: var(--border-active); background: rgba(110, 210, 255, 0.12); transform: translateY(-1px); }
@@ -207,8 +207,9 @@ body[data-demo="true"] .demo-badge { display: block; color: var(--codex); font-s
 .star-popover {
   left: auto;
   right: 24px;
-  bottom: 24px;
-  width: min(324px, calc(100vw - 48px));
+  top: 50%;
+  bottom: auto;
+  width: min(344px, calc(100vw - 48px));
   max-height: calc(100vh - 52px);
   overflow: auto;
   box-sizing: border-box;
@@ -216,14 +217,13 @@ body[data-demo="true"] .demo-badge { display: block; color: var(--codex); font-s
 .pop-cell strong { display: block; margin-top: 3px; font-size: 16px; }
 @media (max-width: 600px) {
   .top-left { right: 12px; top: 12px; }
-  .star-popover { right: 12px; bottom: 12px; width: min(344px, calc(100vw - 24px)); }
+  .star-popover { right: 12px; top: 50%; bottom: auto; width: min(344px, calc(100vw - 24px)); }
 }
 
 /* The desktop web view can expose the full physical viewport at 100% zoom.
    Scale the two panels by viewport size so Windows scaling is not counted twice. */
 @media (min-width: 2400px) and (min-height: 1350px) {
   .top-left, .star-popover, .drawer { zoom: 1.25; }
-  .star-popover { bottom: 48px; }
 }
 @media (min-width: 2880px) and (min-height: 1620px) {
   .top-left, .star-popover, .drawer { zoom: 1.5; }
