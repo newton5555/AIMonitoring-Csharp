@@ -1,0 +1,164 @@
+{
+  "contentrating": "Everyone",
+  "description": "Starry Night · Uses Van Gogh's 1889 oil painting as the authentic backdrop, mapping 3 celestial star clusters to interactive AI Agent slots (Codex / Claude Code / Antigravity).",
+  "file": "index.html",
+  "general": {
+    "properties": {
+      "showsummary": {
+        "index": 0,
+        "order": 100,
+        "text": "显示 | 监控摘要",
+        "type": "bool",
+        "value": true
+      },
+      "showicons": {
+        "index": 1,
+        "order": 101,
+        "text": "显示 | Agent 图标",
+        "type": "bool",
+        "value": true
+      },
+      "showdetails": {
+        "index": 2,
+        "order": 102,
+        "text": "交互 | 点击星团显示详情",
+        "type": "bool",
+        "value": true
+      },
+      "slot1": {
+        "index": 3,
+        "order": 103,
+        "text": "槽位 1 | 柏树侧上星",
+        "type": "combo",
+        "value": "codex",
+        "options": [
+          { "label": "不显示 (保留原画星辰)", "value": "none" },
+          { "label": "Codex", "value": "codex" },
+          { "label": "Claude Code", "value": "claude" },
+          { "label": "Antigravity", "value": "antigravity" }
+        ]
+      },
+      "slot2": {
+        "index": 4,
+        "order": 104,
+        "text": "槽位 2 | 金星主耀星",
+        "type": "combo",
+        "value": "claude",
+        "options": [
+          { "label": "不显示 (保留原画星辰)", "value": "none" },
+          { "label": "Codex", "value": "codex" },
+          { "label": "Claude Code", "value": "claude" },
+          { "label": "Antigravity", "value": "antigravity" }
+        ]
+      },
+      "slot3": {
+        "index": 5,
+        "order": 105,
+        "text": "槽位 3 | 右月伴亮星",
+        "type": "combo",
+        "value": "antigravity",
+        "options": [
+          { "label": "不显示 (保留原画星辰)", "value": "none" },
+          { "label": "Codex", "value": "codex" },
+          { "label": "Claude Code", "value": "claude" },
+          { "label": "Antigravity", "value": "antigravity" }
+        ]
+      },
+      "preset": {
+        "index": 6,
+        "order": 106,
+        "text": "演示 | 默认星辰状态",
+        "type": "combo",
+        "value": "balanced",
+        "options": [
+          { "label": "标准编码 (示例数据)", "value": "balanced" },
+          { "label": "高负载爆发", "value": "burst" },
+          { "label": "5h 额度告急", "value": "low" },
+          { "label": "待机未知", "value": "unknown" }
+        ]
+      },
+      "nightrichness": {
+        "index": 7,
+        "order": 107,
+        "text": "画面 | 夜色浓郁度 (0原色~1深邃)",
+        "type": "slider",
+        "min": 0,
+        "max": 1,
+        "precision": 2,
+        "step": 0.05,
+        "value": 0.45
+      },
+      "offsety": {
+        "index": 8,
+        "order": 108,
+        "text": "构图 | 画幅垂直取景",
+        "type": "slider",
+        "min": 0,
+        "max": 0.65,
+        "precision": 2,
+        "step": 0.02,
+        "value": 0.28
+      },
+      "starscale": {
+        "index": 9,
+        "order": 109,
+        "text": "构图 | 星团渲染范围",
+        "type": "slider",
+        "min": 0.7,
+        "max": 1.35,
+        "precision": 2,
+        "step": 0.05,
+        "value": 1
+      },
+      "particledensity": {
+        "index": 10,
+        "order": 110,
+        "text": "动画 | 星尘粒子密度",
+        "type": "slider",
+        "min": 0.25,
+        "max": 1.2,
+        "precision": 2,
+        "step": 0.05,
+        "value": 0.85
+      },
+      "animspeed": {
+        "index": 11,
+        "order": 111,
+        "text": "动画 | 星尘流速",
+        "type": "slider",
+        "min": 0.3,
+        "max": 2,
+        "precision": 1,
+        "step": 0.1,
+        "value": 1
+      },
+      "mousemode": {
+        "index": 12,
+        "order": 112,
+        "text": "交互 | 鼠标微尘引力",
+        "type": "combo",
+        "value": "attract",
+        "options": [
+          { "label": "轻柔吸引", "value": "attract" },
+          { "label": "流光拨散", "value": "repel" },
+          { "label": "关闭", "value": "off" }
+        ]
+      },
+      "quality": {
+        "index": 13,
+        "order": 113,
+        "text": "性能 | 渲染清晰度",
+        "type": "combo",
+        "value": "high",
+        "options": [
+          { "label": "省电 (1080p)", "value": "low" },
+          { "label": "均衡 (1440p)", "value": "high" },
+          { "label": "极清 (4K)", "value": "ultra" }
+        ]
+      }
+    }
+  },
+  "title": "STARRY NIGHT — Agent Observatory",
+  "type": "web",
+  "version": 1
+}

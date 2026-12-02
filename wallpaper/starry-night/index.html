@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>STARRY NIGHT — Agent Observatory</title>
+<style>
+  :root {
+    --bg: #03091f;
+    --glass: rgba(7, 17, 45, 0.58);
+    --glass-strong: rgba(7, 15, 38, 0.88);
+    --border: rgba(146, 200, 255, 0.20);
+    --border-gold: rgba(255, 224, 102, 0.45);
+    --text: #f3f7ff;
+    --muted: rgba(202, 220, 248, 0.68);
+    --gold: #ffe066;
+    --cyan: #54e6ff;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+  }
+  #sky {
+    position: fixed; inset: 0; width: 100%; height: 100%; display: block;
+    cursor: default;
+  }
+  .emblems {
+    position: fixed; inset: 0; pointer-events: none; z-index: 4;
+  }
+  .star-emblem {
+    position: absolute; width: 28px; height: 28px; padding: 2px;
+    transform: translate(-50%, -50%);
+    opacity: 0;
+    transition: opacity 0.35s ease, transform 0.25s ease;
+    filter: drop-shadow(0 0 3px rgba(3, 9, 30, 0.92)) drop-shadow(0 0 10px currentColor);
+  }
+  .star-emblem.emblem-multicolor {
+    width: 30px; height: 30px;
+    filter: drop-shadow(0 0 3px rgba(3, 9, 30, 0.92)) drop-shadow(0 0 10px rgba(145, 175, 255, 0.65));
+  }
+  .star-emblem:not(.emblem-multicolor) g,
+  .star-emblem:not(.emblem-multicolor) path {
+    stroke: rgba(255, 252, 240, 0.94);
+  }
+
+  .hud-layer {
+    position: fixed; inset: 0; pointer-events: none; z-index: 10;
+  }
+  .top-left {
+    position: absolute; top: 14px; left: 16px; pointer-events: auto;
+    display: flex; flex-direction: column; gap: 5px;
+    padding: 8px 9px; border-radius: 12px;
+    background: rgba(5, 13, 36, 0.62); border: 1px solid rgba(146, 200, 255, 0.18);
+    backdrop-filter: blur(10px);
+    transition: opacity 0.35s ease;
+  }
+  body:not(.show-summary) .top-left { opacity: 0; pointer-events: none; }
+
+  .summary-head {
+    display: grid; grid-template-columns: 84px 40px 42px 58px;
+    gap: 6px; padding: 0 7px 2px;
+    font-size: 10px; letter-spacing: 0.04em; color: var(--muted);
+  }
+  .agent-rows { display: flex; flex-direction: column; gap: 4px; }
+  .agent-line {
+    display: grid; grid-template-columns: 84px 40px 42px 58px;
+    align-items: center; gap: 6px;
+    padding: 5px 7px; border-radius: 8px;
+    background: rgba(9, 22, 56, 0.54); border: 1px solid rgba(146, 200, 255, 0.14);
+    color: var(--text); font: inherit; font-size: 11.5px; text-align: left;
+    cursor: pointer; transition: border-color 0.2s ease, background 0.2s ease, transform 0.2s ease;
+  }
+  .agent-line:hover, .agent-line.focused {
+    border-color: var(--border-gold);
+    background: rgba(11, 27, 68, 0.78);
+    transform: translateX(2px);
+  }
+  .agent-line .name {
+    display: flex; align-items: center; gap: 7px; font-weight: 500; white-space: nowrap; overflow: hidden;
+  }
+  .agent-line .dot {
+    width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0;
+  }
+  .agent-line strong { font-weight: 600; font-variant-numeric: tabular-nums; font-size: 11.5px; }
+  .agent-line strong.muted { color: var(--muted); font-weight: 400; }
+
+  .star-popover {
+    position: fixed; right: 24px; top: 50%; transform: translateY(-50%) scale(0.97);
+    width: min(332px, calc(100vw - 48px));
+    padding: 14px 16px; border-radius: 14px;
+    background: var(--glass-strong); border: 1px solid var(--border-gold);
+    backdrop-filter: blur(14px);
+    box-shadow: 0 14px 40px rgba(2, 6, 22, 0.65);
+    pointer-events: none; opacity: 0;
+    transition: opacity 0.24s ease, transform 0.24s ease;
+  }
+  .star-popover.visible {
+    opacity: 1; pointer-events: auto; transform: translateY(-50%) scale(1);
+  }
+  .pop-head {
+    display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;
+  }
+  .pop-title {
+    display: flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 600;
+  }
+  .pop-title .dot { width: 8px; height: 8px; border-radius: 50%; }
+  .pop-close {
+    background: none; border: none; color: var(--muted); font-size: 18px; line-height: 1;
+    cursor: pointer; padding: 2px 6px; border-radius: 6px;
+  }
+  .pop-close:hover { color: var(--text); background: rgba(255, 255, 255, 0.08); }
+  .pop-note {
+    font-size: 11px; color: var(--muted); margin-bottom: 10px; line-height: 1.4;
+  }
+  .pop-grid {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 7px;
+  }
+  .pop-cell {
+    padding: 8px 10px; border-radius: 9px;
+    background: rgba(255, 255, 255, 0.035); border: 1px solid rgba(146, 200, 255, 0.14);
+    cursor: pointer; transition: border-color 0.2s ease, background 0.2s ease, transform 0.2s ease;
+  }
+  .pop-cell:hover, .pop-cell.active {
+    border-color: var(--border-gold);
+    background: rgba(255, 224, 102, 0.11);
+    transform: translateY(-1px);
+  }
+  .pop-cell label {
+    display: block; font-size: 10.5px; color: var(--muted); margin-bottom: 3px; cursor: pointer;
+  }
+  .pop-cell strong {
+    font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums;
+  }
+  .pop-legend {
+    margin-top: 9px; padding-top: 8px; border-top: 1px solid rgba(146, 200, 255, 0.12);
+    font-size: 10.5px; color: var(--muted); line-height: 1.45;
+  }
+
+  .drawer-trigger {
+    position: fixed; top: 18px; right: 20px; z-index: 20; pointer-events: auto;
+    width: 32px; height: 32px; border-radius: 9px;
+    display: flex; align-items: center; justify-content: center;
+    background: var(--glass); border: 1px solid var(--border); color: var(--text);
+    cursor: pointer; opacity: 0.24; transition: opacity 0.22s ease, border-color 0.22s ease, background 0.22s ease;
+  }
+  .drawer-trigger:hover, body.drawer-open .drawer-trigger {
+    opacity: 0.96; border-color: var(--border-gold); background: var(--glass-strong);
+  }
+
+  .drawer {
+    position: fixed; top: 58px; right: 20px; z-index: 19;
+    width: min(312px, calc(100vw - 40px)); max-height: calc(100vh - 80px); overflow-y: auto;
+    padding: 14px 16px; border-radius: 14px;
+    background: var(--glass-strong); border: 1px solid var(--border);
+    backdrop-filter: blur(14px); box-shadow: 0 14px 36px rgba(2, 6, 20, 0.65);
+    opacity: 0; pointer-events: none; transform: translateY(-6px);
+    transition: opacity 0.22s ease, transform 0.22s ease;
+    color-scheme: dark; scrollbar-width: thin; scrollbar-color: #365082 #071128;
+  }
+  body.drawer-open .drawer { opacity: 1; pointer-events: auto; transform: translateY(0); }
+  .drawer h2 { font-size: 13.5px; font-weight: 600; margin-bottom: 4px; color: var(--gold); }
+  .drawer .hint { font-size: 11px; color: var(--muted); margin-bottom: 10px; line-height: 1.4; }
+  .drawer h3 {
+    font-size: 10.5px; font-weight: 600; letter-spacing: 0.06em; color: var(--muted);
+    margin: 12px 0 6px; padding-top: 10px; border-top: 1px solid rgba(146, 200, 255, 0.12);
+  }
+  .slot-row, .ctrl-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 7px; font-size: 12px;
+  }
+  .slot-row select, .ctrl-row select {
+    width: 156px; padding: 5px 8px; border-radius: 7px; font: inherit; font-size: 11.5px;
+    background: #0c1b3e; color: var(--text); border: 1px solid var(--border);
+  }
+  .slider-block { margin-bottom: 8px; }
+  .slider-head { display: flex; justify-content: space-between; font-size: 11.5px; margin-bottom: 3px; }
+  .slider-head span:last-child { color: var(--gold); font-variant-numeric: tabular-nums; }
+  .slider-block input[type="range"] { width: 100%; accent-color: #ffe066; cursor: pointer; }
+  .check-row {
+    display: flex; align-items: center; justify-content: space-between; font-size: 12px; margin-bottom: 6px; cursor: pointer;
+  }
+  .check-row input { accent-color: #ffe066; width: 14px; height: 14px; cursor: pointer; }
+  .preset-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .chip-btn {
+    padding: 6px 8px; border-radius: 8px; font: inherit; font-size: 11.5px;
+    background: rgba(255, 255, 255, 0.04); color: var(--muted);
+    border: 1px solid var(--border); cursor: pointer; transition: all 0.18s ease;
+  }
+  .chip-btn:hover, .chip-btn.active {
+    color: var(--text); border-color: var(--border-gold); background: rgba(255, 224, 102, 0.14);
+  }
+  .diag { font-size: 10.5px; color: var(--muted); margin-top: 8px; display: flex; justify-content: space-between; }
+</style>
+</head>
+<body class="show-summary">
+<canvas id="sky"></canvas>
+<div class="emblems" id="emblems"></div>
+
+<div class="hud-layer">
+  <div class="top-left">
+    <div class="summary-head"><span>Agent</span><span>周剩余</span><span>5h 剩余</span><span>今日 Token</span></div>
+    <div class="agent-rows" id="agentSummaryRows"></div>
+  </div>
+
+  <div class="star-popover" id="starPopover">
+    <div class="pop-head">
+      <span class="pop-title" id="popTitle"></span>
+      <button class="pop-close" id="popClose" type="button" aria-label="关闭">×</button>
+    </div>
+    <p class="pop-note" id="popNote"></p>
+    <div class="pop-grid" id="popGrid">
+      <div class="pop-cell" data-part="1"><label>周剩余额度</label><strong id="pWeekly">--</strong></div>
+      <div class="pop-cell" data-part="2"><label>5h 剩余额度</label><strong id="pFiveH">--</strong></div>
+      <div class="pop-cell" data-part="3"><label>本机今日 Token</label><strong id="pTokens">--</strong></div>
+      <div class="pop-cell" data-part="4"><label>本机近 7 日 Token</label><strong id="pWeekTokens">--</strong></div>
+      <div class="pop-cell" data-part="5"><label>5h 重置</label><strong id="pFiveHReset">--</strong></div>
+      <div class="pop-cell" data-part="6"><label>周重置</label><strong id="pWeeklyReset">--</strong></div>
+      <div class="pop-cell" data-part="2" style="grid-column: 1 / -1;"><label>运行状态</label><strong id="pState">--</strong></div>
+    </div>
+    <p class="pop-legend">悬停指标可在星辰笔触与星尘上直观预览对应变化：周额度定光环幅面，5h 额度定活跃星尘比例。</p>
+  </div>
+</div>
+
+<button class="drawer-trigger" id="drawerToggle" type="button" title="Starry Night 预览设置" aria-label="预览设置">
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 3l1.9 4.4L18.5 9l-4.6 1.6L12 15l-1.9-4.4L5.5 9l4.6-1.6L12 3z"/>
+    <path d="M19 15l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9.9-2.1z"/>
+  </svg>
+</button>
+
+<aside class="drawer" id="drawer">
+  <h2>星夜观察台 · 纯前端预览</h2>
+  <p class="hint">以《星月夜》油画构图为基底，三颗主星对应 Agent 槽位；取消槽位时恢复为原画普通星辰。</p>
+
+  <h3>Agent 星辰槽位</h3>
+  <div class="slot-row"><label for="uiSlot1">槽位 1（柏树侧上星）</label><select id="uiSlot1"><option value="none">不显示（保留原星）</option><option value="codex">Codex</option><option value="claude">Claude Code</option><option value="antigravity">Antigravity</option></select></div>
+  <div class="slot-row"><label for="uiSlot2">槽位 2（金星主耀星）</label><select id="uiSlot2"><option value="none">不显示（保留原星）</option><option value="codex">Codex</option><option value="claude">Claude Code</option><option value="antigravity">Antigravity</option></select></div>
+  <div class="slot-row"><label for="uiSlot3">槽位 3（右月伴亮星）</label><select id="uiSlot3"><option value="none">不显示（保留原星）</option><option value="codex">Codex</option><option value="claude">Claude Code</option><option value="antigravity">Antigravity</option></select></div>
+
+  <h3>星辰状态模拟</h3>
+  <div class="preset-grid" id="presetGrid">
+    <button class="chip-btn active" type="button" data-preset="balanced">标准编码</button>
+    <button class="chip-btn" type="button" data-preset="burst">高负载爆发</button>
+    <button class="chip-btn" type="button" data-preset="low">5h 额度告急</button>
+    <button class="chip-btn" type="button" data-preset="unknown">待机未知</button>
+  </div>
+  <div class="slider-block" style="margin-top:8px">
+    <div class="slider-head"><span id="simQuotaLabel">微调当前聚焦星 5h 额度</span><span id="vSimFiveH">66%</span></div>
+    <input type="range" id="uiSimFiveH" min="0" max="100" step="1" value="66">
+  </div>
+  <div class="slider-block">
+    <div class="slider-head"><span>微调当前聚焦星周额度</span><span id="vSimWeekly">78%</span></div>
+    <input type="range" id="uiSimWeekly" min="0" max="100" step="1" value="78">
+  </div>
+
+  <h3>画面与交互</h3>
+  <label class="check-row"><span>显示左上角摘要</span><input type="checkbox" id="uiShowSummary" checked></label>
+  <label class="check-row"><span>显示星心 Agent 图标</span><input type="checkbox" id="uiShowIcons" checked></label>
+  <label class="check-row"><span>点击星辰展开详情</span><input type="checkbox" id="uiShowDetails" checked></label>
+  <div class="slider-block">
+    <div class="slider-head"><span>夜色浓郁度</span><span id="vNightRichness">45%</span></div>
+    <input type="range" id="uiNightRichness" min="0" max="100" step="5" value="45">
+  </div>
+  <div class="slider-block">
+    <div class="slider-head"><span>画幅垂直取景</span><span id="vOffsetY">28%</span></div>
+    <input type="range" id="uiOffsetY" min="0" max="65" step="2" value="28">
+  </div>
+  <div class="slider-block">
+    <div class="slider-head"><span>星团渲染范围</span><span id="vStarScale">100%</span></div>
+    <input type="range" id="uiStarScale" min="70" max="135" step="5" value="100">
+  </div>
+  <div class="slider-block">
+    <div class="slider-head"><span>星尘粒子密度</span><span id="vDensity">85%</span></div>
+    <input type="range" id="uiDensity" min="25" max="120" step="5" value="85">
+  </div>
+  <div class="slider-block">
+    <div class="slider-head"><span>笔触与星尘流速</span><span id="vSpeed">1.0x</span></div>
+    <input type="range" id="uiSpeed" min="0.3" max="2.0" step="0.1" value="1.0">
+  </div>
+  <div class="ctrl-row">
+    <label for="uiMouse">鼠标微尘引力</label>
+    <select id="uiMouse"><option value="attract">轻柔吸引</option><option value="repel">流光拨散</option><option value="off">关闭</option></select>
+  </div>
+  <div class="ctrl-row">
+    <label for="uiQuality">画布画质</label>
+    <select id="uiQuality"><option value="low">省电 (1080p)</option><option value="high">均衡 (1440p)</option><option value="ultra">精细油画 (4K)</option></select>
+  </div>
+
+  <div class="diag">
+    <span id="fpsReadout">FPS: --</span>
+    <span id="resReadout">Canvas: --</span>
+  </div>
+</aside>
+
+<script src="wallpaper-config.js"></script>
+<script src="telemetry-adapter.js"></script>
+<script src="renderer.js"></script>
+</body>
+</html>

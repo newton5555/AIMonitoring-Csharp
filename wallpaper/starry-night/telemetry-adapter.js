@@ -1,0 +1,135 @@
+/* Pure frontend read-only frame adapter matching STELLAR telemetry shape.
+ * Does not fetch remote endpoints, store credentials, infer resets or execute programs. */
+(function (root) {
+  'use strict';
+  const nonnegative = v => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : null;
+  function formatTokens(value) {
+    const n = nonnegative(value);
+    if (n === null) return '未知';
+    if (n < 1000) return String(n);
+    const units = ['K', 'M', 'B', 'T', 'P'];
+    let scaled = n / 1000;
+    let unit = 0;
+    while (unit < units.length - 1 && (scaled >= 1000 || Math.round(scaled * 100) >= 100000)) {
+      scaled /= 1000;
+      unit++;
+    }
+    return String(Math.round(scaled * 100) / 100) + units[unit];
+  }
+  const exactTokens = v => nonnegative(v) === null ? '' : v.toLocaleString('en-US') + ' Tokens';
+  const pct = v => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100 ? v : null;
+  const time = v => typeof v === 'string' && Number.isFinite(Date.parse(v)) ? Date.parse(v) : null;
+  const providerIds = Object.freeze(['codex', 'claude', 'antigravity']);
+  const emptySlot = 'none';
+
+  function normalizeAgentSlots(input, legacyCount) {
+    const ids = Array.isArray(input) ? input : providerIds;
+    const chosen = new Set();
+    const count = Number.isInteger(legacyCount) ? Math.max(0, Math.min(3, legacyCount)) : 3;
+    return providerIds.map((_, i) => {
+      const id = ids[i];
+      if (i >= count || !providerIds.includes(id) || chosen.has(id)) return emptySlot;
+      chosen.add(id);
+      return id;
+    });
+  }
+
+  function changeAgentSlot(slots, index, provider) {
+    const next = normalizeAgentSlots(slots);
+    if (!Number.isInteger(index) || index < 0 || index >= next.length) return next;
+    if (provider === emptySlot) {
+      next[index] = emptySlot;
+      return next;
+    }
+    if (!providerIds.includes(provider)) return next;
+    const other = next.indexOf(provider);
+    if (other >= 0 && other !== index) next[other] = next[index];
+    next[index] = provider;
+    return next;
+  }
+
+  function adapt(frame, settings = {}, now = Date.now()) {
+    if (!frame || frame.protocolVersion !== 1 || !Array.isArray(frame.agents) || !Array.isArray(frame.quotas)) return null;
+    const generated = time(frame.generatedAt);
+    const maxAge = typeof settings.maxFrameAgeMs === 'number' && settings.maxFrameAgeMs > 0
+      ? Math.min(75000, Math.max(1000, settings.maxFrameAgeMs)) : 20000;
+    if (generated === null || generated > now + 30000 || generated < now - maxAge) return null;
+
+    const agents = Object.create(null);
+    for (const provider of providerIds) {
+      const matches = frame.agents.filter(a => a && a.provider === provider);
+      const a = matches.length === 1 ? matches[0] : null;
+      const fresh = a?.consumption?.state === 'fresh';
+      const stats = fresh && !a.statisticsError ? a.statistics : null;
+      const rate = stats?.recentTokensPerSecond;
+      const ceiling = typeof settings.recentTokensPerSecondCeiling === 'number' && settings.recentTokensPerSecondCeiling > 0
+        ? settings.recentTokensPerSecondCeiling : 100000;
+      const selected = settings.quotaSelection?.[provider];
+      let sources = frame.quotas.filter(q => q && q.provider === provider && q.health?.state === 'fresh' &&
+        (q.accountVerified === true ||
+          (provider === 'codex' && q.sourceId === 'current-cli') ||
+          (provider === 'claude' && settings.acceptUnboundClaudeQuota === true) ||
+          (provider === 'antigravity' && settings.acceptUnboundAntigravityQuota === true &&
+            ['headless', 'current-cli', 'statusline', 'island-cache'].includes(q.sourceId))) &&
+        (!selected?.sourceId || q.sourceId === selected.sourceId));
+
+      if (provider === 'antigravity') {
+        if (sources.some(q => q.sourceId === 'headless')) sources = sources.filter(q => q.sourceId === 'headless');
+        else if (sources.some(q => q.sourceId === 'statusline')) sources = sources.filter(q => q.sourceId === 'statusline');
+        else if (sources.some(q => q.sourceId === 'current-cli')) sources = sources.filter(q => q.sourceId === 'current-cli');
+      }
+
+      const windows = sources.length === 1 && Array.isArray(sources[0].windows) ? sources[0].windows : [];
+      function choose(duration) {
+        const same = windows.filter(w => w && w.durationSeconds === duration &&
+          (provider === 'antigravity' ? w.limitId === 'gemini' : (!selected?.limitId || w.limitId === selected.limitId)));
+        if (same.length !== 1) return [null, null];
+        const w = same[0];
+        const reset = time(w.resetsAt);
+        if (reset !== null && reset <= now) return [null, null];
+        return [pct(w.remainingPercent), reset === null ? null : new Date(reset).toISOString()];
+      }
+      const [weeklyRemainingPct, weeklyResetsAt] = choose(604800);
+      const [fiveHourRemainingPct, fiveHourResetsAt] = choose(18000);
+      const accountUsage = provider === 'codex' && sources.length === 1 && sources[0].accountVerified === true
+        ? sources[0].accountTokenUsage : null;
+      const localToday = nonnegative(stats?.today?.totalTokens);
+      const accountToday = nonnegative(accountUsage?.todayTokens);
+      const useAccountToday = !(localToday > 0) && accountToday !== null;
+      const displayToday = useAccountToday ? accountToday : (provider === 'codex' && localToday === 0 ? null : localToday);
+
+      agents[provider] = {
+        weeklyRemainingPct,
+        weeklyResetsAt,
+        fiveHourRemainingPct,
+        fiveHourResetsAt,
+        quotaFailure: provider === 'antigravity' && sources.length === 0
+          ? ((frame.quotas.find(q => q?.provider === 'antigravity' && q.sourceId === 'headless') ??
+            frame.quotas.find(q => q?.provider === 'antigravity' && q.sourceId === 'current-cli'))?.failureCode ?? null)
+          : null,
+        quotaPlan: sources.length === 1 && typeof sources[0].plan === 'string' ? sources[0].plan.slice(0, 100) : null,
+        quotaSource: sources.length === 1 ? sources[0].sourceId : null,
+        quotaObservedAt: sources.length === 1 && time(sources[0].health?.observedAt) !== null ? sources[0].health.observedAt : null,
+        quotaAccountVerified: sources.length === 1 && windows.length > 0 ? sources[0].accountVerified === true : null,
+        localDate: typeof stats?.localDate === 'string' ? stats.localDate : null,
+        todayTotalTokens: displayToday,
+        todayTokenScope: useAccountToday ? 'account' : 'local',
+        accountRecentSevenTokens: nonnegative(accountUsage?.recentSevenTokens),
+        accountLastReportedDate: typeof accountUsage?.lastReportedDate === 'string' &&
+          /^\d{4}-\d{2}-\d{2}$/.test(accountUsage.lastReportedDate) ? accountUsage.lastReportedDate : null,
+        weeklyTotalTokens: nonnegative(stats?.week?.totalTokens ?? stats?.weekly?.totalTokens),
+        recentRateNorm: typeof rate === 'number' && Number.isFinite(rate) && rate >= 0
+          ? Math.min(1, Math.log1p(rate) / Math.log1p(ceiling)) : null,
+        activity: a?.sessions?.state === 'fresh'
+          ? ({ Working: 'working', Idle: 'idle', NeedsUser: 'waiting', Unknown: 'unknown' })[a.activity] || 'unknown'
+          : 'unknown'
+      };
+    }
+    return { generatedAt: frame.generatedAt, agents };
+  }
+
+  const api = Object.freeze({ adapt, formatTokens, exactTokens, providerIds, normalizeAgentSlots, changeAgentSlot });
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.STELLAR_TELEMETRY = api;
+})(typeof window === 'undefined' ? globalThis : window);
+
