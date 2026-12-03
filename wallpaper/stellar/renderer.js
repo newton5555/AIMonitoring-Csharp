@@ -205,7 +205,7 @@
   document.body.dataset.wallpaperEngine = String(managedWallpaper);
   document.body.dataset.autoConnect = String(location.protocol !== 'file:');
   const nativeKeys = ['connectlocalhost','showhoststatus','starscale','offsety','particledensity','animspeed',
-    'mousemode','quality','showicons','showsummary','showdetails',...slotKeys,'visiblecount'];
+    'mousemode','quality','showicons','showsummary','showdetails','showmousediag',...slotKeys,'visiblecount'];
   const nativeProps = {};
 
   function rememberNative(props) {
@@ -246,6 +246,7 @@
     wallpaperFragment() {
       const params = new URLSearchParams({we:'1', props:JSON.stringify(nativeProps)});
       if (!document.getElementById('hostStatusPanel').hidden) params.set('status','1');
+      if (window.STELLAR_DIAGNOSTICS?.isEnabled()) params.set('diag','1');
       return '#' + params.toString();
     },
     applySettingsPanel(visible) {
@@ -306,13 +307,14 @@
       if (props.showsummary) setSummary(val('showsummary') === true);
       if (props.showdetails) setDetails(val('showdetails') === true);
       syncConfigUI();
+      window.STELLAR_DIAGNOSTICS?.onUserProperties?.(props);
     },
     applyGeneralProperties(props) {
       beginNativeUpdate({});
       if (props.fps) { config.fpsLimit = finite(Number(props.fps.value),30,1,60); nativeProps.fps={value:config.fpsLimit}; }
       syncConfigUI();
     },
-    setPaused(isPaused) { config.paused = Boolean(isPaused); }
+    setPaused(isPaused) { config.paused = Boolean(isPaused); window.STELLAR_DIAGNOSTICS?.onSetPaused?.(isPaused); }
   };
 
   const GLSL_COMMON = `
@@ -1547,6 +1549,19 @@
   window.addEventListener('blur', endDrag);
   window.addEventListener('pointerleave', () => { config.mouseTargetActive = 0.0; });
   window.addEventListener('pointercancel', () => { endDrag(); config.mouseTargetActive = 0; });
+  // Temporary Phase 1 mouse-occlusion diagnostics hook. Safe no-op when the panel is off.
+  window.STELLAR_DIAGNOSTICS?.attach({
+    getState: () => ({
+      paused: config.paused,
+      mouseMode: config.mouseMode,
+      mouseTargetActive: config.mouseTargetActive,
+      mouseActive: config.mouseActive,
+      mouseNDC: config.mouseNDC,
+      isDragging: config.isDragging,
+      hoveredAgentId,
+      focusedId: config.focusedId
+    })
+  });
   canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); config.paused = true; });
   canvas.addEventListener('webglcontextrestored', () => location.reload());
 

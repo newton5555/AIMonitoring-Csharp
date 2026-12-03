@@ -34,7 +34,7 @@ jobs:
       - run: dotnet test AIMonitoring.slnx -c Release --no-build --logger trx --results-directory TestResults
       - name: Test wallpaper JavaScript
         if: matrix.os == 'windows-latest' && matrix.sdk == '10.0.x'
-        run: node --test wallpaper/stellar/connection.test.cjs wallpaper/stellar/telemetry-adapter.test.cjs
+        run: node --test wallpaper/stellar/connection.test.cjs wallpaper/stellar/telemetry-adapter.test.cjs wallpaper/stellar/diagnostics.test.cjs
       - name: Storage crash and replay probe
         run: dotnet run --project tools/AIMonitoring.Storage.Probe -c Release --no-build -- 10000
       - name: Quota RPC lifecycle probe

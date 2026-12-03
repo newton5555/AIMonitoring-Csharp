@@ -26,6 +26,7 @@ public sealed class WallpaperEndpoint(LocalApiAccess access, SnapshotPublisher p
             ["/wallpaper/telemetry-adapter.js"] = ("telemetry-adapter.js", "text/javascript; charset=utf-8"),
             ["/wallpaper/renderer.js"] = ("renderer.js", "text/javascript; charset=utf-8"),
             ["/wallpaper/connection.js"] = ("connection.js", "text/javascript; charset=utf-8"),
+            ["/wallpaper/diagnostics.js"] = ("diagnostics.js", "text/javascript; charset=utf-8"),
             ["/wallpaper/setup.js"] = ("setup.js", "text/javascript; charset=utf-8"),
             ["/wallpaper/qoder-mark-transparent.png"] = ("qoder-mark-transparent.png", "image/png"),
         };

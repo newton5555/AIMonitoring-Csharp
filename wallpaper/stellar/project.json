@@ -240,6 +240,13 @@
             "value": "ultra"
           }
         ]
+      },
+      "showmousediag": {
+        "index": 15,
+        "order": 115,
+        "text": "诊断 | 鼠标事件面板（临时）",
+        "type": "bool",
+        "value": false
       }
     }
   },

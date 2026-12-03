@@ -19,6 +19,7 @@ $runtimeFiles = @(
     'wallpaper-config.js'
     'telemetry-adapter.js'
     'renderer.js'
+    'diagnostics.js'
     'qoder-mark-transparent.png'
     'connection.js'
 )
