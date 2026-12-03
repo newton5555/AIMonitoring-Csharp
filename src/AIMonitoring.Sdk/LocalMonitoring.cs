@@ -20,11 +20,20 @@ public sealed record LocalMonitoringOptions(LocalAgentOptions Agents,
     string? AntigravityIslandCachePath = null, bool AntigravityAutoDiscover = false,
     string? AntigravityStatuslinePath = null, string? QoderDesktopLogsRoot = null)
 {
-    public static LocalMonitoringOptions Load(string path)
+    public static LocalMonitoringOptions Load(string path) => Load(path, out _);
+
+    public static LocalMonitoringOptions Load(string path, out bool qoderHomeSpecified)
     {
         using var stream = File.OpenRead(path);
         if (stream.Length > 1024 * 1024) throw new InvalidDataException("Monitoring configuration too large.");
-        return (JsonSerializer.Deserialize<LocalMonitoringOptions>(stream, new JsonSerializerOptions
+        using var document = JsonDocument.Parse(stream);
+        var root = document.RootElement;
+        var agents = root.ValueKind == JsonValueKind.Object
+            ? root.EnumerateObject().LastOrDefault(p => p.Name.Equals("agents", StringComparison.OrdinalIgnoreCase)).Value
+            : default;
+        qoderHomeSpecified = agents.ValueKind == JsonValueKind.Object &&
+            agents.EnumerateObject().Any(p => p.Name.Equals("qoderHome", StringComparison.OrdinalIgnoreCase));
+        return (root.Deserialize<LocalMonitoringOptions>(new JsonSerializerOptions
         {
             PropertyNameCaseInsensitive = true,
             UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow

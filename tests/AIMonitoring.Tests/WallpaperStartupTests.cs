@@ -52,6 +52,36 @@ public sealed class WallpaperStartupTests : IDisposable
         Assert.False(pairing.Redeem(manualCode));
     }
 
+    [Fact]
+    public void LegacyQoderDiscoveryHonorsExplicitNullAndChinaAmbiguity()
+    {
+        Directory.CreateDirectory(_dir);
+        var home = Path.Combine(_dir, "home");
+        var appData = Path.Combine(_dir, "appdata");
+        var qoder = Path.Combine(home, ".qoder");
+        Directory.CreateDirectory(Path.Combine(qoder, "projects"));
+        var config = Path.Combine(_dir, "monitoring.json");
+        var legacy = new { agents = new { databasePath = Path.Combine(_dir, "usage.db"), claudeHome = home } };
+        File.WriteAllText(config, JsonSerializer.Serialize(legacy));
+        var options = AIMonitoring.Sdk.LocalMonitoringOptions.Load(config, out var specified);
+        Assert.False(specified);
+        Assert.Equal(qoder, LocalStartup.DiscoverLegacyQoder(options, specified, home, appData).Agents.QoderHome);
+        Assert.Null(options.Agents.QoderHome);
+        Directory.CreateDirectory(Path.Combine(home, ".qoder-cn"));
+        Assert.Null(LocalStartup.DiscoverLegacyQoder(options, specified, home, appData).Agents.QoderHome);
+        Directory.Delete(Path.Combine(home, ".qoder-cn"));
+        Directory.CreateDirectory(Path.Combine(appData, "QoderCN"));
+        Assert.Null(LocalStartup.DiscoverLegacyQoder(options, specified, home, appData).Agents.QoderHome);
+        Directory.Delete(Path.Combine(appData, "QoderCN"));
+        File.WriteAllText(config, JsonSerializer.Serialize(new
+        {
+            Agents = new { databasePath = Path.Combine(_dir, "usage.db"), claudeHome = home, QODERHOME = (string?)null }
+        }));
+        options = AIMonitoring.Sdk.LocalMonitoringOptions.Load(config, out specified);
+        Assert.True(specified);
+        Assert.Null(LocalStartup.DiscoverLegacyQoder(options, specified, home, appData).Agents.QoderHome);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

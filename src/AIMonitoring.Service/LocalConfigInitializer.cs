@@ -17,12 +17,17 @@ public static class LocalConfigInitializer
             if (string.IsNullOrWhiteSpace(candidate)) candidate = Path.Combine(home, directory);
             return Path.IsPathFullyQualified(candidate) && Directory.Exists(candidate) ? Path.GetFullPath(candidate) : null;
         }
-        var qoder = Path.Combine(home, ".qoder");
-        var qoderChina = Path.Combine(home, ".qoder-cn");
-        var global = Directory.Exists(Path.Combine(qoder, "projects")) && !Directory.Exists(qoderChina) &&
-            !Directory.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "QoderCN"))
-            ? qoder : null;
+        var global = FindQoderHome(home, Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData));
         Write(path, Find("CODEX_HOME", ".codex"), Find("CLAUDE_CONFIG_DIR", ".claude"), TimeZoneInfo.Local.Id, FindAntigravityRoots(), global);
+    }
+
+    public static string? FindQoderHome(string home, string appData)
+    {
+        var qoder = Path.Combine(home, ".qoder");
+        return Directory.Exists(Path.Combine(qoder, "projects")) &&
+            !Directory.Exists(Path.Combine(home, ".qoder-cn")) &&
+            !Directory.Exists(Path.Combine(appData, "QoderCN"))
+            ? qoder : null;
     }
 
     public static string[] FindAntigravityRoots()

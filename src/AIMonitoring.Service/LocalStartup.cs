@@ -53,7 +53,7 @@ public static class LocalStartup
             logger.LogInformation("Created default local monitoring configuration.");
         }
         // AGY can enter its own login flow. This host only uses passive Antigravity sources.
-        var options = LocalMonitoringOptions.Load(path) with
+        var options = LocalMonitoringOptions.Load(path, out var qoderHomeSpecified) with
         {
             AntigravityAutoDiscover = false,
             AntigravityCurrentExecutable = null
@@ -86,6 +86,12 @@ public static class LocalStartup
             logger.LogInformation("AGY passive quota sources: statusline={Statusline}, Island cache={Cache}.",
                 statusline is not null, cache is not null);
         }
+        var discovered = DiscoverLegacyQoder(options, qoderHomeSpecified,
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData));
+        if (discovered.Agents.QoderHome != options.Agents.QoderHome)
+            logger.LogInformation("Qoder: international local home discovered for legacy configuration.");
+        options = discovered;
         if (options.Agents.IsEnabled("qoder") && options.QoderDesktopLogsRoot is null)
         {
             var qoderLogs = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
@@ -139,6 +145,17 @@ public static class LocalStartup
             }
             catch (Exception invalid) { logger.LogWarning("Codex CLI source unavailable: {ErrorType}", invalid.GetType().Name); return options; }
         }
+    }
+
+    // Only called in automatic mode; explicit null means disabled, whereas a legacy
+    // config with no qoderHome property can discover the single international home.
+    public static LocalMonitoringOptions DiscoverLegacyQoder(LocalMonitoringOptions options,
+        bool qoderHomeSpecified, string home, string appData)
+    {
+        if (qoderHomeSpecified || options.Agents.QoderHome is not null) return options;
+        var qoderHome = LocalConfigInitializer.FindQoderHome(home, appData);
+        return qoderHome is null ? options :
+            (options with { Agents = options.Agents with { QoderHome = qoderHome } }).Validate();
     }
 
     public static string? FindCodex(ILogger? logger = null)
