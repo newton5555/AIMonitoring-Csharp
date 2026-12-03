@@ -8,6 +8,28 @@ const source=(provider='codex',id='a',verified=true)=>({provider,sourceId:id,acc
 const fixture=()=>({protocolVersion:1,generatedAt,agents:[{provider:'codex',activity:'Working',sessions:{state:'fresh'},consumption:{state:'fresh'},statistics:{today:{totalTokens:123456789},recentTokensPerSecond:123}}],quotas:[source()]});
 test('valid frame preserves zero, daily totals and activity',()=>{const a=adapt(fixture(),{},now).agents.codex;assert.equal(a.weeklyRemainingPct,0);assert.equal(a.fiveHourRemainingPct,80);assert.equal(a.todayTotalTokens,123456789);assert.equal(a.activity,'working');assert.ok(a.recentRateNorm>0&&a.recentRateNorm<1)});
 test('missing and stale sources do not turn into zero',()=>{let f=fixture();f.agents[0].consumption.state='failed';f.quotas[0].health.state='stale';const a=adapt(f,{},now).agents.codex;assert.equal(a.todayTotalTokens,null);assert.equal(a.weeklyRemainingPct,null);assert.equal(a.fiveHourRemainingPct,null)});
+test('local token panel preserves recorded totals and only shows zero with complete coverage',()=>{
+  const f=fixture();
+  const agent=f.agents[0];
+  agent.statistics.yesterday={totalTokens:0};
+  agent.statistics.month={totalTokens:1300000};
+  agent.statistics.year={totalTokens:60000000};
+  agent.statistics.week={totalTokens:25000000};
+  let metrics=adapt(f,{},now).agents.codex;
+  assert.equal(metrics.yesterdayTokens,null);
+  assert.equal(metrics.monthToDateTokens,1300000);
+  assert.equal(metrics.yearToDateTokens,60000000);
+  assert.equal(metrics.weeklyTotalTokens,25000000);
+  agent.coverage={failedFiles:0,deferredFiles:0};
+  metrics=adapt(f,{},now).agents.codex;
+  assert.equal(metrics.yesterdayTokens,0);
+  agent.consumption.state='stale';
+  metrics=adapt(f,{},now).agents.codex;
+  assert.equal(metrics.yesterdayTokens,null);
+  assert.equal(metrics.monthToDateTokens,null);
+  assert.equal(metrics.yearToDateTokens,null);
+  assert.equal(metrics.weeklyTotalTokens,null);
+});
 test('ambiguous accounts require explicit selection',()=>{let f=fixture();f.quotas.push(source('codex','b'));assert.equal(adapt(f,{},now).agents.codex.weeklyRemainingPct,null);assert.equal(adapt(f,{quotaSelection:{codex:{sourceId:'a'}}},now).agents.codex.weeklyRemainingPct,0)});
 test('ambiguous limit buckets require explicit selection',()=>{let f=fixture();f.quotas[0].windows.push(window(604800,90,'other'));assert.equal(adapt(f,{},now).agents.codex.weeklyRemainingPct,null);assert.equal(adapt(f,{quotaSelection:{codex:{limitId:'other'}}},now).agents.codex.weeklyRemainingPct,90)});
 test('unbound Claude is opt-in only',()=>{let f=fixture();f.quotas.push(source('claude','c',false));assert.equal(adapt(f,{},now).agents.claude.weeklyRemainingPct,null);assert.equal(adapt(f,{acceptUnboundClaudeQuota:true},now).agents.claude.weeklyRemainingPct,0)});

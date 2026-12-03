@@ -125,10 +125,18 @@ public sealed class WallpaperEndpoint(LocalApiAccess access, SnapshotPublisher p
             await res.WriteAsJsonAsync(result, cancellationToken: context.RequestAborted);
             return;
         }
-        if (path == "/wallpaper/ui-state" && HttpMethods.IsGet(req.Method))
+        if (path == "/wallpaper/ui-state" && (HttpMethods.IsGet(req.Method) || HttpMethods.IsPost(req.Method)))
         {
+            if (HttpMethods.IsPost(req.Method) && req.Headers.Origin.ToString() != Origin)
+            { res.StatusCode = 403; return; }
             if (!File.Exists(LocalStartup.LocalWallpaperOptIn) && !sessions.IsValid(req.Cookies[Cookie]))
             { res.StatusCode = 401; return; }
+            if (HttpMethods.IsPost(req.Method))
+            {
+                ui.HideSettingsPanel();
+                res.StatusCode = 204;
+                return;
+            }
             await res.WriteAsJsonAsync(ui.SettingsPanelVisible, cancellationToken: context.RequestAborted);
             return;
         }

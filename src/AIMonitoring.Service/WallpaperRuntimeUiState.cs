@@ -6,6 +6,8 @@ public sealed class WallpaperRuntimeUiState
     private int _visible;
     public bool SettingsPanelVisible => Volatile.Read(ref _visible) != 0;
 
+    public void HideSettingsPanel() => Interlocked.Exchange(ref _visible, 0);
+
     public bool ToggleSettingsPanel()
     {
         while (true)

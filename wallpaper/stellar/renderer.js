@@ -100,7 +100,7 @@
   const agentById = id => AGENTS.find(a => a.id === id);
   for (const a of AGENTS) {
     Object.assign(a, { weeklyRemainingPct:null, fiveHourRemainingPct:null, quotaAccountVerified:null, todayTotalTokens:null, weeklyTotalTokens:null, curWeekTokens:0,
-      recentRateNorm:null, fiveHourRemainingMin:null, weeklyRemainingHours:null, activity:'unknown',
+      yesterdayTokens:null, monthToDateTokens:null, yearToDateTokens:null, recentRateNorm:null, fiveHourRemainingMin:null, weeklyRemainingHours:null, activity:'unknown',
       curWeekly:0.62, curFiveH:0.22, curTokens:0, curRate:0, curUnknown:1,
       curFiveHOrbKnown:0, curWeeklyOrbKnown:0, fiveHourResetsAt:null, weeklyResetsAt:null });
   }
@@ -161,6 +161,9 @@
       a.accountRecentSevenTokens = Number.isSafeInteger(src.accountRecentSevenTokens) && src.accountRecentSevenTokens >= 0 ? src.accountRecentSevenTokens : null;
       a.accountLastReportedDate = typeof src.accountLastReportedDate === 'string' ? src.accountLastReportedDate : null;
       a.weeklyTotalTokens = Number.isSafeInteger(src.weeklyTotalTokens) ? number(src.weeklyTotalTokens, Number.MAX_SAFE_INTEGER) : null;
+      a.yesterdayTokens = Number.isSafeInteger(src.yesterdayTokens) ? number(src.yesterdayTokens, Number.MAX_SAFE_INTEGER) : null;
+      a.monthToDateTokens = Number.isSafeInteger(src.monthToDateTokens) ? number(src.monthToDateTokens, Number.MAX_SAFE_INTEGER) : null;
+      a.yearToDateTokens = Number.isSafeInteger(src.yearToDateTokens) ? number(src.yearToDateTokens, Number.MAX_SAFE_INTEGER) : null;
       a.recentRateNorm = number(src.recentRateNorm, 1);
       a.fiveHourResetsAt = stamp(src.fiveHourResetsAt);
       a.weeklyResetsAt = stamp(src.weeklyResetsAt);
@@ -210,9 +213,9 @@
       applyBackendSnapshot({
         generatedAt: new Date().toISOString(),
         agents: {
-          codex: {weeklyRemainingPct:78, fiveHourRemainingPct:66, todayTotalTokens:4200000, weeklyTotalTokens:25100000, recentRateNorm:.68, activity:'working'},
-          claude: {weeklyRemainingPct:62, fiveHourRemainingPct:43, todayTotalTokens:2600000, weeklyTotalTokens:16400000, recentRateNorm:.28, activity:'waiting'},
-          antigravity: {weeklyRemainingPct:91, fiveHourRemainingPct:82, todayTotalTokens:1700000, weeklyTotalTokens:10900000, recentRateNorm:.42, activity:'working'}
+          codex: {weeklyRemainingPct:78, fiveHourRemainingPct:66, todayTotalTokens:4200000, weeklyTotalTokens:25100000, yesterdayTokens:3800000, monthToDateTokens:78000000, yearToDateTokens:842000000, recentRateNorm:.68, activity:'working'},
+          claude: {weeklyRemainingPct:62, fiveHourRemainingPct:43, todayTotalTokens:2600000, weeklyTotalTokens:16400000, yesterdayTokens:2200000, monthToDateTokens:52000000, yearToDateTokens:628000000, recentRateNorm:.28, activity:'waiting'},
+          antigravity: {weeklyRemainingPct:91, fiveHourRemainingPct:82, todayTotalTokens:1700000, weeklyTotalTokens:10900000, yesterdayTokens:1300000, monthToDateTokens:36000000, yearToDateTokens:296000000, recentRateNorm:.42, activity:'working'}
         }
       });
     },
@@ -235,7 +238,7 @@
       config.lastTelemetryAt = 0;
       config.lastGeneratedAt = -Infinity;
       for (const a of AGENTS) Object.assign(a, {weeklyRemainingPct:null, fiveHourRemainingPct:null, quotaAccountVerified:null, quotaPlan:null, quotaSource:null, quotaObservedAt:null, quotaFailure:null, weeklyTotalTokens:null,
-        todayTotalTokens:null, todayTokenScope:null, accountRecentSevenTokens:null, accountLastReportedDate:null, recentRateNorm:null, activity:'unknown', fiveHourResetsAt:null,
+        todayTotalTokens:null, todayTokenScope:null, yesterdayTokens:null, monthToDateTokens:null, yearToDateTokens:null, accountRecentSevenTokens:null, accountLastReportedDate:null, recentRateNorm:null, activity:'unknown', fiveHourResetsAt:null,
         weeklyResetsAt:null, fiveHourRemainingMin:null, weeklyRemainingHours:null});
       renderSummaryRows(); updateAgentDetail();
     }
@@ -1025,6 +1028,7 @@
     const el = document.getElementById(id);
     el.textContent = fmtTokens(value);
     el.title = exactTokens(value);
+    el.classList.toggle('metric-unknown', value === null);
   }
   const fmtMin = m => m == null ? '未知' : `${Math.floor(Math.round(m) / 60)}h ${String(Math.round(m) % 60).padStart(2, '0')}m`;
   const fmtHr  = h => h == null ? '未知' : `${Math.floor(Math.round(h) / 24)}d ${String(Math.round(h) % 24).padStart(2, '0')}h`;
@@ -1049,6 +1053,7 @@
     const card = document.getElementById('agentCard');
     const detail = document.getElementById('agentDetail');
     card.hidden = vis.length === 0 || (!config.showSummary && !config.focusedId);
+    document.getElementById('consumptionCard').hidden = !config.focusedId;
     const slots = vis.map(a => a.id).join(',');
     if (box.dataset.slots !== slots) {
       if (box.contains(detail)) card.append(detail);
@@ -1111,8 +1116,12 @@
     detail.querySelector('[data-quota-refresh]').hidden = !showRefresh;
     detail.querySelector('[data-quota-refresh-status]').hidden = !showRefresh;
     detail.setAttribute('aria-label', `${a.name} 详情`);
+    document.getElementById('consumptionCard').style.setProperty('--agent-color', a.dotHex);
+    document.getElementById('consumptionAgent').textContent = a.name;
     showTokenValue('pWeekTokens', a.weeklyTotalTokens);
-    if (a.weeklyTotalTokens === null) document.getElementById('pWeekTokens').title = '本地 Token 数据暂不可用';
+    showTokenValue('tokenYesterday', a.yesterdayTokens);
+    showTokenValue('tokenMonth', a.monthToDateTokens);
+    showTokenValue('tokenYear', a.yearToDateTokens);
     const notes = [];
     if (a.id === 'antigravity') {
       notes.push('Gemini 模型池');

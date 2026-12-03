@@ -15,6 +15,9 @@ public sealed record AgentStatisticsView(DateTimeOffset? AsOf, string? TimeZoneI
     ConsumptionPeriod? LastMinute, ConsumptionPeriod? LastFiveMinutes, ConsumptionPeriod? LastHour,
     bool? ConsistentRead, double? RecentTokensPerSecond, TokenTotalView Week)
 {
+    public TokenTotalView Month { get; init; } = new(null);
+    public TokenTotalView Year { get; init; } = new(null);
+
     public static AgentStatisticsView From(LocalConsumptionStatistics? stats, bool completeWeek)
     {
         long? week = null;
@@ -29,7 +32,22 @@ public sealed record AgentStatisticsView(DateTimeOffset? AsOf, string? TimeZoneI
         if (!completeWeek && today?.TotalTokens == 0) today = null;
         return new(stats?.AsOf, stats?.TimeZoneId, stats?.LocalDate, today, stats?.Yesterday, stats?.WeekToDate,
             stats?.LastMinute, stats?.LastFiveMinutes, stats?.LastHour, stats?.ConsistentRead,
-            stats?.RecentTokensPerSecond, new(week));
+            stats?.RecentTokensPerSecond, new(week))
+        {
+            Month = CalendarTotal(stats?.MonthToDate, completeWeek && stats?.ConsistentRead == true),
+            Year = CalendarTotal(stats?.YearToDate, completeWeek && stats?.ConsistentRead == true)
+        };
+    }
+
+    private static TokenTotalView CalendarTotal(ConsumptionPeriod? period, bool zeroVerified)
+    {
+        try
+        {
+            var total = period?.TotalTokens;
+            if (total > 0 || (total == 0 && zeroVerified)) return new(total);
+        }
+        catch (OverflowException) { }
+        return new(null);
     }
 }
 
@@ -136,7 +154,7 @@ public sealed class SnapshotPublisher(IMonitoringReader reader, ConsumptionStati
             string? error = null;
             if (u is not null)
             {
-                try { totals = statistics.Read(key, now, cancellationToken); }
+                try { totals = statistics.ReadWithCalendarTotals(key, now, cancellationToken); }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
                 catch (Exception) { error = "StatisticsUnavailable"; }
             }

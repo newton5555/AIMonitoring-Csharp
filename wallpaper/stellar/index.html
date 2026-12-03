@@ -4,33 +4,49 @@
 <div class="brand-anchors" id="brandAnchors"></div>
 
 <div class="hud-layer">
-  <section class="agent-card" id="agentCard" aria-label="Agent 监控" hidden>
-    <p class="demo-badge" hidden>离线演示 · 示例数据</p>
-    <div class="summary-head"><span>Agent</span><span>周剩余</span><span>5h 剩余</span><span>今日 Token</span></div>
-    <div class="agent-rows" id="agentSummaryRows"></div>
-    <section class="agent-detail" id="agentDetail" aria-label="Agent 详情" hidden>
-      <dl class="agent-detail-grid" id="agentDetailGrid">
-        <div data-part="4"><dt>本机近 7 日 Token</dt><dd id="pWeekTokens">未知</dd></div>
-        <div><dt>运行状态</dt><dd id="pState">未知</dd></div>
-        <div data-part="6"><dt>周额度重置</dt><dd id="pWeeklyReset">未知</dd></div>
-        <div data-part="5"><dt>5h 额度重置</dt><dd id="pFiveHReset">未知</dd></div>
-      </dl>
-      <footer class="agent-detail-footer">
-        <div class="agent-detail-meta">
-          <div class="orbit-legend" id="orbitLegend" hidden><span><i class="reset-marker"></i>重置点</span><span><i class="running-marker"></i>运行点</span></div>
-          <p id="quotaSourceNote" class="quota-source-note"></p>
-        </div>
-        <div class="agent-detail-actions">
-          <button class="agent-refresh" data-quota-refresh type="button" title="查询 Antigravity 实时额度，登录失效时可能打开登录页" aria-label="查询 Antigravity 实时额度" hidden><span aria-hidden="true">↻</span>刷新额度</button>
-          <button class="agent-detail-close" id="agentDetailClose" type="button" aria-label="收起 Agent 详情" title="收起详情"></button>
-        </div>
-      </footer>
-      <p class="quota-source-note quota-refresh-status" data-quota-refresh-status role="status" hidden></p>
+  <div class="agent-panels">
+    <section class="agent-card" id="agentCard" aria-label="Agent 监控" hidden>
+      <p class="demo-badge" hidden>离线演示 · 示例数据</p>
+      <div class="summary-head"><span>Agent</span><span>周剩余</span><span>5h 剩余</span><span>今日 Token</span></div>
+      <div class="agent-rows" id="agentSummaryRows"></div>
+      <section class="agent-detail" id="agentDetail" aria-label="Agent 详情" hidden>
+        <dl class="agent-detail-grid" id="agentDetailGrid">
+          <div data-part="4"><dt>本机近 7 日 Token</dt><dd id="pWeekTokens">未知</dd></div>
+          <div><dt>运行状态</dt><dd id="pState">未知</dd></div>
+          <div data-part="6"><dt>周额度重置</dt><dd id="pWeeklyReset">未知</dd></div>
+          <div data-part="5"><dt>5h 额度重置</dt><dd id="pFiveHReset">未知</dd></div>
+        </dl>
+        <footer class="agent-detail-footer">
+          <div class="agent-detail-meta">
+            <div class="orbit-legend" id="orbitLegend" hidden><span><i class="reset-marker"></i>重置点</span><span><i class="running-marker"></i>运行点</span></div>
+            <p id="quotaSourceNote" class="quota-source-note"></p>
+          </div>
+          <div class="agent-detail-actions">
+            <button class="agent-refresh" data-quota-refresh type="button" title="查询 Antigravity 实时额度，登录失效时可能打开登录页" aria-label="查询 Antigravity 实时额度" hidden><span aria-hidden="true">↻</span>刷新额度</button>
+            <button class="agent-detail-close" id="agentDetailClose" type="button" aria-label="收起 Agent 详情" title="收起详情"></button>
+          </div>
+        </footer>
+        <p class="quota-source-note quota-refresh-status" data-quota-refresh-status role="status" hidden></p>
+      </section>
     </section>
-  </section>
+    <section class="consumption-card" id="consumptionCard" aria-labelledby="consumptionTitle" hidden>
+      <header class="consumption-header">
+        <h2 id="consumptionTitle">本机 Token 消耗</h2>
+        <p class="consumption-agent" id="consumptionAgent"></p>
+      </header>
+      <dl class="consumption-periods">
+        <div><dt>昨日</dt><dd id="tokenYesterday">未知</dd></div>
+        <div><dt>本月</dt><dd id="tokenMonth">未知</dd></div>
+        <div><dt>本年</dt><dd id="tokenYear">未知</dd></div>
+      </dl>
+    </section>
+  </div>
 </div>
   <div class="drawer" id="drawer">
-    <h2>壁纸设置</h2>
+    <div class="drawer-heading">
+      <h2>壁纸设置</h2>
+      <button class="drawer-close mini-btn" id="drawerClose" type="button" aria-label="收起壁纸设置">收起</button>
+    </div>
     <p class="browser-preview-hint">浏览器预览设置独立保存，不影响 Wallpaper Engine。</p>
     <div class="settings-status">
       <span>本机后台</span>

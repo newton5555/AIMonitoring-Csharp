@@ -81,6 +81,11 @@
       const accountUsage = provider === 'codex' && sources.length === 1 && sources[0].accountVerified === true
         ? sources[0].accountTokenUsage : null;
       const localToday = nonnegative(stats?.today?.totalTokens);
+      const completeCoverage = a?.coverage?.failedFiles === 0 && a.coverage.deferredFiles === 0 && stats?.consistentRead !== false;
+      const localTotal = raw => {
+        const value = nonnegative(raw);
+        return value === 0 && !completeCoverage ? null : value;
+      };
       const accountToday = nonnegative(accountUsage?.todayTokens);
       // Never add account and local values: they may overlap. A missing account date
       // is not zero. Prefer nonzero local telemetry; otherwise use an explicit account bucket.
@@ -99,6 +104,9 @@
         accountRecentSevenTokens:nonnegative(accountUsage?.recentSevenTokens),
         accountLastReportedDate:typeof accountUsage?.lastReportedDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(accountUsage.lastReportedDate) ? accountUsage.lastReportedDate : null,
         weeklyTotalTokens:nonnegative(stats?.week?.totalTokens ?? stats?.weekly?.totalTokens),
+        yesterdayTokens:localTotal(stats?.yesterday?.totalTokens),
+        monthToDateTokens:localTotal(stats?.month?.totalTokens),
+        yearToDateTokens:localTotal(stats?.year?.totalTokens),
         recentRateNorm:typeof rate === 'number' && Number.isFinite(rate) && rate >= 0 ? Math.min(1,Math.log1p(rate)/Math.log1p(ceiling)) : null,
         activity:a?.sessions?.state === 'fresh' ? ({Working:'working',Idle:'idle',NeedsUser:'waiting',Unknown:'unknown'})[a.activity] || 'unknown' : 'unknown'};
     }

@@ -11,6 +11,7 @@ function start({managed=true, enabled=true, file=false, available=true, panelRes
   let disconnected=0, navigated=null, frames=0, demos=0;
   const body={dataset:{autoConnect:String(enabled)}};
   const panel={hidden:true};
+  const drawerClose={disabled:false,addEventListener(type,handler){this.close=handler;}};
   const refreshStatus={textContent:''};
   const rows={addEventListener(type, handler){this.click=handler;},setAttribute(){},removeAttribute(){}};
   const frame={protocolVersion:1,generatedAt:new Date().toISOString()};
@@ -28,12 +29,16 @@ function start({managed=true, enabled=true, file=false, available=true, panelRes
     URLSearchParams, AbortController, Date, Error, SyntaxError,
     location:{protocol:file?'file:':'http:',origin:file?'null':'http://127.0.0.1:18765',pathname:'/wallpaper/',hash:'',
       replace:value=>navigated=value},
-    document:{body,getElementById:id=>id==='agentSummaryRows'?rows:panel,querySelector:()=>refreshStatus,querySelectorAll:()=>[]},
+    document:{body,getElementById:id=>({agentSummaryRows:rows,drawerClose}[id]??panel),querySelector:()=>refreshStatus,querySelectorAll:()=>[]},
     window:{STELLAR_BRIDGE:bridge,STELLAR_SETTINGS:{maxFrameAgeMs:75000},addEventListener:()=>{}},
     setTimeout(fn,ms){const timer={fn,ms,cleared:false};timers.push(timer);return timer;},
     clearTimeout(timer){if(timer)timer.cleared=true;},
     fetch:async (url, options)=>{
       calls.push({url,options});
+      if(url==='/wallpaper/ui-state' && options.method==='POST') {
+        currentResult=false;
+        return {ok:true,status:204};
+      }
       if(url==='/wallpaper/ui-state') return {ok:currentStatus===200,status:currentStatus,json:async()=>currentResult};
       if(url==='/wallpaper/antigravity-quota/refresh') return {ok:quotaStatus<300,status:quotaStatus,
         json:async()=>({status:quotaResult,startedAt:attemptStartedAt})};
@@ -44,6 +49,7 @@ function start({managed=true, enabled=true, file=false, available=true, panelRes
   vm.runInNewContext(script,context);
   return {calls,applied,body,frames:()=>frames,demos:()=>demos,disconnected:()=>disconnected,navigated:()=>navigated,
     refresh:()=>rows.click({target:{closest:()=>true}}), refreshStatus,
+    closeDrawer:()=>drawerClose.close(),
     setManualQuotaAttempt(status, startedAt=attemptStartedAt) {
       frame.antigravityRefresh={status,startedAt};
     },
@@ -52,6 +58,7 @@ function start({managed=true, enabled=true, file=false, available=true, panelRes
     async tick(ms){const timer=timers.find(t=>!t.cleared&&t.ms===ms);assert.ok(timer,'timer '+ms);timer.cleared=true;timer.fn();await settle();}
   };
 }
+
 
 test('AGY quota refresh only posts on click and tracks the Host result in telemetry',async()=>{
   const x=start({quotaResult:'pending',quotaStatus:202});await settle();
@@ -99,6 +106,18 @@ test('native connected wallpaper reads transient flag and toggles both ways',asy
   assert.equal(x.demos(),0);
   assert.equal(x.calls.find(c=>c.url==='/wallpaper/ui-state').options.headers['X-Stellar-Client'],'1');
   x.panel(false);await x.tick(1200);assert.equal(x.applied.at(-1),false);
+});
+
+test('front-end close hides the shared settings drawer without reopening on the next poll',async()=>{
+  const x=start();await settle();
+  assert.deepEqual(x.applied,[true]);
+  await x.closeDrawer();
+  assert.deepEqual(x.applied,[true,false]);
+  assert.equal(x.calls.filter(c=>c.url==='/wallpaper/ui-state'&&c.options.method==='POST').length,1);
+  await x.tick(1200);
+  assert.deepEqual(x.applied,[true,false]);
+  x.panel(true);await x.tick(1200);
+  assert.deepEqual(x.applied,[true,false,true]);
 });
 
 test('unauthorized or malformed UI state closes the drawer',async()=>{

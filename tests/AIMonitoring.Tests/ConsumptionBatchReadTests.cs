@@ -101,5 +101,35 @@ public sealed class ConsumptionBatchReadTests : IDisposable
         Assert.Throws<ArgumentException>(() => stats.ReadDays(Source, date, date, asOf));
     }
 
+    [Fact]
+    public void CalendarTotalsUseLocalMonthAndYearBoundaries()
+    {
+        var store = Store();
+        var zone = TimeZoneInfo.CreateCustomTimeZone("Test UTC+8", TimeSpan.FromHours(8), "Test UTC+8", "Test UTC+8");
+        var year = ConsumptionStatistics.StartOfDay(new(2026, 1, 1), zone);
+        var month = ConsumptionStatistics.StartOfDay(new(2026, 2, 1), zone);
+        var today = ConsumptionStatistics.StartOfDay(new(2026, 2, 2), zone);
+        var now = today.AddHours(1);
+        store.Commit(new(Source, "fixture"), 0, "file", 1, Anchor,
+        [
+            new("prior-year", year.AddTicks(-1), "s", "m", 10, 0),
+            new("year-start", year, "s", "m", 20, 0),
+            new("prior-month", month.AddTicks(-1), "s", "m", 30, 0),
+            new("month-start", month, "s", "m", 40, 0),
+            new("yesterday-end", today.AddTicks(-1), "s", "m", 50, 0),
+            new("today-start", today, "s", "m", 60, 0),
+            new("outside-range", now, "s", "m", 999, 0)
+        ]);
+
+        var statistics = new ConsumptionStatistics(store, new FakeTimeProvider(now), zone);
+        var snapshot = statistics.ReadWithCalendarTotals(Source, now);
+        Assert.Equal(90L, snapshot.Yesterday.TotalTokens);
+        Assert.Equal(150L, snapshot.MonthToDate?.TotalTokens);
+        Assert.Equal(200L, snapshot.YearToDate?.TotalTokens);
+        Assert.Equal(month, snapshot.MonthToDate?.FromInclusive);
+        Assert.Equal(year, snapshot.YearToDate?.FromInclusive);
+        Assert.Null(statistics.Read(Source).YearToDate);
+    }
+
     public void Dispose() { if (Directory.Exists(_dir)) Directory.Delete(_dir, recursive: true); }
 }

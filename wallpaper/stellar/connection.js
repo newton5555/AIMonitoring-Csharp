@@ -137,8 +137,10 @@
       panel.textContent = `RAF ${frames} | move ${moves} | down ${presses} | click ${clicks} | Host ${polls} (${lastResult}) | GL ${context}`;
     }, 250);
   }
-  // Separate lightweight UI-state poll: no telemetry mutation, only read the transient flag.
+  // Settings visibility is shared with the tray and other wallpaper windows.
+  const drawerClose = document.getElementById('drawerClose');
   let panelState;
+  let panelRevision = 0;
   function updatePanel(visible) {
     if (visible === panelState) return;
     if (panelState !== undefined || visible) window.STELLAR_BRIDGE?.applySettingsPanel(visible);
@@ -146,6 +148,8 @@
   }
   async function pollPanel() {
     if (!enabled()) { updatePanel(false); setTimeout(pollPanel, 1200); return; }
+    if (drawerClose.disabled) { setTimeout(pollPanel, 1200); return; }
+    const revision = panelRevision;
     let timer;
     try {
       const abort = new AbortController();
@@ -153,10 +157,28 @@
       const response = await fetch('/wallpaper/ui-state', {credentials:'same-origin', cache:'no-store',
         headers:{'X-Stellar-Client':'1'}, signal:abort.signal});
       const visible = response.ok && await response.json() === true;
-      updatePanel(enabled() && visible);
-    } catch { updatePanel(false); }
+      if (revision === panelRevision) updatePanel(enabled() && visible);
+    } catch { if (revision === panelRevision) updatePanel(false); }
     finally { clearTimeout(timer); setTimeout(pollPanel, 1200); }
   }
+  drawerClose.addEventListener('click', async () => {
+    if (!enabled() || drawerClose.disabled) return;
+    drawerClose.disabled = true;
+    panelRevision++;
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), 2000);
+    try {
+      const response = await fetch('/wallpaper/ui-state', {method:'POST', mode:'same-origin',
+        referrer:hostPage, referrerPolicy:'same-origin', credentials:'same-origin', cache:'no-store',
+        headers:{'X-Stellar-Client':'1'}, signal:abort.signal});
+      if (response.status === 204) updatePanel(false);
+    } catch {
+      // The next poll reconciles the drawer if the response was interrupted.
+    } finally {
+      clearTimeout(timer);
+      drawerClose.disabled = false;
+    }
+  });
   pollPanel();
   let delay = 5000;
   async function poll() {

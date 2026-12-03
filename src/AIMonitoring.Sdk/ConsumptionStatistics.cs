@@ -16,6 +16,8 @@ public sealed record LocalConsumptionStatistics(DateTimeOffset AsOf, string Time
 {
     public bool ConsistentRead { get; init; }
     public ConsumptionPeriod? LastSevenCalendarDays { get; init; }
+    public ConsumptionPeriod? MonthToDate { get; init; }
+    public ConsumptionPeriod? YearToDate { get; init; }
     public double RecentTokensPerSecond => LastMinute.TotalTokens / 60d;
 }
 
@@ -26,7 +28,13 @@ public sealed class ConsumptionStatistics(IConsumptionStore store, TimeProvider 
     public LocalConsumptionStatistics Read(SourceKey source, CancellationToken cancellationToken = default) =>
         Read(source, clock.GetUtcNow(), cancellationToken);
 
-    public LocalConsumptionStatistics Read(SourceKey source, DateTimeOffset asOf, CancellationToken cancellationToken = default)
+    public LocalConsumptionStatistics Read(SourceKey source, DateTimeOffset asOf, CancellationToken cancellationToken = default) =>
+        Read(source, asOf, includeCalendarTotals: false, cancellationToken);
+
+    public LocalConsumptionStatistics ReadWithCalendarTotals(SourceKey source, DateTimeOffset asOf, CancellationToken cancellationToken = default) =>
+        Read(source, asOf, includeCalendarTotals: true, cancellationToken);
+
+    private LocalConsumptionStatistics Read(SourceKey source, DateTimeOffset asOf, bool includeCalendarTotals, CancellationToken cancellationToken)
     {
         if (source.Domain != MonitoringDomain.Agent) throw new ArgumentException("Consumption requires an agent source.");
         asOf = asOf.ToUniversalTime();
@@ -40,9 +48,20 @@ public sealed class ConsumptionStatistics(IConsumptionStore store, TimeProvider 
             new(asOf.AddMinutes(-1), asOf), new(asOf.AddMinutes(-5), asOf), new(asOf.AddHours(-1), asOf),
             new(StartOfDay(date.AddDays(-6), zone), asOf)
         ];
+        if (includeCalendarTotals)
+        {
+            var month = StartOfDay(new DateOnly(date.Year, date.Month, 1), zone);
+            var year = StartOfDay(new DateOnly(date.Year, 1, 1), zone);
+            ranges = [.. ranges, new(month, asOf), new(year, asOf)];
+        }
         var (periods, consistent) = ReadPeriods(source, ranges, cancellationToken);
         return new(asOf, zone.Id, date, periods[0], periods[1], periods[2], periods[3], periods[4], periods[5])
-        { ConsistentRead = consistent, LastSevenCalendarDays = periods[6] };
+        {
+            ConsistentRead = consistent,
+            LastSevenCalendarDays = periods[6],
+            MonthToDate = includeCalendarTotals ? periods[7] : null,
+            YearToDate = includeCalendarTotals ? periods[8] : null
+        };
     }
 
     /// <summary>Bounded local calendar history; includes empty dates and excludes future event timestamps.
