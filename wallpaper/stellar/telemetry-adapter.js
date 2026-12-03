@@ -18,15 +18,19 @@
   const exactTokens = v => nonnegative(v) === null ? '' : v.toLocaleString('en-US') + ' Tokens';
   const pct = v => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100 ? v : null;
   const time = v => typeof v === 'string' && Number.isFinite(Date.parse(v)) ? Date.parse(v) : null;
-  const providerIds = Object.freeze(['codex','claude','antigravity']);
+  const providerIds = Object.freeze(['codex','claude','antigravity','qoder']);
+  const maxAgentSlots = 6;
+  const activeSlotCount = Math.min(maxAgentSlots, providerIds.length);
+  const credit = v => typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null;
+  const formatCredits = v => credit(v) === null ? '未知' : v.toLocaleString('en-US', {maximumFractionDigits: 2}) + ' Cr';
   // A slot can be explicitly empty. Missing configuration alone gets defaults;
   // never silently refill an explicitly hidden slot or duplicate an agent.
   const emptySlot = 'none';
   function normalizeAgentSlots(input, legacyCount) {
-    const ids = Array.isArray(input) ? input : providerIds;
+    const ids = Array.isArray(input) ? input : ['codex','claude','antigravity','none'];
     const chosen = new Set();
-    const count = Number.isInteger(legacyCount) ? Math.max(0,Math.min(3,legacyCount)) : 3;
-    return providerIds.map((_,i) => {
+    const count = Number.isInteger(legacyCount) ? Math.max(0,Math.min(activeSlotCount,legacyCount)) : activeSlotCount;
+    return Array.from({length:activeSlotCount},(_,i) => {
       const id = ids[i];
       if (i >= count || !providerIds.includes(id) || chosen.has(id)) return emptySlot;
       chosen.add(id); return id;
@@ -42,6 +46,28 @@
     next[index] = provider;
     return next;
   }
+  function normalizeCreditAccountQuota(q, expectedEdition = null) {
+    if (!q || !['global','cn'].includes(q.edition) || (expectedEdition && q.edition !== expectedEdition)) return null;
+    function bucket(b) {
+      if (!b || b.unit !== 'credits') return null;
+      const total = credit(b.total), used = credit(b.used), remaining = credit(b.remaining), usedPercent = pct(b.usedPercent);
+      if (total === null && used === null && remaining === null && usedPercent === null) return null;
+      return {unit:'credits',total,used,remaining,usedPercent,available:typeof b.available === 'boolean' ? b.available : null};
+    }
+    const included = bucket(q.included), addOn = bucket(q.addOn), organization = bucket(q.organization);
+    const overallUsedPercent = pct(q.overallUsedPercent);
+    if (!included && !addOn && !organization && overallUsedPercent === null) return null;
+    const quotaExceeded = typeof q.quotaExceeded === 'boolean' ? q.quotaExceeded : null;
+    const positiveCapacity = [included,addOn,organization?.available === true ? organization : null].some(b=>b?.total > 0);
+    // Exhausted is explicit. A zero-capacity pool with a zero usage ratio is NOT a full balance.
+    const remainingPercent = quotaExceeded === true ? 0 : overallUsedPercent !== null && (positiveCapacity || overallUsedPercent > 0)
+      ? 100 - overallUsedPercent : null;
+    const expires = time(q.expiresAt);
+    return {edition:q.edition,plan:typeof q.plan === 'string' && q.plan !== 'invalid' ? q.plan.slice(0,100) : null,
+      included,addOn,organization,overallUsedPercent,remainingPercent,quotaExceeded,
+      expiresAt:expires !== null && new Date(expires).getUTCFullYear() < 9999 ? new Date(expires).toISOString() : null,
+      prorated:typeof q.prorated === 'boolean' ? q.prorated : null};
+  }
   function adapt(frame, settings = {}, now = Date.now()) {
     if (!frame || frame.protocolVersion !== 1 || !Array.isArray(frame.agents) || !Array.isArray(frame.quotas)) return null;
     const generated = time(frame.generatedAt);
@@ -52,13 +78,16 @@
       const matches = frame.agents.filter(a => a && a.provider === provider);
       const a = matches.length === 1 ? matches[0] : null;
       const fresh = a?.consumption?.state === 'fresh';
-      const stats = fresh && !a.statisticsError ? a.statistics : null;
+      const stats = provider !== 'qoder' && fresh && !a.statisticsError ? a.statistics : null;
+      const qoderEdition = provider === 'qoder' ? (a?.qoderEdition === 'cn' ? 'cn' : 'global') : null;
+      const desktopSource = 'desktop-' + qoderEdition;
+      const credits = provider === 'qoder' && fresh && a?.creditUsage?.complete === true && a.creditUsage.edition === qoderEdition ? a.creditUsage : null;
       const rate = stats?.recentTokensPerSecond;
       const ceiling = typeof settings.recentTokensPerSecondCeiling === 'number' && settings.recentTokensPerSecondCeiling > 0 ? settings.recentTokensPerSecondCeiling : 100000;
       const selected = settings.quotaSelection?.[provider];
       // Never choose arbitrarily between multiple accounts or quota buckets.
       let sources = frame.quotas.filter(q => q && q.provider === provider && q.health?.state === 'fresh' &&
-        (q.accountVerified === true || (provider === 'codex' && q.sourceId === 'current-cli') || (provider === 'claude' && settings.acceptUnboundClaudeQuota === true) || (provider === 'antigravity' && settings.acceptUnboundAntigravityQuota === true && ['headless','current-cli','statusline','island-cache'].includes(q.sourceId))) &&
+        (q.accountVerified === true || (provider === 'codex' && q.sourceId === 'current-cli') || (provider === 'claude' && settings.acceptUnboundClaudeQuota === true) || (provider === 'qoder' && (q.sourceId === 'current-cli' || (settings.acceptUnboundQoderQuota === true && q.sourceId === desktopSource))) || (provider === 'antigravity' && settings.acceptUnboundAntigravityQuota === true && ['headless','current-cli','statusline','island-cache'].includes(q.sourceId))) &&
         (!selected?.sourceId || q.sourceId === selected.sourceId));
       // The cache is only a recent fallback, never a second account or a
       // substitute for a valid live reply (including a live empty pool).
@@ -67,6 +96,28 @@
         else if (sources.some(q=>q.sourceId==='statusline')) sources = sources.filter(q=>q.sourceId==='statusline');
         else if (sources.some(q=>q.sourceId==='current-cli')) sources = sources.filter(q=>q.sourceId==='current-cli');
       }
+      const qoderCandidates = provider === 'qoder' ? frame.quotas.filter(q => q?.provider === 'qoder' &&
+        (q.sourceId === 'current-cli' || (q.sourceId === desktopSource && settings.acceptUnboundQoderQuota === true)) &&
+        (!q.creditQuota || q.creditQuota.edition === qoderEdition) && (!q.lastCreditQuota || q.lastCreditQuota.edition === qoderEdition) &&
+        (!selected?.sourceId || q.sourceId === selected.sourceId)) : [];
+      const cliCandidates = qoderCandidates.filter(q => q.sourceId === 'current-cli');
+      const desktopCandidates = qoderCandidates.filter(q => q.sourceId === desktopSource);
+      if (provider === 'qoder') {
+        sources = sources.filter(q => qoderCandidates.includes(q) && normalizeCreditAccountQuota(q.creditQuota, qoderEdition) !== null &&
+          time(q.health?.observedAt) !== null && time(q.health?.observedAt) <= now && time(q.health?.observedAt) >= now - 600000);
+        if (sources.some(q=>q.sourceId==='current-cli')) sources = sources.filter(q=>q.sourceId==='current-cli');
+        else sources = sources.filter(q=>q.sourceId===desktopSource);
+      }
+      const creditQuota = provider === 'qoder' && sources.length === 1 ? normalizeCreditAccountQuota(sources[0].creditQuota, qoderEdition) : null;
+      // A stale balance may be displayed as history, but must never drive live star energy.
+      const historical = provider === 'qoder' && !creditQuota && sources.length < 2
+        ? qoderCandidates.filter(q => (q.sourceId === 'current-cli' ? cliCandidates : desktopCandidates).length === 1 &&
+          time(q.health?.observedAt) !== null && time(q.health?.observedAt) <= now &&
+          normalizeCreditAccountQuota(q.lastCreditQuota ?? q.creditQuota, qoderEdition) !== null)
+          .sort((a,b)=>time(b.health.observedAt)-time(a.health.observedAt))[0] : null;
+      const creditHealth = creditQuota ? sources[0].health :
+        historical?.health ?? (cliCandidates.length === 1 ? cliCandidates[0].health : null) ??
+        (desktopCandidates.length === 1 ? desktopCandidates[0].health : null);
       const windows = sources.length === 1 && Array.isArray(sources[0].windows) ? sources[0].windows : [];
       function choose(duration) {
         const same = windows.filter(w => w && w.durationSeconds === duration &&
@@ -76,8 +127,8 @@
         if (reset !== null && reset <= now) return [null,null];
         return [pct(w.remainingPercent), reset === null ? null : new Date(reset).toISOString()];
       }
-      const [weeklyRemainingPct, weeklyResetsAt] = choose(604800);
-      const [fiveHourRemainingPct, fiveHourResetsAt] = choose(18000);
+      const [weeklyRemainingPct, weeklyResetsAt] = provider === 'qoder' ? [null,null] : choose(604800);
+      const [fiveHourRemainingPct, fiveHourResetsAt] = provider === 'qoder' ? [null,null] : choose(18000);
       const accountUsage = provider === 'codex' && sources.length === 1 && sources[0].accountVerified === true
         ? sources[0].accountTokenUsage : null;
       const localToday = nonnegative(stats?.today?.totalTokens);
@@ -92,13 +143,31 @@
       const useAccountToday = !(localToday > 0) && accountToday !== null;
       const displayToday = useAccountToday ? accountToday : (provider === 'codex' && localToday === 0 ? null : localToday);
       agents[provider] = {weeklyRemainingPct, weeklyResetsAt, fiveHourRemainingPct, fiveHourResetsAt,
-        quotaFailure: provider === 'antigravity' && sources.length === 0
+        qoderEdition,
+        creditQuota,
+        historicalCreditQuota:historical ? normalizeCreditAccountQuota(historical.lastCreditQuota ?? historical.creditQuota, qoderEdition) : null,
+        historicalCreditSource:historical?.sourceId ?? null,
+        creditQuotaStatus:provider === 'qoder' ? creditQuota ? 'fresh' : sources.length > 1 ||
+          cliCandidates.length > 1 || desktopCandidates.length > 1 ? 'ambiguous' :
+          historical || creditHealth?.state === 'stale' ||
+          (time(creditHealth?.observedAt) !== null && time(creditHealth?.observedAt) < now-600000) ? 'stale' :
+          creditHealth?.state === 'failed' ? 'failed' : 'unknown' : null,
+        creditQuotaObservedAt:time(creditHealth?.observedAt) !== null ? creditHealth.observedAt : null,
+        quotaFailure: provider === 'qoder' ? (cliCandidates.length === 1 ? cliCandidates[0].failureCode ?? null : null) :
+          provider === 'antigravity' && sources.length === 0
           ? ((frame.quotas.find(q=>q?.provider==='antigravity' && q.sourceId==='headless') ?? frame.quotas.find(q=>q?.provider==='antigravity' && q.sourceId==='current-cli'))?.failureCode ?? null) : null,
         quotaPlan: sources.length === 1 && typeof sources[0].plan === 'string' ? sources[0].plan.slice(0,100) : null,
         quotaSource: sources.length === 1 ? sources[0].sourceId : null,
         quotaObservedAt: sources.length === 1 && time(sources[0].health?.observedAt) !== null ? sources[0].health.observedAt : null,
-        quotaAccountVerified:sources.length === 1 && windows.length > 0 ? sources[0].accountVerified === true : null,
-        localDate:typeof stats?.localDate === 'string' ? stats.localDate : null,
+        quotaAccountVerified:sources.length === 1 && (windows.length > 0 || creditQuota !== null) ? sources[0].accountVerified === true : null,
+        localDate:typeof (credits?.localDate ?? stats?.localDate) === 'string' ? (credits?.localDate ?? stats?.localDate) : null,
+        todayCredits:credit(credits?.today?.billableCredits),
+        sevenDayCredits:credit(credits?.lastSevenDays?.billableCredits),
+        yesterdayCredits:credit(credits?.yesterday?.billableCredits),
+        monthToDateCredits:credit(credits?.monthToDate?.billableCredits),
+        yearToDateCredits:credit(credits?.yearToDate?.billableCredits),
+        todayNonBillableCredits:credit(credits?.today?.nonBillableCredits),
+        sevenDayNonBillableCredits:credit(credits?.lastSevenDays?.nonBillableCredits),
         todayTotalTokens:displayToday,
         todayTokenScope:useAccountToday ? 'account' : 'local',
         accountRecentSevenTokens:nonnegative(accountUsage?.recentSevenTokens),
@@ -112,14 +181,29 @@
     }
     return {generatedAt:frame.generatedAt,agents};
   }
-  function adaptRecentDays(days) {
+  function adaptRecentDays(days, unit = 'tokens') {
     if (!Array.isArray(days) || days.length !== 15 || !/^\d{4}-\d{2}-\d{2}$/.test(days[0]?.date ?? '')) return [];
     const start = time(days[0].date);
     // Treat calendar labels as UTC dates to avoid daylight-saving gaps in the browser.
     if (start === null || days.some((day, index) => day?.date !== new Date(start + index * 86400000).toISOString().slice(0,10))) return [];
-    return days.map(day => ({date:day.date,totalTokens:nonnegative(day.totalTokens)}));
+    return unit === 'credits' ? days.map(day => ({date:day.date,totalCredits:credit(day.totalCredits)})) :
+      days.map(day => ({date:day.date,totalTokens:nonnegative(day.totalTokens)}));
   }
-  const api = Object.freeze({adapt,adaptRecentDays,formatTokens,exactTokens,providerIds,normalizeAgentSlots,changeAgentSlot});
+  const constellationLayouts = Object.freeze({
+    1: { scale:1.00, pts:[[0.00,0.04]] },
+    2: { scale:0.86, pts:[[-0.44,0.04],[0.44,0.00]] },
+    3: { scale:0.70, pts:[[-0.48,0.22],[0.48,0.19],[0.00,-0.34]] },
+    4: { scale:0.58, pts:[[-0.72,0.08],[-0.24,-0.30],[0.24,0.30],[0.72,-0.08]] },
+    5: { scale:0.50, pts:[[0,-0.52],[0.66,-0.16],[0.41,0.42],[-0.41,0.42],[-0.66,-0.16]] },
+    6: { scale:0.44, pts:[[0,-0.55],[0.66,-0.28],[0.66,0.28],[0,0.55],[-0.66,0.28],[-0.66,-0.28]] }
+  });
+  function focusedSatellite(count, otherIndex, drawerOpen) {
+    if (!Number.isInteger(count) || count < 4 || count > 6 || otherIndex < 0 || otherIndex >= count-1) return null;
+    // Same coordinate space as the actual star render and mouse hit test.
+    const angle = 2*Math.PI*otherIndex/(count-1) + Math.PI/2;
+    return [Math.cos(angle)*(drawerOpen?0.58:0.72)+(drawerOpen?0.18:0), Math.sin(angle)*0.64];
+  }
+  const api = Object.freeze({constellationLayouts,focusedSatellite,adapt,adaptRecentDays,formatTokens,exactTokens,formatCredits,normalizeCreditAccountQuota,providerIds,maxAgentSlots,activeSlotCount,normalizeAgentSlots,changeAgentSlot});
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.STELLAR_TELEMETRY = api;
 })(typeof window === 'undefined' ? globalThis : window);

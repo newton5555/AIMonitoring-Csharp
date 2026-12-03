@@ -121,6 +121,7 @@
   }
   if (!onHostPage) return;
   let historySelection;
+  let qoderEdition;
   async function readConsumptionHistory() {
     const selection = historySelection;
     if (!enabled() || !selection || selection.abort || Date.now() - selection.lastReadAt < 30000) return;
@@ -143,7 +144,7 @@
   }
   window.addEventListener('stellar-consumption-selection', ({detail:provider}) => {
     historySelection?.abort?.abort();
-    historySelection = ['codex','claude','antigravity'].includes(provider) ? {provider,lastReadAt:-Infinity,abort:null} : null;
+    historySelection = ['codex','claude','antigravity','qoder'].includes(provider) ? {provider,lastReadAt:-Infinity,abort:null} : null;
     readConsumptionHistory();
   });
   let reportPoll = () => {};
@@ -231,6 +232,14 @@
       }
       const frame = await response.json();
       if (!enabled()) { window.STELLAR_BRIDGE?.disconnect(); return; }
+      const edition = frame.agents?.find(a=>a.provider==='qoder')?.qoderEdition ?? 'global';
+      if (qoderEdition !== edition) {
+        qoderEdition = edition;
+        if (historySelection?.provider === 'qoder') {
+          historySelection.abort?.abort();
+          historySelection = {provider:'qoder',lastReadAt:-Infinity,abort:null};
+        }
+      }
       window.STELLAR_BRIDGE?.applyMonitoringFrame(frame);
       const age = Date.now() - Date.parse(frame.generatedAt);
       const fresh = frame.protocolVersion === 1 && age >= -30000 && age <= window.STELLAR_SETTINGS.maxFrameAgeMs;

@@ -2,6 +2,8 @@
   'use strict';
 
   const settings = window.STELLAR_SETTINGS || {};
+  const slotKeys = Array.from({length: window.STELLAR_TELEMETRY.activeSlotCount}, (_, i) => 'slot'+(i+1));
+  const creditFmt = window.STELLAR_TELEMETRY.formatCredits;
   const finite = (value, fallback, min, max) => typeof value === 'number' && Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback;
   const oneOf = (v, values, fallback) => values.includes(v) ? v : fallback;
   const canvas = document.getElementById('gl');
@@ -17,11 +19,7 @@
   // =========================================================================
   // 1–6 Star Staggered Constellation Presets (Astronomical Balance + Negative Space)
   // =========================================================================
-  const CONSTELLATION_LAYOUTS = {
-    1: { scale: 1.00, pts: [[0.00, 0.04]] },
-    2: { scale: 0.86, pts: [[-0.44, 0.04], [0.44, 0.00]] },
-    3: { scale: 0.70, pts: [[-0.48, 0.22], [0.48, 0.19], [0.00, -0.34]] },
-  };
+  const CONSTELLATION_LAYOUTS = window.STELLAR_TELEMETRY.constellationLayouts;
   
   const BRAND_SVGS = {
     codex: `<g stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none">
@@ -96,10 +94,15 @@
       palette: { core: [0.89, 0.92, 1.00], mid: [0.42, 0.48, 1.00], outer: [0.27, 0.08, 0.72] },
       weekly: null, fiveH: null, tokens: null, rate: null, fiveHRem: null, weeklyRem: null, activity: 'unknown', phaseOffset: 4.6
     }),
+    createAgentStar({
+      id: 'qoder', name: 'Qoder', dotHex: '#2adb5c', launchCmdHint: 'qoder',
+      palette: { core: [0.88,1.0,0.90], mid: [0.16,0.86,0.36], outer: [0.02,0.34,0.18] },
+      weekly: null, fiveH: null, tokens: null, rate: null, fiveHRem: null, weeklyRem: null, activity: 'unknown', phaseOffset: 6.9
+    }),
   ];
   const agentById = id => AGENTS.find(a => a.id === id);
   for (const a of AGENTS) {
-    Object.assign(a, { weeklyRemainingPct:null, fiveHourRemainingPct:null, quotaAccountVerified:null, todayTotalTokens:null, weeklyTotalTokens:null, curWeekTokens:0,
+    Object.assign(a, { weeklyRemainingPct:null, fiveHourRemainingPct:null, quotaAccountVerified:null, todayTotalTokens:null, weeklyTotalTokens:null, todayCredits:null, sevenDayCredits:null, yesterdayCredits:null, monthToDateCredits:null, yearToDateCredits:null, todayNonBillableCredits:null, sevenDayNonBillableCredits:null, curWeekTokens:0,
       yesterdayTokens:null, monthToDateTokens:null, yearToDateTokens:null, recentRateNorm:null, fiveHourRemainingMin:null, weeklyRemainingHours:null, activity:'unknown',
       curWeekly:0.62, curFiveH:0.22, curTokens:0, curRate:0, curUnknown:1,
       curFiveHOrbKnown:0, curWeeklyOrbKnown:0, fiveHourResetsAt:null, weeklyResetsAt:null });
@@ -145,28 +148,45 @@
       const src = payload.agents[a.id] || {};
       const number = (v, max) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= max ? v : null;
       const stamp = v => typeof v === 'string' && Number.isFinite(Date.parse(v)) ? v : null;
-      a.quotaFailure = ['cli-not-installed','cli-version-unsupported','headless-query-failed','authorization-required','no-listener','endpoint-unavailable','cache-stale','ambiguous'].includes(src.quotaFailure) ? src.quotaFailure : null;
+      a.quotaFailure = ['cli-not-installed','cli-version-unsupported','headless-query-failed','authorization-required','authorization-expired','cli-query-capability-unavailable','cli-query-failed','no-listener','endpoint-unavailable','cache-stale','ambiguous'].includes(src.quotaFailure) ? src.quotaFailure : null;
       a.quotaPlan = typeof src.quotaPlan === 'string' ? src.quotaPlan.slice(0,100) : null;
-      a.quotaSource = ['headless','current-cli','statusline','island-cache'].includes(src.quotaSource) ? src.quotaSource : null;
+      a.quotaSource = ['headless','current-cli','statusline','island-cache','desktop-global','desktop-cn'].includes(src.quotaSource) ? src.quotaSource : null;
       a.quotaObservedAt = stamp(src.quotaObservedAt);
       a.quotaAccountVerified = typeof src.quotaAccountVerified === 'boolean' ? src.quotaAccountVerified : null;
-      a.weeklyRemainingPct = number(src.weeklyRemainingPct, 100);
-      a.fiveHourRemainingPct = number(src.fiveHourRemainingPct, 100);
+      a.weeklyRemainingPct = a.id === 'qoder' ? null : number(src.weeklyRemainingPct, 100);
+      if (a.id === 'qoder') {
+        const edition = src.qoderEdition === 'cn' ? 'cn' : 'global';
+        if (a.qoderEdition !== edition && config.focusedId === 'qoder') renderConsumptionHistory(null, '正在读取当前版本日统计');
+        a.qoderEdition = edition;
+      }
+      a.creditQuota = a.id === 'qoder' && src.creditQuotaStatus === 'fresh' ? window.STELLAR_TELEMETRY.normalizeCreditAccountQuota(src.creditQuota, a.qoderEdition) : null;
+      a.historicalCreditQuota = a.id === 'qoder' ? window.STELLAR_TELEMETRY.normalizeCreditAccountQuota(src.historicalCreditQuota, a.qoderEdition) : null;
+      a.historicalCreditSource = a.id === 'qoder' ? oneOf(src.historicalCreditSource,['current-cli','desktop-global','desktop-cn'],null) : null;
+      a.creditQuotaStatus = a.id === 'qoder' ? oneOf(src.creditQuotaStatus,['fresh','stale','failed','ambiguous','unknown'],'unknown') : null;
+      a.creditQuotaObservedAt = a.id === 'qoder' ? stamp(src.creditQuotaObservedAt) : null;
+      a.todayCredits = a.id === 'qoder' ? number(src.todayCredits, Number.MAX_SAFE_INTEGER) : null;
+      a.sevenDayCredits = a.id === 'qoder' ? number(src.sevenDayCredits, Number.MAX_SAFE_INTEGER) : null;
+      a.yesterdayCredits = a.id === 'qoder' ? number(src.yesterdayCredits, Number.MAX_SAFE_INTEGER) : null;
+      a.monthToDateCredits = a.id === 'qoder' ? number(src.monthToDateCredits, Number.MAX_SAFE_INTEGER) : null;
+      a.yearToDateCredits = a.id === 'qoder' ? number(src.yearToDateCredits, Number.MAX_SAFE_INTEGER) : null;
+      a.todayNonBillableCredits = a.id === 'qoder' ? number(src.todayNonBillableCredits, Number.MAX_SAFE_INTEGER) : null;
+      a.sevenDayNonBillableCredits = a.id === 'qoder' ? number(src.sevenDayNonBillableCredits, Number.MAX_SAFE_INTEGER) : null;
+      a.fiveHourRemainingPct = a.id === 'qoder' ? null : number(src.fiveHourRemainingPct, 100);
       const newDay = typeof src.localDate === 'string' ? src.localDate : null;
       if (a.localDate && newDay && newDay > a.localDate && a.todayTotalTokens !== null && a.todayTotalTokens > 0)
         a.dailyDissipateTimer = 0;
       a.localDate = newDay;
-      a.todayTotalTokens = Number.isSafeInteger(src.todayTotalTokens) ? number(src.todayTotalTokens, Number.MAX_SAFE_INTEGER) : null;
+      a.todayTotalTokens = a.id !== 'qoder' && Number.isSafeInteger(src.todayTotalTokens) ? number(src.todayTotalTokens, Number.MAX_SAFE_INTEGER) : null;
       a.todayTokenScope = src.todayTokenScope === 'account' ? 'account' : 'local';
       a.accountRecentSevenTokens = Number.isSafeInteger(src.accountRecentSevenTokens) && src.accountRecentSevenTokens >= 0 ? src.accountRecentSevenTokens : null;
       a.accountLastReportedDate = typeof src.accountLastReportedDate === 'string' ? src.accountLastReportedDate : null;
-      a.weeklyTotalTokens = Number.isSafeInteger(src.weeklyTotalTokens) ? number(src.weeklyTotalTokens, Number.MAX_SAFE_INTEGER) : null;
+      a.weeklyTotalTokens = a.id !== 'qoder' && Number.isSafeInteger(src.weeklyTotalTokens) ? number(src.weeklyTotalTokens, Number.MAX_SAFE_INTEGER) : null;
       a.yesterdayTokens = Number.isSafeInteger(src.yesterdayTokens) ? number(src.yesterdayTokens, Number.MAX_SAFE_INTEGER) : null;
       a.monthToDateTokens = Number.isSafeInteger(src.monthToDateTokens) ? number(src.monthToDateTokens, Number.MAX_SAFE_INTEGER) : null;
       a.yearToDateTokens = Number.isSafeInteger(src.yearToDateTokens) ? number(src.yearToDateTokens, Number.MAX_SAFE_INTEGER) : null;
       a.recentRateNorm = number(src.recentRateNorm, 1);
-      a.fiveHourResetsAt = stamp(src.fiveHourResetsAt);
-      a.weeklyResetsAt = stamp(src.weeklyResetsAt);
+      a.fiveHourResetsAt = a.id === 'qoder' ? null : stamp(src.fiveHourResetsAt);
+      a.weeklyResetsAt = a.id === 'qoder' ? null : stamp(src.weeklyResetsAt);
       a.activity = oneOf(src.activity, ['idle','working','waiting','unknown'], 'unknown');
       a.fiveHourRemainingMin = a.fiveHourResetsAt ? Math.max(0,(Date.parse(a.fiveHourResetsAt)-Date.now())/60000) : null;
       a.weeklyRemainingHours = a.weeklyResetsAt ? Math.max(0,(Date.parse(a.weeklyResetsAt)-Date.now())/3600000) : null;
@@ -182,7 +202,7 @@
   document.body.dataset.wallpaperEngine = String(managedWallpaper);
   document.body.dataset.autoConnect = String(location.protocol !== 'file:');
   const nativeKeys = ['connectlocalhost','showhoststatus','starscale','offsety','particledensity','animspeed',
-    'mousemode','quality','showicons','showsummary','showdetails','slot1','slot2','slot3','visiblecount'];
+    'mousemode','quality','showicons','showsummary','showdetails',...slotKeys,'visiblecount'];
   const nativeProps = {};
 
   function rememberNative(props) {
@@ -235,12 +255,16 @@
       return adapted ? applyBackendSnapshot(adapted) : false;
     },
     applyConsumptionHistory(provider, days) {
+      if (provider === 'qoder' && Array.isArray(days)) {
+        const edition = AGENTS.find(a=>a.id==='qoder')?.qoderEdition ?? 'global';
+        if (days.some(day => (day.edition ?? 'global') !== edition)) return;
+      }
       if (provider === config.focusedId) renderConsumptionHistory(days, '暂无可用日统计');
     },
     disconnect() {
       config.lastTelemetryAt = 0;
       config.lastGeneratedAt = -Infinity;
-      for (const a of AGENTS) Object.assign(a, {weeklyRemainingPct:null, fiveHourRemainingPct:null, quotaAccountVerified:null, quotaPlan:null, quotaSource:null, quotaObservedAt:null, quotaFailure:null, weeklyTotalTokens:null,
+      for (const a of AGENTS) Object.assign(a, {weeklyRemainingPct:null, fiveHourRemainingPct:null, quotaAccountVerified:null, quotaPlan:null, quotaSource:null, quotaObservedAt:null, quotaFailure:null, creditQuota:null, historicalCreditQuota:null, historicalCreditSource:null, creditQuotaStatus:null, creditQuotaObservedAt:null, weeklyTotalTokens:null, todayCredits:null, sevenDayCredits:null, yesterdayCredits:null, monthToDateCredits:null, yearToDateCredits:null, todayNonBillableCredits:null, sevenDayNonBillableCredits:null,
         todayTotalTokens:null, todayTokenScope:null, yesterdayTokens:null, monthToDateTokens:null, yearToDateTokens:null, accountRecentSevenTokens:null, accountLastReportedDate:null, recentRateNorm:null, activity:'unknown', fiveHourResetsAt:null,
         weeklyResetsAt:null, fiveHourRemainingMin:null, weeklyRemainingHours:null});
       renderSummaryRows(); updateAgentDetail();
@@ -254,13 +278,13 @@
       const val = k => props[k]?.value;
       if (props.showhoststatus) document.getElementById('hostStatusPanel').hidden = !val('showhoststatus');
       if (props.connectlocalhost) document.body.dataset.autoConnect = String(val('connectlocalhost') === true);
-      if (props.slot1 || props.slot2 || props.slot3) {
-        const specified = ['slot1','slot2','slot3'].filter(k=>props[k]);
+      if (slotKeys.some(k=>props[k])) {
+        const specified = slotKeys.filter(k=>props[k]);
         if (specified.length === 1) {
           const key = specified[0]; setAgentSlot(Number(key.slice(-1))-1,val(key));
         } else {
           config.agentSlots = window.STELLAR_TELEMETRY.normalizeAgentSlots(
-            ['slot1','slot2','slot3'].map((key,i)=>val(key) ?? config.agentSlots[i]));
+            slotKeys.map((key,i)=>val(key) ?? config.agentSlots[i]));
           refreshAgentSlots();
         }
       } else if (props.visiblecount) {
@@ -1018,7 +1042,17 @@
     svg.classList.add('star-emblem');
     if (a.id === 'antigravity') svg.classList.add('emblem-multicolor');
     svg.style.color = a.dotHex;
-    svg.innerHTML = BRAND_SVGS[a.id] || BRAND_SVGS.codex;
+    if (a.id === 'qoder') {
+      svg.classList.add('emblem-qoder');
+      const logo = document.createElementNS('http://www.w3.org/2000/svg', 'image');
+      logo.setAttribute('href', 'qoder-mark-transparent.png');
+      logo.setAttribute('width', '64');
+      logo.setAttribute('height', '64');
+      logo.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+      svg.appendChild(logo);
+    } else {
+      svg.innerHTML = BRAND_SVGS[a.id] || BRAND_SVGS.codex;
+    }
     anchorContainer.appendChild(svg);
     emblemEls[a.id] = svg;
   }
@@ -1035,22 +1069,24 @@
     el.classList.toggle('metric-unknown', value === null);
   }
   function renderConsumptionHistory(days, emptyText) {
-    const history = window.STELLAR_TELEMETRY.adaptRecentDays(days);
+    const qoder = config.focusedId === 'qoder';
+    const history = window.STELLAR_TELEMETRY.adaptRecentDays(days, qoder ? 'credits' : 'tokens')
+      .map(day => ({date:day.date, amount:qoder ? day.totalCredits : day.totalTokens}));
     const chart = document.getElementById('consumptionChart');
     const message = document.getElementById('consumptionTrendStatus');
-    chart.hidden = !history.some(day => day.totalTokens !== null);
+    chart.hidden = !history.some(day => day.amount !== null);
     message.hidden = !chart.hidden;
     message.textContent = chart.hidden ? emptyText : '';
     if (chart.hidden) { chart.replaceChildren(); return; }
     chart.style.setProperty('--chart-days', history.length);
-    const max = Math.max(1, ...history.map(day => day.totalTokens ?? 0));
-    chart.innerHTML = history.map(({date,totalTokens}, index) => {
+    const max = Math.max(1, ...history.map(day => day.amount ?? 0));
+    chart.innerHTML = history.map(({date,amount}, index) => {
       const day = index + 1;
       const tick = day === 1 || day % 5 === 0;
       const label = `${Number(date.slice(5,7))}/${Number(date.slice(8,10))}`;
-      const value = exactTokens(totalTokens) || '未知';
-      const height = totalTokens > 0 ? Math.round(totalTokens / max * 100) : 0;
-      const marker = totalTokens === null ? 'day-unknown' : totalTokens === 0 ? 'day-zero' : '';
+      const value = qoder ? creditFmt(amount) : exactTokens(amount) || '未知';
+      const height = amount > 0 ? Math.round(amount / max * 100) : 0;
+      const marker = amount === null ? 'day-unknown' : amount === 0 ? 'day-zero' : '';
       return `<li class="${marker}" title="${date} · ${value}" aria-label="${date} · ${value}">
         <span class="chart-track" aria-hidden="true"><i style="--bar-height:${height}%"></i></span>
         <span aria-hidden="true">${tick ? label : ''}</span></li>`;
@@ -1059,6 +1095,7 @@
   const fmtMin = m => m == null ? '未知' : `${Math.floor(Math.round(m) / 60)}h ${String(Math.round(m) % 60).padStart(2, '0')}m`;
   const fmtHr  = h => h == null ? '未知' : `${Math.floor(Math.round(h) / 24)}d ${String(Math.round(h) % 24).padStart(2, '0')}h`;
   function getLifeClass(a) {
+    if (a.id === 'qoder') return a.creditQuota || a.todayCredits != null || a.sevenDayCredits != null || a.activity !== 'unknown' ? 'local' : 'unknown';
     if (a.weeklyRemainingPct === 0) return 'collapsed';
     if (a.fiveHourRemainingPct === 0) return 'dormant';
     if (a.weeklyRemainingPct === null && a.fiveHourRemainingPct === null) return (a.todayTotalTokens !== null || a.weeklyTotalTokens !== null) ? 'local' : 'unknown';
@@ -1066,6 +1103,10 @@
   }
   function getLifeLabel(a) {
     const c = getLifeClass(a);
+    if (a.id === 'qoder') {
+      const activity = ({working:'Working',idle:'Idle',waiting:'Waiting'})[a.activity] || 'Unknown';
+      return a.creditQuota?.quotaExceeded === true ? activity + ' · 积分耗尽' : activity;
+    }
     if (c === 'local') return ({working:'Working',idle:'Idle',waiting:'Waiting'})[a.activity] || 'Token · 本地监控';
     if (c === 'unknown') return 'Unknown · 待同步';
     if (c === 'collapsed') return 'Collapsed · 引力坍缩';
@@ -1102,7 +1143,7 @@
       row.disabled = !config.showDetails;
       const w = a.weeklyRemainingPct === null ? '未知' : Math.round(a.weeklyRemainingPct) + '%';
       const f = a.fiveHourRemainingPct === null ? '未知' : Math.round(a.fiveHourRemainingPct) + '%';
-      const t = fmtTokens(a.todayTotalTokens);
+      const t = a.id === 'qoder' ? creditFmt(a.todayCredits) : fmtTokens(a.todayTotalTokens);
       const metrics = row.querySelectorAll('[data-part]');
       for (const [index, value, label] of [[0,w,'周剩余'],[1,f,'5h 剩余'],[2,t,'今日 Token']]) {
         if (metrics[index].textContent !== value) metrics[index].textContent = value;
@@ -1114,7 +1155,22 @@
         metrics[index].style.setProperty('--remaining', `${percent ?? 0}%`);
       }
       const tokenScope = a.todayTokenScope === 'account' ? '账户今日 Token' : '本机今日 Token';
-      metrics[2].title = `${tokenScope} · ${exactTokens(a.todayTotalTokens)}`;
+      if (a.id === 'qoder') metrics[2].setAttribute('aria-label', '今日可计费积分 ' + t);
+      metrics[2].title = a.id === 'qoder' ? '本地可计费 Credits (非账户实扣)' : `${tokenScope} · ${exactTokens(a.todayTotalTokens)}`;
+      if (a.id === 'qoder') {
+        const remaining = a.creditQuota?.remainingPercent ?? null;
+        metrics[0].textContent = remaining === null ? '未知' : Math.round(remaining)+'%';
+        metrics[1].textContent = '—';
+        metrics[0].setAttribute('aria-label', '账户剩余积分 ' + (remaining === null ? '未知' : Math.round(remaining)+'%'));
+        metrics[1].setAttribute('aria-label', '不适用 5h 额度');
+        metrics[0].classList.toggle('quota-known', remaining !== null);
+        metrics[0].classList.toggle('metric-unknown', remaining === null);
+        metrics[0].style.setProperty('--remaining', (remaining ?? 0)+'%');
+        metrics[0].title = 'Qoder 账户剩余额度 (非周额度)';
+        metrics[0].setAttribute('aria-label','账户额度 '+metrics[0].textContent);
+        metrics[1].setAttribute('aria-label','5h 额度不适用');
+        metrics[2].setAttribute('aria-label','今日可计费 Credits '+t);
+      }
     });
     if (detail.parentElement !== detailParent) detailParent.append(detail);
     detail.hidden = detailParent === card;
@@ -1153,6 +1209,59 @@
     showTokenValue('tokenMonth', a.monthToDateTokens);
     showTokenValue('tokenYear', a.yearToDateTokens);
     const notes = [];
+    const qoder = a.id === 'qoder';
+    document.getElementById('consumptionTitle').textContent = qoder ? '本机 Credits 消耗' : '本机 Token 消耗';
+    if (qoder) {
+      for (const [id,value] of [['tokenYesterday',a.yesterdayCredits],['tokenMonth',a.monthToDateCredits],['tokenYear',a.yearToDateCredits]]) {
+        const el = document.getElementById(id);
+        el.textContent = creditFmt(value);
+        el.title = value == null ? '未知' : '本机可计费积分 · ' + creditFmt(value);
+        el.classList.toggle('metric-unknown', value == null);
+      }
+    }
+    const detailGrid = document.getElementById('agentDetailGrid');
+    detailGrid.querySelector('[data-part="4"] dt').textContent = qoder ? '本机近7日可计费 Credits' : '本机近7日 Token';
+    detailGrid.querySelector('[data-part="5"]').hidden = qoder;
+    detailGrid.querySelector('[data-part="6"]').hidden = qoder;
+    detailGrid.querySelectorAll('[data-qoder-only]').forEach(el=>el.hidden=!qoder);
+    if (qoder) {
+      const quota = a.creditQuota ?? a.historicalCreditQuota;
+      const pool = b => !b ? '未知' : creditFmt(b.remaining)+' / '+creditFmt(b.total);
+      document.getElementById('pQoderIncluded').textContent = pool(quota?.included);
+      document.getElementById('pQoderAddOn').textContent = pool(quota?.addOn);
+      document.getElementById('pQoderOrg').textContent = pool(quota?.organization);
+      document.getElementById('pQoderOrg').parentElement.hidden = !quota?.organization;
+      document.getElementById('pQoderExpiry').textContent = quota?.expiresAt ? new Date(quota.expiresAt).toLocaleString() : '未知';
+      document.getElementById('pQoderExpiry').title = '套餐到期时间，非已确认的重置时间';
+      document.getElementById('pQoderIncluded').title = (a.creditQuota ? '' : '历史快照 · ') + '套餐剩余 / 总积分';
+      document.getElementById('pQoderAddOn').title = (a.creditQuota ? '' : '历史快照 · ') + '额外积分包剩余 / 总积分';
+    }
+    if (qoder) {
+      const total = document.getElementById('pWeekTokens');
+      total.textContent = creditFmt(a.sevenDayCredits);
+      total.classList.toggle('metric-unknown', a.sevenDayCredits == null);
+      total.title = '本地日志记录，非账户实扣';
+      notes.push(a.qoderEdition === 'cn' ? '国内版（CN）' : '国际版（Global）');
+      const failure = {
+        'cli-not-installed':'未安装 Qoder CLI',
+        'authorization-required':'Qoder CLI 未登录，请手动登录',
+        'authorization-expired':'Qoder CLI 登录已过期，请手动重新登录',
+        'cli-version-unsupported':'Qoder CLI 协议不兼容',
+        'cli-query-capability-unavailable':'CLI 查询能力不可用，请检查登录状态',
+        'cli-query-failed':'CLI 额度查询失败'
+      }[a.quotaFailure];
+      if (failure) notes.push(failure);
+      if (a.creditQuota) {
+        notes.push((a.quotaSource === 'current-cli' ? 'CLI 实时查询' : '桌面端额度快照') + ' · 账户未绑定');
+        if (a.creditQuota.plan) notes.push(a.creditQuota.plan);
+      } else {
+        notes.push(a.creditQuotaStatus === 'stale' ? '额度快照已过期' : '额度暂不可用');
+        if (a.creditQuotaObservedAt) notes.push('最后记录 '+new Date(a.creditQuotaObservedAt).toLocaleString());
+        if (a.historicalCreditQuota) notes.push((a.historicalCreditSource === 'current-cli' ? 'CLI' : '桌面端') + ' 历史积分余额，仅供参考');
+      }
+      if (a.todayNonBillableCredits != null) notes.push('今日非计费 '+creditFmt(a.todayNonBillableCredits));
+      if (a.sevenDayNonBillableCredits != null) notes.push('7日非计费 '+creditFmt(a.sevenDayNonBillableCredits));
+    }
     if (a.id === 'antigravity') {
       notes.push('Gemini 模型池');
       if (a.quotaPlan) notes.push(a.quotaPlan);
@@ -1331,7 +1440,7 @@
   function updateVisual(fn) { fn(); syncConfigUI(); saveVisual(); }
   for (const [id,key,scale] of [['cScale','starScale',100],['cOffsetY','offsetY',100],['cParticles','particleDensity',100],['cSpeed','animSpeed',100],['cFps','fpsLimit',1]])
     byId(id).addEventListener('input',e=>updateVisual(()=>{config[key]=Number(e.target.value)/scale;}));
-  for(let i=0;i<3;i++) byId('agentSlot'+(i+1)).addEventListener('change',e=>updateVisual(()=>setAgentSlot(i,e.target.value)));
+  for(let i=0;i<slotKeys.length;i++) byId('agentSlot'+(i+1)).addEventListener('change',e=>updateVisual(()=>setAgentSlot(i,e.target.value)));
   document.querySelectorAll('#mouseSeg [data-val]').forEach(b=>b.addEventListener('click',()=>updateVisual(()=>{config.mouseMode=b.dataset.val;})));
   document.querySelectorAll('#qualSeg [data-val]').forEach(b=>b.addEventListener('click',()=>updateVisual(()=>setQuality(b.dataset.val))));
   document.querySelectorAll('#iconSeg [data-val]').forEach(b=>b.addEventListener('click',()=>updateVisual(()=>{config.showIcons=b.dataset.val==='1';})));
@@ -1507,13 +1616,20 @@
       const pt = preset.pts[idx] || [0, 0];
       let tgtX = pt[0] + drawerShiftX * 0.65, tgtY = pt[1] + config.offsetY, tgtScale = drawerOpen ? 0.92 : 1.0, tgtDim = 1.0;
       if (focusIdx >= 0) {
-        if (idx === focusIdx) { tgtX = drawerShiftX; tgtY = 0.02 + config.offsetY - arcLift; tgtScale = drawerOpen ? 1.12 : 1.22; tgtDim = 1.10; }
+        if (idx === focusIdx) { tgtX = drawerShiftX; tgtY = 0.02 + config.offsetY - arcLift; tgtScale = nVis >= 4 ? (drawerOpen ? 1.30 : 1.50) : (drawerOpen ? 1.12 : 1.22); tgtDim = 1.10; }
         else {
           const others = visible.filter((_, j) => j !== focusIdx);
           const oIdx = others.indexOf(a);
           const side = nVis === 3 ? (oIdx === 0 ? -1.0 : 1.0) : (idx < focusIdx ? -1.0 : 1.0);
           const flankX = drawerOpen ? (side < 0 ? -0.34 : 0.72) : (side * 0.66);
-          tgtX = flankX; tgtY = (drawerOpen && side < 0 ? 0.24 : 0.17) + config.offsetY + arcLift * 0.8; tgtScale = 0.54; tgtDim = 0.38;
+          if (nVis >= 4) {
+            const position = window.STELLAR_TELEMETRY.focusedSatellite(nVis, oIdx, drawerOpen);
+            tgtX = position[0];
+            tgtY = position[1] + config.offsetY;
+            tgtScale = 0.47; tgtDim = 0.38;
+          } else {
+            tgtX = flankX; tgtY = (drawerOpen && side < 0 ? 0.24 : 0.17) + config.offsetY + arcLift * 0.8; tgtScale = 0.54; tgtDim = 0.38;
+          }
         }
       }
       a.posX = tgtX; a.posY = tgtY;
@@ -1524,14 +1640,18 @@
       a.localRotX = lerp(a.localRotX, a.targetLocalRotX, k);
       a.localRotY = lerp(a.localRotY, a.targetLocalRotY, k);
 
-      const isUnknown = (a.weeklyRemainingPct === null && a.fiveHourRemainingPct === null && a.todayTotalTokens === null && a.weeklyTotalTokens === null);
+      const isUnknown = a.id === 'qoder' ? !a.creditQuota && a.todayCredits == null && a.sevenDayCredits == null && a.activity === 'unknown' : (a.weeklyRemainingPct === null && a.fiveHourRemainingPct === null && a.todayTotalTokens === null && a.weeklyTotalTokens === null);
       const weeklyCollapsed = (a.weeklyRemainingPct === 0);
       const fiveHDormant = (a.fiveHourRemainingPct === 0);
 
-      a.curWeekly  = lerp(a.curWeekly,  a.weeklyRemainingPct === null ? 0.62 : (a.weeklyRemainingPct / 100), k);
+      const accountEnergy = a.creditQuota?.remainingPercent ?? null;
+      // Zero paid credits is not evidence that all models are unavailable; keep the star alive.
+      a.curWeekly  = lerp(a.curWeekly, a.id === 'qoder'
+        ? (accountEnergy === null ? 0.62 : Math.max(0.08, accountEnergy / 100))
+        : a.weeklyRemainingPct === null ? 0.62 : a.weeklyRemainingPct / 100, k);
       a.curFiveH   = lerp(a.curFiveH,   weeklyCollapsed ? 0.05 : (a.fiveHourRemainingPct === null ? 0.46 : (a.fiveHourRemainingPct / 100)), k);
-      a.curTokens  = lerp(a.curTokens,  a.todayTotalTokens === null ? 0 : Math.min(1, Math.log1p(a.todayTotalTokens / 120000) / Math.log1p(finite(settings.dailyTokenCeiling, 30000000, 1000000, 1000000000000) / 120000)), k);
-      a.curWeekTokens = lerp(a.curWeekTokens, a.weeklyTotalTokens === null ? 0 : Math.min(1, Math.log1p(a.weeklyTotalTokens / 800000) / Math.log1p(finite(settings.weeklyTokenCeiling, 150000000, 1000000, 1000000000000) / 800000)), k);
+      a.curTokens  = lerp(a.curTokens, a.id === 'qoder' ? (a.todayCredits == null ? 0 : Math.min(1,Math.log1p(a.todayCredits)/Math.log1p(finite(settings.dailyCreditCeiling,500,1,1e9)))) : a.todayTotalTokens === null ? 0 : Math.min(1, Math.log1p(a.todayTotalTokens / 120000) / Math.log1p(finite(settings.dailyTokenCeiling, 30000000, 1000000, 1000000000000) / 120000)), k);
+      a.curWeekTokens = lerp(a.curWeekTokens, a.id === 'qoder' ? (a.sevenDayCredits == null ? 0 : Math.min(1,Math.log1p(a.sevenDayCredits)/Math.log1p(finite(settings.weeklyCreditCeiling,3500,1,1e9)))) : a.weeklyTotalTokens === null ? 0 : Math.min(1, Math.log1p(a.weeklyTotalTokens / 800000) / Math.log1p(finite(settings.weeklyTokenCeiling, 150000000, 1000000, 1000000000000) / 800000)), k);
       a.curRate    = lerp(a.curRate,    (weeklyCollapsed || fiveHDormant) ? 0.0 : (a.recentRateNorm ?? 0), k);
       a.curUnknown = lerp(a.curUnknown, isUnknown ? 1.0 : 0.0, k);
       a.curFlowSpeed = lerp(a.curFlowSpeed, (weeklyCollapsed || fiveHDormant) ? 0.20 : isUnknown ? 0.48 : (a.activity === 'idle' ? 0.45 : (a.activity === 'burst' ? 1.85 : a.activity === 'working' ? 1.0 : 0.35)), k);

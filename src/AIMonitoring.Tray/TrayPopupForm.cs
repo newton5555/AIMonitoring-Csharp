@@ -19,7 +19,7 @@ internal sealed class TrayPopupForm : Form
     private PopupPalette _palette = PopupPalette.Create();
     private Region? _shape;
 
-    public TrayPopupForm(Action open, Action drawer, Action pair, Action restart, Action startup, Action logs, Action updates, Action exit)
+    public TrayPopupForm(Action open, Action drawer, Action pair, Action agentSettings, Action restart, Action startup, Action logs, Action updates, Action exit)
     {
         Text = "STELLAR";
         FormBorderStyle = FormBorderStyle.None;
@@ -40,6 +40,7 @@ internal sealed class TrayPopupForm : Form
         _drawer = AddAction("显示壁纸设置", drawer);
         _drawer.Enabled = false;
         _pair = AddAction("连接设置", pair);
+        AddAction("Agent 监控设置", agentSettings);
         AddAction("重启监控", restart);
         AddLine();
         _startup = AddAction("开机启动", startup, keepOpen: true);
@@ -92,13 +93,13 @@ internal sealed class TrayPopupForm : Form
     {
         SuspendLayout();
         // Original prototype aspect ratio; compact enough for a desktop corner.
-        ClientSize = new Size(S(300), S(388));
+        ClientSize = new Size(S(300), S(420));
         _brand.SetBounds(S(10), S(10), S(280), S(27));
         _status.SetBounds(S(10), S(38), S(280), S(22));
-        int[] lineY = [72, 221, 338];
+        int[] lineY = [72, 253, 370];
         for (var i = 0; i < _lines.Count; i++)
             _lines[i].SetBounds(S(10), S(lineY[i]), S(280), Math.Max(1, S(1)));
-        int[] buttonY = [81, 113, 145, 177, 230, 262, 294, 347];
+        int[] buttonY = [81, 113, 145, 177, 209, 262, 294, 326, 379];
         for (var i = 0; i < _buttons.Count; i++)
             _buttons[i].SetBounds(S(7), S(buttonY[i]), S(286), S(32));
         UpdateShape();

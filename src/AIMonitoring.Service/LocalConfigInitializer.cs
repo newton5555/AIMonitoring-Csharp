@@ -17,7 +17,17 @@ public static class LocalConfigInitializer
             if (string.IsNullOrWhiteSpace(candidate)) candidate = Path.Combine(home, directory);
             return Path.IsPathFullyQualified(candidate) && Directory.Exists(candidate) ? Path.GetFullPath(candidate) : null;
         }
-        Write(path, Find("CODEX_HOME", ".codex"), Find("CLAUDE_CONFIG_DIR", ".claude"), TimeZoneInfo.Local.Id, FindAntigravityRoots());
+        var global = FindQoderHome(home, Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData));
+        Write(path, Find("CODEX_HOME", ".codex"), Find("CLAUDE_CONFIG_DIR", ".claude"), TimeZoneInfo.Local.Id, FindAntigravityRoots(), global);
+    }
+
+    public static string? FindQoderHome(string home, string appData)
+    {
+        var qoder = Path.Combine(home, ".qoder");
+        return Directory.Exists(Path.Combine(qoder, "projects")) &&
+            !Directory.Exists(Path.Combine(home, ".qoder-cn")) &&
+            !Directory.Exists(Path.Combine(appData, "QoderCN"))
+            ? qoder : null;
     }
 
     public static string[] FindAntigravityRoots()
@@ -34,12 +44,12 @@ public static class LocalConfigInitializer
             .Select(Path.GetFullPath).Distinct(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal).ToArray();
     }
 
-    public static void Write(string path, string? codexHome, string? claudeHome, string zone, string[]? antigravityRoots = null)
+    public static void Write(string path, string? codexHome, string? claudeHome, string zone, string[]? antigravityRoots = null, string? qoderHome = null)
     {
         if (!Path.IsPathFullyQualified(path)) throw new ArgumentException("Use an absolute configuration path.");
         var full = Path.GetFullPath(path);
         var directory = Path.GetDirectoryName(full)!;
-        var options = new LocalMonitoringOptions(new(Path.Combine(directory, "usage.db"), codexHome, claudeHome, AntigravityRoots: antigravityRoots),
+        var options = new LocalMonitoringOptions(new(Path.Combine(directory, "usage.db"), codexHome, claudeHome, AntigravityRoots: antigravityRoots, QoderHome: qoderHome),
             TimeZoneId: zone).Validate();
         Directory.CreateDirectory(directory);
         var temp = Path.Combine(directory, ".aimonitoring-config-" + Guid.NewGuid().ToString("N") + ".tmp");

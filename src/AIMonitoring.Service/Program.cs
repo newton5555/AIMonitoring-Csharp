@@ -50,8 +50,9 @@ try
     var configPath = args.Length == 0 || background ? LocalStartup.DefaultConfig : automatic ? Path.GetFullPath(args[1]) : args[0];
     startupLog.LogDebug("Loading configuration: {Kind}, exists={Exists}", args.Length == 0 ? "user profile" : "explicit path", File.Exists(configPath));
     var options = await LocalStartup.PrepareAsync(configPath, automatic, startupLog);
-    startupLog.LogInformation("Configuration loaded. Codex logs={Codex}, Claude logs={Claude}, AGY logs={Agy}, Codex quota sources={QuotaCount}, Claude statusline={Statusline}",
+    startupLog.LogInformation("Configuration loaded. Codex logs={Codex}, Claude logs={Claude}, AGY logs={Agy}, Qoder logs={Qoder}, Qoder desktop quota={QoderQuota}, Codex quota sources={QuotaCount}, Claude statusline={Statusline}",
         options.Agents.CodexHome is not null, options.Agents.ClaudeHome is not null, options.Agents.IsEnabled("antigravity"),
+        options.Agents.IsEnabled("qoder"), options.QoderDesktopLogsRoot is not null,
         (options.CodexAccounts?.Accounts.Count(a => a.Enabled) ?? 0) + (options.CodexCurrentExecutable is null ? 0 : 1), options.ClaudeStatuslinePath is not null);
     if (options.Agents.ClaudeHome is not null && options.ClaudeStatuslinePath is null)
         startupLog.LogInformation("Claude quota unavailable: no statusline capture configured. Run tools/Install-ClaudeStatusline.ps1 on a subscription-enabled CLI; usage collection remains enabled.");

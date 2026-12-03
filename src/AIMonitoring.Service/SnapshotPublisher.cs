@@ -53,7 +53,11 @@ public sealed record AgentStatisticsView(DateTimeOffset? AsOf, string? TimeZoneI
 
 public sealed record AgentView(string Provider, SessionActivity Activity, int? SessionCount, int? WorkingCount, int? NeedsUserCount,
     SourceHealth Sessions, SourceHealth Consumption, AgentCollectionCoverage? Coverage,
-    ConsumptionTotals? RecordedLifetime, AgentStatisticsView Statistics, string? StatisticsError);
+    ConsumptionTotals? RecordedLifetime, AgentStatisticsView Statistics, string? StatisticsError)
+{
+    public AgentCreditUsage? CreditUsage { get; init; }
+    public string? QoderEdition { get; init; }
+}
 public sealed record QuotaWindowView(string Name, string? LimitId, string? Slot, double? UsedPercent,
     double? RemainingPercent, DateTimeOffset? ResetsAt, double? DurationSeconds)
 {
@@ -81,6 +85,8 @@ public sealed record QuotaView(string Provider, string SourceId, bool AccountVer
     long? AvailableResetCredits)
 {
     public AccountTokenUsageView? AccountTokenUsage { get; init; }
+    public CreditAccountQuota? CreditQuota { get; init; }
+    public CreditAccountQuota? LastCreditQuota { get; init; }
     public string? FailureCode { get; init; }
 }
 public sealed record MonitoringFrame(int ProtocolVersion, DateTimeOffset GeneratedAt, ImmutableArray<AgentView> Agents,
@@ -142,7 +148,7 @@ public sealed class SnapshotPublisher(IMonitoringReader reader, ConsumptionStati
         var manualAttempt = antigravity?.Attempt;
         var agents = ImmutableArray.CreateBuilder<AgentView>();
         var subject = options.Agents.Subject ?? Environment.MachineName;
-        foreach (var provider in new[] { "codex", "claude", "antigravity" })
+        foreach (var provider in new[] { "codex", "claude", "antigravity", "qoder" })
         {
             if (!options.Agents.IsEnabled(provider)) continue;
             var key = new SourceKey(MonitoringDomain.Agent, provider, subject);
@@ -152,7 +158,7 @@ public sealed class SnapshotPublisher(IMonitoringReader reader, ConsumptionStati
             var s = sessions?.LastSuccess as AgentObservation;
             LocalConsumptionStatistics? totals = null;
             string? error = null;
-            if (u is not null)
+            if (u is not null && provider != "qoder")
             {
                 try { totals = statistics.ReadWithCalendarTotals(key, now, cancellationToken); }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
@@ -168,10 +174,18 @@ public sealed class SnapshotPublisher(IMonitoringReader reader, ConsumptionStati
                 s.Sessions.Any(x => x.Activity == SessionActivity.Idle) ||
                 (s.Sessions.IsEmpty && s.Coverage is { FailedFiles: 0, DeferredFiles: 0 })
                     ? SessionActivity.Idle : SessionActivity.Unknown;
+            if (provider == "qoder" && activity == SessionActivity.Idle &&
+                (s?.Coverage is not { DiscoveredFiles: > 0, FailedFiles: 0, DeferredFiles: 0 } ||
+                    s.Sessions.Any(x => x.Activity == SessionActivity.Unknown)))
+                activity = SessionActivity.Unknown;
             agents.Add(new(provider, activity, s?.Sessions.Length, s?.Sessions.Count(x => x.Activity == SessionActivity.Working),
                 s?.Sessions.Count(x => x.Activity == SessionActivity.NeedsUser),
                 sessionHealth, consumptionHealth,
-                u?.Coverage, u?.RecordedConsumption, AgentStatisticsView.From(totals, completeWeek), error));
+                u?.Coverage, u?.RecordedConsumption, AgentStatisticsView.From(totals, completeWeek), error)
+            {
+                QoderEdition = provider == "qoder" ? options.Agents.QoderEdition : null,
+                CreditUsage = consumptionHealth.State == "fresh" ? u?.CreditUsage : null
+            });
         }
         var quotas = ImmutableArray.CreateBuilder<QuotaView>();
         if (antigravity?.Latest is { } manual && !snapshots.Any(s => s.Key == manual.Key))
@@ -179,11 +193,16 @@ public sealed class SnapshotPublisher(IMonitoringReader reader, ConsumptionStati
         foreach (var snapshot in snapshots.Where(s => s.Key.Domain == MonitoringDomain.Subscription))
         {
             var q = snapshot.LastSuccess as SubscriptionObservation;
+            if (snapshot.Key.Provider == "qoder" &&
+                (!options.Agents.IsEnabled("qoder") ||
+                (q?.CreditQuota is { } cq && cq.Edition != options.Agents.QoderEdition) ||
+                (snapshot.Key.Subject.StartsWith("desktop-", StringComparison.Ordinal) &&
+                 snapshot.Key.Subject != "desktop-" + options.Agents.QoderEdition))) continue;
             var account = snapshot.Key.Provider == "codex"
                 ? options.CodexAccounts?.Accounts.FirstOrDefault(a => a.Enabled && a.AccountKey == snapshot.Key.Subject)
                 : null;
             var verified = account is not null && q is not null;
-            var maxAge = snapshot.Key.Provider is "claude" or "antigravity" ? TimeSpan.FromMinutes(10) :
+            var maxAge = snapshot.Key.Provider is "claude" or "antigravity" or "qoder" ? TimeSpan.FromMinutes(10) :
                 TimeSpan.FromSeconds((account?.IntervalSeconds ?? 300) * 2);
             var health = Health(snapshot, now, maxAge);
             if (health.State == "fresh" && q is not null && q.Quotas.Length > 0 &&
@@ -204,7 +223,20 @@ public sealed class SnapshotPublisher(IMonitoringReader reader, ConsumptionStati
                     "GeminiQuotaCacheUnavailableException" => "cache-stale",
                     "GeminiQuotaAmbiguousException" => "ambiguous",
                     _ => null
+                } : snapshot.Key.Provider == "qoder" ? snapshot.Error switch
+                {
+                    "QoderDesktopQuotaUnavailableException" => "desktop-cache-unavailable",
+                    "QoderCliNotInstalledException" => "cli-not-installed",
+                    "QoderCliAuthRequiredException" => "authorization-required",
+                    "QoderCliAuthExpiredException" => "authorization-expired",
+                    "QoderCliProtocolException" => "cli-version-unsupported",
+                    "QoderCliCapabilityException" => "cli-query-capability-unavailable",
+                    null => null,
+                    _ => "cli-query-failed"
                 } : null,
+                CreditQuota = health.State == "fresh" ? q?.CreditQuota : null,
+                LastCreditQuota = snapshot.Key.Provider == "qoder" && health.State is "stale" or "failed"
+                    ? q?.CreditQuota : null,
                 AccountTokenUsage = verified && health.State == "fresh"
                     ? AccountTokenUsageView.From(q?.AccountTokenDays,
                         DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, options.ResolveTimeZone()).DateTime))

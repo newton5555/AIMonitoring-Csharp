@@ -1,5 +1,6 @@
 using System.Globalization;
 using AIMonitoring.Core;
+using AIMonitoring.Agents.Qoder;
 using AIMonitoring.Sdk;
 
 namespace AIMonitoring.Service;
@@ -7,11 +8,14 @@ namespace AIMonitoring.Service;
 public sealed record AgentHistoryView(int ProtocolVersion, string Provider, SourceHealth Consumption,
     AgentCollectionCoverage? Coverage, LocalDailyHistory History);
 public sealed record WallpaperDailyTokens(DateOnly Date, long? TotalTokens);
+public sealed record WallpaperDailyCredits(DateOnly Date, decimal? TotalCredits, string Edition = "global");
+public sealed record QoderHistoryView(int ProtocolVersion, string Provider, string Unit, SourceHealth Consumption,
+    AgentCollectionCoverage? Coverage, QoderDailyHistory History, string Edition = "global");
 
 /// <summary>Bounded aggregate-only history. Only configured agent sources; never exposes paths or session IDs.
 /// No queue: two concurrent historical readers, independent of the cached snapshot endpoint.</summary>
 public sealed class HistoryEndpoint(ConsumptionStatistics statistics, LocalMonitoringOptions options,
-    SnapshotPublisher publisher, TimeProvider clock) : IDisposable
+    SnapshotPublisher publisher, TimeProvider clock, QoderCreditStatistics? creditStatistics = null) : IDisposable
 {
     private readonly SemaphoreSlim _slots = new(2, 2);
 
@@ -42,6 +46,17 @@ public sealed class HistoryEndpoint(ConsumptionStatistics statistics, LocalMonit
         try
         {
             var agent = publisher.Latest?.Agents.FirstOrDefault(a => a.Provider == provider);
+            if (provider == "qoder")
+            {
+                if (creditStatistics is null || agent?.CreditUsage is not { Complete: true } ||
+                    agent.Consumption.State != "fresh" || agent.CreditUsage.Edition != options.Agents.QoderEdition)
+                    return Results.StatusCode(503);
+                var creditHistory = creditStatistics.ReadDays(options.Agents.QoderEdition == "cn" ? QoderEdition.China : QoderEdition.Global, start, end, now, ct);
+                if (wallpaper)
+                    return Results.Ok(creditHistory.Days.Select(day =>
+                        new WallpaperDailyCredits(day.Date, day.Period.BillableCredits, options.Agents.QoderEdition)).ToArray());
+                return Results.Ok(new QoderHistoryView(1, provider, "credits", agent.Consumption, agent.Coverage, creditHistory, options.Agents.QoderEdition));
+            }
             // Do not expose a misleading zero before the first successful ingestion attempt.
             if (agent?.RecordedLifetime is null || (wallpaper && agent.Consumption.State != "fresh")) return Results.StatusCode(503);
             var key = new SourceKey(MonitoringDomain.Agent, provider, options.Agents.Subject ?? Environment.MachineName);

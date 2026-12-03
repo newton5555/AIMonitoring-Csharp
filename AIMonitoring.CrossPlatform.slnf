@@ -16,8 +16,10 @@
       "tools/AIMonitoring.Quota.Probe/AIMonitoring.Quota.Probe.csproj",
       "src/AIMonitoring.Agents.Claude/AIMonitoring.Agents.Claude.csproj",
       "src/AIMonitoring.Agents.Antigravity/AIMonitoring.Agents.Antigravity.csproj",
+      "src/AIMonitoring.Agents.Qoder/AIMonitoring.Agents.Qoder.csproj",
       "src/AIMonitoring.Subscriptions.Claude/AIMonitoring.Subscriptions.Claude.csproj",
       "src/AIMonitoring.Subscriptions.Antigravity/AIMonitoring.Subscriptions.Antigravity.csproj",
+      "src/AIMonitoring.Subscriptions.Qoder/AIMonitoring.Subscriptions.Qoder.csproj",
       "src/AIMonitoring.Sdk/AIMonitoring.Sdk.csproj",
       "src/AIMonitoring.Service/AIMonitoring.Service.csproj",
       "tools/AIMonitoring.Service.Probe/AIMonitoring.Service.Probe.csproj"
