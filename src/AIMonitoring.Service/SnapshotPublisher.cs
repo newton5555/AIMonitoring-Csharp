@@ -172,7 +172,7 @@ public sealed class SnapshotPublisher(IMonitoringReader reader, ConsumptionStati
                 ? options.CodexAccounts?.Accounts.FirstOrDefault(a => a.Enabled && a.AccountKey == snapshot.Key.Subject)
                 : null;
             var verified = account is not null && q is not null;
-            var maxAge = snapshot.Key.Provider is "claude" or "antigravity" ? TimeSpan.FromMinutes(10) :
+            var maxAge = snapshot.Key.Provider is "claude" or "antigravity" or "qoder" ? TimeSpan.FromMinutes(10) :
                 TimeSpan.FromSeconds((account?.IntervalSeconds ?? 300) * 2);
             var health = Health(snapshot, now, maxAge);
             if (health.State == "fresh" && q is not null && q.Quotas.Length > 0 &&
@@ -193,7 +193,8 @@ public sealed class SnapshotPublisher(IMonitoringReader reader, ConsumptionStati
                     "GeminiQuotaCacheUnavailableException" => "cache-stale",
                     "GeminiQuotaAmbiguousException" => "ambiguous",
                     _ => null
-                } : null,
+                } : snapshot.Key.Provider == "qoder" && snapshot.Error == "QoderDesktopQuotaUnavailableException"
+                    ? "desktop-cache-unavailable" : null,
                 CreditQuota = health.State == "fresh" ? q?.CreditQuota : null,
                 AccountTokenUsage = verified && health.State == "fresh"
                     ? AccountTokenUsageView.From(q?.AccountTokenDays,

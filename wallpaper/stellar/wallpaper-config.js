@@ -22,5 +22,7 @@ window.STELLAR_SETTINGS = Object.freeze({
   // A configured local Claude statusline is opt-in; display live-only data with an unverified-account label.
   acceptUnboundClaudeQuota: true,
   // AGY Gemini pool only; native current CLI or recent Island cache, live-only, unbound.
-  acceptUnboundAntigravityQuota: true
+  acceptUnboundAntigravityQuota: true,
+  // Qoder desktop account usage is a timestamped, unbound local snapshot, not an active query.
+  acceptUnboundQoderQuota: true
 });

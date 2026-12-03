@@ -159,10 +159,13 @@
       const stamp = v => typeof v === 'string' && Number.isFinite(Date.parse(v)) ? v : null;
       a.quotaFailure = ['cli-not-installed','cli-version-unsupported','headless-query-failed','authorization-required','no-listener','endpoint-unavailable','cache-stale','ambiguous'].includes(src.quotaFailure) ? src.quotaFailure : null;
       a.quotaPlan = typeof src.quotaPlan === 'string' ? src.quotaPlan.slice(0,100) : null;
-      a.quotaSource = ['headless','current-cli','statusline','island-cache'].includes(src.quotaSource) ? src.quotaSource : null;
+      a.quotaSource = ['headless','current-cli','statusline','island-cache','desktop-global'].includes(src.quotaSource) ? src.quotaSource : null;
       a.quotaObservedAt = stamp(src.quotaObservedAt);
       a.quotaAccountVerified = typeof src.quotaAccountVerified === 'boolean' ? src.quotaAccountVerified : null;
       a.weeklyRemainingPct = a.id === 'qoder' ? null : number(src.weeklyRemainingPct, 100);
+      a.creditQuota = a.id === 'qoder' && src.creditQuotaStatus === 'fresh' ? window.STELLAR_TELEMETRY.normalizeCreditAccountQuota(src.creditQuota) : null;
+      a.creditQuotaStatus = a.id === 'qoder' ? oneOf(src.creditQuotaStatus,['fresh','stale','failed','ambiguous','unknown'],'unknown') : null;
+      a.creditQuotaObservedAt = a.id === 'qoder' ? stamp(src.creditQuotaObservedAt) : null;
       a.todayCredits = a.id === 'qoder' ? number(src.todayCredits, Number.MAX_SAFE_INTEGER) : null;
       a.sevenDayCredits = a.id === 'qoder' ? number(src.sevenDayCredits, Number.MAX_SAFE_INTEGER) : null;
       a.todayNonBillableCredits = a.id === 'qoder' ? number(src.todayNonBillableCredits, Number.MAX_SAFE_INTEGER) : null;
@@ -250,7 +253,7 @@
     disconnect() {
       config.lastTelemetryAt = 0;
       config.lastGeneratedAt = -Infinity;
-      for (const a of AGENTS) Object.assign(a, {weeklyRemainingPct:null, fiveHourRemainingPct:null, quotaAccountVerified:null, quotaPlan:null, quotaSource:null, quotaObservedAt:null, quotaFailure:null, weeklyTotalTokens:null, todayCredits:null, sevenDayCredits:null, todayNonBillableCredits:null, sevenDayNonBillableCredits:null,
+      for (const a of AGENTS) Object.assign(a, {weeklyRemainingPct:null, fiveHourRemainingPct:null, quotaAccountVerified:null, quotaPlan:null, quotaSource:null, quotaObservedAt:null, quotaFailure:null, creditQuota:null, creditQuotaStatus:null, creditQuotaObservedAt:null, weeklyTotalTokens:null, todayCredits:null, sevenDayCredits:null, todayNonBillableCredits:null, sevenDayNonBillableCredits:null,
         todayTotalTokens:null, todayTokenScope:null, accountRecentSevenTokens:null, accountLastReportedDate:null, recentRateNorm:null, activity:'unknown', fiveHourResetsAt:null,
         weeklyResetsAt:null, fiveHourRemainingMin:null, weeklyRemainingHours:null});
       renderSummaryRows(); updateAgentDetail();
@@ -1045,7 +1048,7 @@
   const fmtMin = m => m == null ? '未知' : `${Math.floor(Math.round(m) / 60)}h ${String(Math.round(m) % 60).padStart(2, '0')}m`;
   const fmtHr  = h => h == null ? '未知' : `${Math.floor(Math.round(h) / 24)}d ${String(Math.round(h) % 24).padStart(2, '0')}h`;
   function getLifeClass(a) {
-    if (a.id === 'qoder') return a.todayCredits != null || a.sevenDayCredits != null ? 'local' : 'unknown';
+    if (a.id === 'qoder') return a.creditQuota || a.todayCredits != null || a.sevenDayCredits != null ? 'local' : 'unknown';
     if (a.weeklyRemainingPct === 0) return 'collapsed';
     if (a.fiveHourRemainingPct === 0) return 'dormant';
     if (a.weeklyRemainingPct === null && a.fiveHourRemainingPct === null) return (a.todayTotalTokens !== null || a.weeklyTotalTokens !== null) ? 'local' : 'unknown';
@@ -1053,7 +1056,8 @@
   }
   function getLifeLabel(a) {
     const c = getLifeClass(a);
-    if (c === 'local' && a.id === 'qoder') return 'Credits · 本地监控';
+    if (c === 'local' && a.id === 'qoder') return a.creditQuota?.quotaExceeded === true
+      ? '积分耗尽 · 运行未知' : a.creditQuota ? 'Credits · 账户快照' : 'Credits · 本地监控';
     if (c === 'local') return ({working:'Working',idle:'Idle',waiting:'Waiting'})[a.activity] || 'Token · 本地监控';
     if (c === 'unknown') return 'Unknown · 待同步';
     if (c === 'collapsed') return 'Collapsed · 引力坍缩';
@@ -1103,8 +1107,15 @@
       const tokenScope = a.todayTokenScope === 'account' ? '账户今日 Token' : '本机今日 Token';
       metrics[2].title = a.id === 'qoder' ? '本地可计费 Credits (非账户实扣)' : `${tokenScope} · ${exactTokens(a.todayTotalTokens)}`;
       if (a.id === 'qoder') {
-        metrics[0].textContent = '—'; metrics[1].textContent = '—';
-        metrics[0].setAttribute('aria-label','周额度不适用'); metrics[1].setAttribute('aria-label','5h 额度不适用');
+        const remaining = a.creditQuota?.remainingPercent ?? null;
+        metrics[0].textContent = remaining === null ? '未知' : '余 '+Math.round(remaining)+'%';
+        metrics[1].textContent = '—';
+        metrics[0].classList.toggle('quota-known', remaining !== null);
+        metrics[0].classList.toggle('metric-unknown', remaining === null);
+        metrics[0].style.setProperty('--remaining', (remaining ?? 0)+'%');
+        metrics[0].title = 'Qoder 账户剩余额度 (非周额度)';
+        metrics[0].setAttribute('aria-label','账户额度 '+metrics[0].textContent);
+        metrics[1].setAttribute('aria-label','5h 额度不适用');
         metrics[2].setAttribute('aria-label','今日可计费 Credits '+t);
       }
     });
@@ -1142,11 +1153,32 @@
     detailGrid.querySelector('[data-part="4"] dt').textContent = qoder ? '本机近7日可计费 Credits' : '本机近7日 Token';
     detailGrid.querySelector('[data-part="5"]').hidden = qoder;
     detailGrid.querySelector('[data-part="6"]').hidden = qoder;
+    detailGrid.querySelectorAll('[data-qoder-only]').forEach(el=>el.hidden=!qoder);
+    if (qoder) {
+      const quota = a.creditQuota;
+      const pool = b => !b ? '未知' : creditFmt(b.remaining)+' / '+creditFmt(b.total);
+      document.getElementById('pQoderIncluded').textContent = pool(quota?.included);
+      document.getElementById('pQoderAddOn').textContent = pool(quota?.addOn);
+      document.getElementById('pQoderOrg').textContent = pool(quota?.organization);
+      document.getElementById('pQoderOrg').parentElement.hidden = !quota?.organization;
+      document.getElementById('pQoderExpiry').textContent = quota?.expiresAt ? new Date(quota.expiresAt).toLocaleString() : '未知';
+      document.getElementById('pQoderExpiry').title = '套餐到期时间，非已确认的重置时间';
+      document.getElementById('pQoderIncluded').title = '套餐剩余 / 总积分';
+      document.getElementById('pQoderAddOn').title = '额外积分包剩余 / 总积分';
+    }
     if (qoder) {
       const total = document.getElementById('pWeekTokens');
       total.textContent = creditFmt(a.sevenDayCredits);
       total.title = '本地日志记录，非账户实扣';
-      notes.push('国际版 · 订阅额度待验证');
+      notes.push('国际版');
+      if (a.creditQuota) {
+        notes.push('桌面端额度快照 · 账户未绑定');
+        if (a.creditQuota.plan) notes.push(a.creditQuota.plan);
+      } else {
+        notes.push(a.creditQuotaStatus === 'stale' ? '额度快照已过期' : '额度暂不可用');
+        if (a.creditQuotaObservedAt) notes.push('最后记录 '+new Date(a.creditQuotaObservedAt).toLocaleString());
+        notes.push('打开 Qoder 桌面端用量页更新');
+      }
       if (a.todayNonBillableCredits != null) notes.push('今日非计费 '+creditFmt(a.todayNonBillableCredits));
       if (a.sevenDayNonBillableCredits != null) notes.push('7日非计费 '+creditFmt(a.sevenDayNonBillableCredits));
     }
@@ -1528,11 +1560,15 @@
       a.localRotX = lerp(a.localRotX, a.targetLocalRotX, k);
       a.localRotY = lerp(a.localRotY, a.targetLocalRotY, k);
 
-      const isUnknown = a.id === 'qoder' ? a.todayCredits == null && a.sevenDayCredits == null : (a.weeklyRemainingPct === null && a.fiveHourRemainingPct === null && a.todayTotalTokens === null && a.weeklyTotalTokens === null);
+      const isUnknown = a.id === 'qoder' ? !a.creditQuota && a.todayCredits == null && a.sevenDayCredits == null : (a.weeklyRemainingPct === null && a.fiveHourRemainingPct === null && a.todayTotalTokens === null && a.weeklyTotalTokens === null);
       const weeklyCollapsed = (a.weeklyRemainingPct === 0);
       const fiveHDormant = (a.fiveHourRemainingPct === 0);
 
-      a.curWeekly  = lerp(a.curWeekly,  a.weeklyRemainingPct === null ? 0.62 : (a.weeklyRemainingPct / 100), k);
+      const accountEnergy = a.creditQuota?.remainingPercent ?? null;
+      // Zero paid credits is not evidence that all models are unavailable; keep the star alive.
+      a.curWeekly  = lerp(a.curWeekly, a.id === 'qoder'
+        ? (accountEnergy === null ? 0.62 : Math.max(0.08, accountEnergy / 100))
+        : a.weeklyRemainingPct === null ? 0.62 : a.weeklyRemainingPct / 100, k);
       a.curFiveH   = lerp(a.curFiveH,   weeklyCollapsed ? 0.05 : (a.fiveHourRemainingPct === null ? 0.46 : (a.fiveHourRemainingPct / 100)), k);
       a.curTokens  = lerp(a.curTokens, a.id === 'qoder' ? (a.todayCredits == null ? 0 : Math.min(1,Math.log1p(a.todayCredits)/Math.log1p(finite(settings.dailyCreditCeiling,500,1,1e9)))) : a.todayTotalTokens === null ? 0 : Math.min(1, Math.log1p(a.todayTotalTokens / 120000) / Math.log1p(finite(settings.dailyTokenCeiling, 30000000, 1000000, 1000000000000) / 120000)), k);
       a.curWeekTokens = lerp(a.curWeekTokens, a.id === 'qoder' ? (a.sevenDayCredits == null ? 0 : Math.min(1,Math.log1p(a.sevenDayCredits)/Math.log1p(finite(settings.weeklyCreditCeiling,3500,1,1e9)))) : a.weeklyTotalTokens === null ? 0 : Math.min(1, Math.log1p(a.weeklyTotalTokens / 800000) / Math.log1p(finite(settings.weeklyTokenCeiling, 150000000, 1000000, 1000000000000) / 800000)), k);

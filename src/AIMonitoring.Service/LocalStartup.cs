@@ -86,6 +86,16 @@ public static class LocalStartup
             logger.LogInformation("AGY passive quota sources: statusline={Statusline}, Island cache={Cache}.",
                 statusline is not null, cache is not null);
         }
+        if (options.Agents.IsEnabled("qoder") && options.QoderDesktopLogsRoot is null)
+        {
+            var qoderLogs = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                "com.qoder.app.stable", "logs");
+            if (Directory.Exists(qoderLogs))
+            {
+                options = (options with { QoderDesktopLogsRoot = qoderLogs }).Validate();
+                logger.LogInformation("Qoder: international desktop account-usage log source discovered.");
+            }
+        }
         if (options.ClaudeStatuslinePath is null && options.Agents.ClaudeHome is { } claudeHome)
         {
             var capture = Path.Combine(claudeHome, "aimonitoring-quota.json");

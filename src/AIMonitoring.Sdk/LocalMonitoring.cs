@@ -4,6 +4,7 @@ using AIMonitoring.Subscriptions;
 using AIMonitoring.Subscriptions.Claude;
 using AIMonitoring.Subscriptions.Antigravity;
 using AIMonitoring.Subscriptions.Codex;
+using AIMonitoring.Subscriptions.Qoder;
 using Microsoft.Extensions.DependencyInjection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -17,7 +18,7 @@ public sealed record LocalMonitoringOptions(LocalAgentOptions Agents,
     string? ClaudeStatuslinePath = null, string? TimeZoneId = null,
     string? CodexCurrentExecutable = null, string? AntigravityCurrentExecutable = null,
     string? AntigravityIslandCachePath = null, bool AntigravityAutoDiscover = false,
-    string? AntigravityStatuslinePath = null)
+    string? AntigravityStatuslinePath = null, string? QoderDesktopLogsRoot = null)
 {
     public static LocalMonitoringOptions Load(string path)
     {
@@ -51,6 +52,9 @@ public sealed record LocalMonitoringOptions(LocalAgentOptions Agents,
         var agy = OptionalAbsolute(AntigravityCurrentExecutable);
         var agyCache = OptionalAbsolute(AntigravityIslandCachePath);
         var agyStatusline = OptionalAbsolute(AntigravityStatuslinePath);
+        var qoderDesktopLogs = OptionalAbsolute(QoderDesktopLogsRoot);
+        if (qoderDesktopLogs is not null && !agents.IsEnabled("qoder"))
+            throw new ArgumentException("Enable Qoder local monitoring before its desktop quota source.");
         if (agy is not null && (!File.Exists(agy) ||
             (OperatingSystem.IsWindows() && !Path.GetExtension(agy).Equals(".exe", StringComparison.OrdinalIgnoreCase)) ||
             Path.GetFileNameWithoutExtension(agy).ToLowerInvariant() is not ("agy" or "antigravity" or "antigravity-cli")))
@@ -65,7 +69,7 @@ public sealed record LocalMonitoringOptions(LocalAgentOptions Agents,
         foreach (var path in new[] { agents.DatabasePath, agents.QoderHome is null ? null : agents.DatabasePath + ".qoder-credits", history, claude, agyCache, agyStatusline })
             if (path is not null && !paths.Add(path)) throw new ArgumentException("Usage, quota history and capture files must be distinct.");
         _ = ResolveTimeZone();
-        return this with { Agents = agents, CodexAccounts = accounts, QuotaHistoryPath = history, ClaudeStatuslinePath = claude, CodexCurrentExecutable = current, AntigravityCurrentExecutable = agy, AntigravityIslandCachePath = agyCache, AntigravityStatuslinePath = agyStatusline };
+        return this with { Agents = agents, CodexAccounts = accounts, QuotaHistoryPath = history, ClaudeStatuslinePath = claude, CodexCurrentExecutable = current, AntigravityCurrentExecutable = agy, AntigravityIslandCachePath = agyCache, AntigravityStatuslinePath = agyStatusline, QoderDesktopLogsRoot = qoderDesktopLogs };
     }
 
     public TimeZoneInfo ResolveTimeZone() => TimeZoneId is null ? TimeZoneInfo.Local : TimeZoneInfo.FindSystemTimeZoneById(TimeZoneId);
@@ -116,6 +120,8 @@ public static class LocalMonitoring
             services.AddSingleton<IMonitoringSource>(sp => new GeminiStatuslineQuotaSource(agyStatusline, sp.GetRequiredService<TimeProvider>()));
         if (options.AntigravityIslandCachePath is { } agyCache)
             services.AddSingleton<IMonitoringSource>(sp => new GeminiIslandQuotaSource(agyCache, sp.GetRequiredService<TimeProvider>()));
+        if (options.QoderDesktopLogsRoot is { } qoderLogs)
+            services.AddSingleton<IMonitoringSource>(sp => new QoderDesktopQuotaSource(qoderLogs, sp.GetRequiredService<TimeProvider>()));
         return services;
     }
 }

@@ -48,7 +48,7 @@ public static class QoderQuotaParser
         v.TryGetDecimal(out var n) && n >= 0 ? n : null;
 
     private static decimal? Percentage(JsonElement obj, string field) =>
-        Amount(obj, field) is { } n && n <= 100 ? n : null;
+        Amount(obj, field) is { } n && n <= 1 ? n * 100 : null;
 
     private static bool? Boolean(JsonElement obj, string field) =>
         obj.TryGetProperty(field, out var v) && v.ValueKind is JsonValueKind.True or JsonValueKind.False
@@ -62,7 +62,7 @@ public static class QoderQuotaParser
     {
         if (!obj.TryGetProperty("expiresAt", out var v) || v.ValueKind != JsonValueKind.Number ||
             !v.TryGetInt64(out var ms) || ms <= 0) return null;
-        try { return DateTimeOffset.FromUnixTimeMilliseconds(ms); }
+        try { var date = DateTimeOffset.FromUnixTimeMilliseconds(ms); return date.Year == 9999 ? null : date; }
         catch (ArgumentOutOfRangeException) { return null; }
     }
 }

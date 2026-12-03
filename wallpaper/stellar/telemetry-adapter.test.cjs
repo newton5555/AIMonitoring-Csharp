@@ -50,3 +50,30 @@ test('slot capacity remains six and current active count four; Qoder swaps witho
  assert.deepEqual(changeAgentSlot(normalizeAgentSlots(),0,'qoder'),['qoder','claude','antigravity','codex']);
  assert.deepEqual(normalizeAgentSlots(['none','none','none','none','qoder']),['none','none','none','none']);
 });
+
+test('Qoder desktop quota requires a recent unbound global snapshot and keeps pools separate',()=>{
+  const f=fixture(), settings={acceptUnboundQoderQuota:true};
+  const desktop={provider:'qoder',sourceId:'desktop-global',accountVerified:false,health:{state:'fresh',observedAt:generatedAt},
+    windows:[],creditQuota:{edition:'global',plan:'pro',included:{unit:'credits',total:1000,used:250,remaining:750,usedPercent:25},
+    addOn:{unit:'credits',total:100,remaining:70},overallUsedPercent:25,quotaExceeded:false,expiresAt:reset}};
+  f.quotas.push(desktop);
+  const get=()=>adapt(f,settings,now).agents.qoder;
+  assert.equal(adapt(f,{},now).agents.qoder.creditQuota,null);
+  let a=get();assert.equal(a.creditQuota.remainingPercent,75);assert.equal(a.creditQuota.included.remaining,750);
+  assert.equal(a.creditQuota.addOn.remaining,70);assert.equal(a.weeklyRemainingPct,null);assert.equal(a.fiveHourRemainingPct,null);
+  assert.equal(a.weeklyResetsAt,null);assert.equal(a.creditQuota.expiresAt,reset);assert.equal(a.quotaAccountVerified,false);
+  desktop.health.observedAt=new Date(now-600001).toISOString();
+  a=get();assert.equal(a.creditQuota,null);assert.equal(a.creditQuotaStatus,'stale');
+  desktop.health.observedAt=generatedAt;desktop.health.state='stale';
+  assert.equal(get().creditQuota,null);desktop.health.state='fresh';
+  desktop.creditQuota.edition='china';assert.equal(get().creditQuota,null);
+  desktop.creditQuota.edition='global';f.quotas.push({...desktop});assert.equal(get().creditQuota,null);
+});
+test('Qoder exhausted zero-capacity pool is not a full quota; unknown is not exhausted',()=>{
+  const {normalizeCreditAccountQuota}=require('./telemetry-adapter.js');
+  const q={edition:'global',included:{unit:'credits',total:0,used:0,remaining:0,usedPercent:0},overallUsedPercent:0,quotaExceeded:true};
+  assert.equal(normalizeCreditAccountQuota(q).remainingPercent,0);
+  q.quotaExceeded=false;assert.equal(normalizeCreditAccountQuota(q).remainingPercent,null);
+  q.included={unit:'credits',total:100,remaining:100,used:0};assert.equal(normalizeCreditAccountQuota(q).remainingPercent,100);
+  q.included.unit='tokens';assert.equal(normalizeCreditAccountQuota(q).included,null);
+});

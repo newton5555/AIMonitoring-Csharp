@@ -14,10 +14,10 @@ public sealed class QoderQuotaTests
     {
         var q = Assert.IsType<CreditAccountQuota>(Parse("""
             {"usage":{"userId":"not exported","userType":"pro","expiresAt":1798761600000,
-            "userQuota":{"total":1000,"used":125.75,"remaining":874.25,"percentage":12.575,"unit":"credits"},
+            "userQuota":{"total":1000,"used":125.75,"remaining":874.25,"percentage":0.12575,"unit":"credits"},
             "addOnQuota":{"total":100,"used":0,"remaining":100,"percentage":0,"unit":"credits"},
             "orgResourcePackage":{"cap":500,"used":50,"remaining":450,"unit":"credits","available":false},
-            "isQuotaExceeded":false,"totalUsagePercentage":10.5,"isPlanQuotaProrated":true,
+            "isQuotaExceeded":false,"totalUsagePercentage":0.105,"isPlanQuotaProrated":true,
             "upgradeUrl":"not exported","session":{"total_credits":25}}}
             """));
         Assert.Equal("global",q.Edition);
@@ -49,7 +49,7 @@ public sealed class QoderQuotaTests
     public void UnknownFieldsAndTrueZeroStayDistinct()
     {
         var q = Assert.IsType<CreditAccountQuota>(Parse("""
-            {"userQuota":{"total":100,"used":100,"remaining":0,"percentage":100,"unit":"credits"},
+            {"userQuota":{"total":100,"used":100,"remaining":0,"percentage":1,"unit":"credits"},
             "addOnQuota":{"total":-1,"remaining":"0","percentage":102,"unit":"credits"},
             "expiresAt":999999999999999999,"totalUsagePercentage":-1,"isQuotaExceeded":true}
             """));
@@ -58,5 +58,64 @@ public sealed class QoderQuotaTests
         Assert.Null(q.AddOn);
         Assert.Null(q.ExpiresAt);
         Assert.Null(q.OverallUsedPercent);
+    }
+
+    private const string DesktopPrefix = " [INFO] [main] [Auth] [AccountUsage] \u7528\u91cf\u54cd\u5e94\u6458\u8981 ";
+    private const string DesktopResponse = """
+        {"operation":"account.getQuotaUsage","status":200,"environment":"prod","region":"global","displayMode":"qoder",
+        "hasQoderUsage":true,"hasEnterpriseUsage":false,"qoderUsage":{"usageType":"credits","userType":"invalid",
+        "expiresAt":253402214400000,"totalUsagePercentage":0.99,"isQuotaExceeded":false,
+        "userQuota":{"total":0,"used":0,"remaining":0,"percentage":0,"unit":"credits"},
+        "addOnQuota":{"total":1400,"used":1396,"remaining":4,"percentage":0.99,"unit":"credits"}}}
+        """;
+    private static string DesktopLine(DateTimeOffset at, string response = DesktopResponse) =>
+        "[" + at.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", System.Globalization.CultureInfo.InvariantCulture) +
+        "]" + DesktopPrefix + response.Replace("\r", "").Replace("\n", "") + "\n";
+
+    [Fact]
+    public async Task DesktopReadsOriginalResponseTimeAndNormalizesRatio()
+    {
+        var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        try
+        {
+            var dir = Directory.CreateDirectory(Path.Combine(root, "session"));
+            var at = new DateTimeOffset(2026, 11, 30, 14, 27, 4, TimeSpan.Zero);
+            await File.WriteAllTextAsync(Path.Combine(dir.FullName, "main.log"), DesktopLine(at));
+            var source = new QoderDesktopQuotaSource(root);
+            var observation = Assert.IsType<SubscriptionObservation>(await source.CollectAsync());
+            Assert.Equal(at, observation.ObservedAt);
+            Assert.Equal("desktop-global", source.Key.Subject);
+            Assert.Empty(observation.Quotas);
+            Assert.Equal(99m, observation.CreditQuota?.OverallUsedPercent);
+            Assert.Equal(99m, observation.CreditQuota?.AddOn?.UsedPercent);
+            Assert.Equal(4m, observation.CreditQuota?.AddOn?.Remaining);
+            Assert.Null(observation.CreditQuota?.ExpiresAt);
+            Assert.Null(observation.OrdinaryUsageAllowed);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    public async Task DesktopRejectsNewerUnusableResponseAndIncompleteTail()
+    {
+        var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(root);
+            var path = Path.Combine(root, "main.log");
+            var at = new DateTimeOffset(2026, 11, 30, 14, 27, 4, TimeSpan.Zero);
+            var rejected = DesktopResponse.Replace("\"status\":200", "\"status\":401");
+            var complete = DesktopLine(at);
+            await File.WriteAllTextAsync(path, complete + DesktopLine(at.AddMinutes(1), rejected).TrimEnd('\n'));
+            var source = new QoderDesktopQuotaSource(root);
+            var q = Assert.IsType<SubscriptionObservation>(await source.CollectAsync());
+            Assert.Equal(at, q.ObservedAt);
+            await File.AppendAllTextAsync(path, "\n");
+            await Assert.ThrowsAsync<QoderDesktopQuotaUnavailableException>(async () => await source.CollectAsync());
+            await File.WriteAllTextAsync(path, complete + DesktopLine(at.AddMinutes(2),
+                DesktopResponse.Replace("\"region\":\"global\"", "\"region\":\"cn\"")));
+            await Assert.ThrowsAsync<QoderDesktopQuotaUnavailableException>(async () => await source.CollectAsync());
+        }
+        finally { Directory.Delete(root, true); }
     }
 }
