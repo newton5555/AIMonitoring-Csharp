@@ -62,6 +62,7 @@
       weeklyRemainingHours: cfg.weeklyRem,
       activity: cfg.activity,
       posX: 0, posY: 0, curPosX: 0, curPosY: 0,
+      localRotX: 0, localRotY: 0, targetLocalRotX: 0, targetLocalRotY: 0,
       curScaleBoost: 1.0, curDim: 1.0,
       curWeekly: (cfg.weekly ?? 62) / 100,
       curFiveH: (cfg.fiveH ?? 45) / 100,
@@ -1233,7 +1234,14 @@
   }
   function setSummary(flag) { config.showSummary=flag; renderSummaryRows(); }
   function setDetails(flag) { config.showDetails=flag; if(!flag) clearFocus(); else renderSummaryRows(); }
-  function resetCamera() { config.targetRotX=.2; config.targetRotY=0; }
+  function resetCamera() {
+    config.targetRotX = .2;
+    config.targetRotY = 0;
+    for (const agent of AGENTS) {
+      agent.targetLocalRotX = 0;
+      agent.targetLocalRotY = 0;
+    }
+  }
   const visualDefaults = Object.freeze({
     agentSlots:[...config.agentSlots], starScale:config.starScale, offsetY:config.offsetY,
     particleDensity:config.particleDensity, animSpeed:config.animSpeed, mouseMode:config.mouseMode,
@@ -1340,7 +1348,12 @@
     canvas.style.cursor = '';
   });
 
+  const clampPitch = angle => Math.max(-1.05, Math.min(1.05, angle));
+  let draggedAgent = null;
   canvas.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || config.isDragging) return;
+    const hit = config.focusedId ? agentAtPointer(e) : null;
+    draggedAgent = hit?.id === config.focusedId ? hit : null;
     config.isDragging = true; config.dragMoved = false;
     config.dragStartX = e.clientX; config.dragStartY = e.clientY;
     config.dragOriginX = e.clientX; config.dragOriginY = e.clientY;
@@ -1349,11 +1362,16 @@
     config.mouseNDC[0] = (e.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
     config.mouseNDC[1] = 1 - (e.clientY / Math.max(1, window.innerHeight)) * 2;
     config.mouseTargetActive = 1.0;
-    if (config.isDragging) {
+    if (config.isDragging && (config.dragMoved || Math.hypot(e.clientX-config.dragOriginX, e.clientY-config.dragOriginY) > 4)) {
       const dx = e.clientX - config.dragStartX, dy = e.clientY - config.dragStartY;
-      if (Math.hypot(e.clientX-config.dragOriginX,e.clientY-config.dragOriginY) > 4) config.dragMoved = true;
-      config.targetRotY += dx * 0.0052;
-      config.targetRotX = Math.max(-1.05, Math.min(1.05, config.targetRotX + dy * 0.0052));
+      config.dragMoved = true;
+      if (draggedAgent) {
+        draggedAgent.targetLocalRotY += dx * 0.0052;
+        draggedAgent.targetLocalRotX = clampPitch(config.targetRotX + draggedAgent.targetLocalRotX + dy * 0.0052) - config.targetRotX;
+      } else {
+        config.targetRotY += dx * 0.0052;
+        config.targetRotX = clampPitch(config.targetRotX + dy * 0.0052);
+      }
       config.dragStartX = e.clientX; config.dragStartY = e.clientY;
     }
   });
@@ -1365,9 +1383,11 @@
     }
     config.dragMoved = false;
   });
-  window.addEventListener('pointerup', () => { config.isDragging = false; });
+  function endDrag() { config.isDragging = false; draggedAgent = null; }
+  window.addEventListener('pointerup', endDrag);
+  window.addEventListener('blur', endDrag);
   window.addEventListener('pointerleave', () => { config.mouseTargetActive = 0.0; });
-  window.addEventListener('pointercancel', () => { config.isDragging = false; config.mouseTargetActive = 0; });
+  window.addEventListener('pointercancel', () => { endDrag(); config.mouseTargetActive = 0; });
   canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); config.paused = true; });
   canvas.addEventListener('webglcontextrestored', () => location.reload());
 
@@ -1462,6 +1482,8 @@
       a.curPosY = lerp(a.curPosY, tgtY, k * 0.9);
       a.curScaleBoost = lerp(a.curScaleBoost, tgtScale, k * 0.9);
       a.curDim = lerp(a.curDim ?? 1.0, tgtDim, k * 0.9);
+      a.localRotX = lerp(a.localRotX, a.targetLocalRotX, k);
+      a.localRotY = lerp(a.localRotY, a.targetLocalRotY, k);
 
       const isUnknown = (a.weeklyRemainingPct === null && a.fiveHourRemainingPct === null && a.todayTotalTokens === null && a.weeklyTotalTokens === null);
       const weeklyCollapsed = (a.weeklyRemainingPct === 0);
@@ -1523,6 +1545,8 @@
 
     for (const a of visible) {
       const sScale = baseScale * a.curScaleBoost;
+      const rotX = clampPitch(config.rotX + a.localRotX);
+      const rotY = config.rotY + a.localRotY + a.phaseOffset * 0.4;
       const highlighted = hoveredAgentId === a.id && config.showDetails && !config.isDragging;
       const dim = (a.curDim ?? 1.0) * (highlighted ? 1.16 : 1);
       const isF = config.focusedId === a.id; const hPart = isF ? config.curHoverPart : 0; const hAmt = isF ? config.curHoverAmt : 0;
@@ -1550,7 +1574,7 @@
       gl.uniform1f(uStar.uWeeklyKnown, a.curWeeklyOrbKnown); gl.uniform1i(uStar.uHoverPart, hPart); gl.uniform1f(uStar.uHoverAmt, hAmt); gl.uniform1f(uStar.uPrismatic, a.id === 'antigravity' ? 1.0 : 0.0);
       gl.uniform1f(uStar.uIgnite, igniteNorm);
       gl.uniform1f(uStar.uRebirth, rebirthNorm);
-      gl.uniform2f(uStar.uRot, config.rotX, config.rotY + config.stageAngle + a.phaseOffset * 0.4);
+      gl.uniform2f(uStar.uRot, rotX, rotY);
       gl.uniform2f(uStar.uMouse, config.mouseNDC[0], config.mouseNDC[1]);
       gl.uniform1f(uStar.uMouseActive, config.mouseActive);
       gl.uniform1f(uStar.uMouseSign, mouseSign);
@@ -1573,7 +1597,7 @@
       gl.uniform1f(uRib.uUnknown, a.curUnknown); gl.uniform1i(uRib.uHoverPart, hPart); gl.uniform1f(uRib.uHoverAmt, hAmt);
       gl.uniform1f(uRib.uIgnite, igniteNorm);
       gl.uniform1f(uRib.uRebirth, rebirthNorm);
-      gl.uniform2f(uRib.uRot, config.rotX, config.rotY + config.stageAngle + a.phaseOffset * 0.4);
+      gl.uniform2f(uRib.uRot, rotX, rotY);
       gl.uniform2f(uRib.uMouse, config.mouseNDC[0], config.mouseNDC[1]);
       gl.uniform1f(uRib.uMouseActive, config.mouseActive);
       gl.uniform1f(uRib.uMouseSign, mouseSign);
@@ -1597,7 +1621,7 @@
       gl.uniform1f(uPart.uFlowSpeed, a.curFlowSpeed);
       gl.uniform1f(uPart.uUnknown, a.curUnknown); gl.uniform1i(uPart.uHoverPart, hPart); gl.uniform1f(uPart.uHoverAmt, hAmt);
       gl.uniform1f(uPart.uDailyDissipate, dailyNorm);
-      gl.uniform2f(uPart.uRot, config.rotX, config.rotY + config.stageAngle + a.phaseOffset * 0.4);
+      gl.uniform2f(uPart.uRot, rotX, rotY);
       gl.uniform2f(uPart.uMouse, config.mouseNDC[0], config.mouseNDC[1]);
       gl.uniform1f(uPart.uMouseActive, config.mouseActive);
       gl.uniform1f(uPart.uMouseSign, mouseSign);
