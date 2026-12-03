@@ -48,3 +48,5 @@ If no fresh AgentIsland cache is available, run `tools/Install-AgyStatusline.ps1
 Wallpaper Engine owns the persistent per-wallpaper user properties. The tray's Show/Hide Wallpaper Settings command toggles an ephemeral service-wide flag, read by connected authorized wallpapers. The drawer applies visual changes to the current wallpaper instance. The visibility flag resets to hidden on Host restart. Ordinary browser preview uses independent local visual preferences. Disabling the Wallpaper Engine local connection stops telemetry and temporary UI-state polling. The package uses a six-second animated `preview.gif` recorded from the wallpaper.
 
 Qoder international CLI local usage is opt-in through the Host's agents.qoderHome setting. It uses local billable Credits, not Token estimates or authoritative subscription deductions. Weekly and 5h quotas are not applicable; missing account quota remains unknown.
+
+The Qoder emblem uses the official Qoder dark-theme image from the desktop installation. The third-party mark retains its original colors and ownership; verify redistribution permission before public release.

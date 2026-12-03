@@ -40,8 +40,6 @@
     </g>`,
   };
 
-  // Original green duck emblem, not represented as the official logo.
-  BRAND_SVGS.qoder = `<g fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 39 Q22 41 29 31 Q25 23 30 15 Q36 6 44 13 Q50 18 47 26 L55 30 L47 33 Q47 47 32 51 Q16 54 9 43 Z"/><path d="M19 40 Q31 48 38 37"/><circle cx="41" cy="21" r="1.8" fill="currentColor" stroke="none"/></g>`;
   BRAND_SVGS.antigravity = `<defs>
     <clipPath id="agyStarClip"><path d="M32 5 C34.8 21.2 42.8 29.2 59 32 C42.8 34.8 34.8 42.8 32 59 C29.2 42.8 21.2 34.8 5 32 C21.2 29.2 29.2 21.2 32 5 Z"/></clipPath>
     <radialGradient id="agyRed" cx="50%" cy="8%" r="58%"><stop offset="0%" stop-color="#EA4335"/><stop offset="65%" stop-color="#EA4335" stop-opacity="0.72"/><stop offset="100%" stop-color="#EA4335" stop-opacity="0"/></radialGradient>
@@ -1030,7 +1028,17 @@
     svg.classList.add('star-emblem');
     if (a.id === 'antigravity') svg.classList.add('emblem-multicolor');
     svg.style.color = a.dotHex;
-    svg.innerHTML = BRAND_SVGS[a.id] || BRAND_SVGS.codex;
+    if (a.id === 'qoder') {
+      svg.classList.add('emblem-qoder');
+      const logo = document.createElementNS('http://www.w3.org/2000/svg', 'image');
+      logo.setAttribute('href', 'qoder-dark.png');
+      logo.setAttribute('width', '64');
+      logo.setAttribute('height', '64');
+      logo.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+      svg.appendChild(logo);
+    } else {
+      svg.innerHTML = BRAND_SVGS[a.id] || BRAND_SVGS.codex;
+    }
     anchorContainer.appendChild(svg);
     emblemEls[a.id] = svg;
   }
