@@ -6,6 +6,8 @@
 
 **Get started:** [Subscribe on Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3849464598) · [Download STELLAR 0.0.2 for Windows](https://github.com/newton5555/AIMonitoring-Csharp/releases/tag/v0.0.2) · [Setup and release notes](docs/RELEASE-0.0.2.md)
 
+**Workshop review:** New or updated Web wallpapers may be temporarily hidden and marked incompatible while Steam's anti-spam check runs. This status alone does not mean the wallpaper package is broken. Wallpaper Engine says to wait for the check to clear; do not delete and re-upload the item. See the [official troubleshooting note](https://help.wallpaperengine.io/en/interface/exclude.html).
+
 Without the Host, STELLAR shows its clearly labeled animated demo. With the Windows Host running, the wallpaper can show supported local usage and quota sources after connecting. Data stays on your computer: the Host listens on loopback, and provider credentials are not included in the wallpaper or sent to a remote STELLAR service.
 
 Official product names and marks, including Codex, Claude Code, Antigravity, and Qoder, belong to their respective owners. They are used to identify supported integrations; STELLAR is an independent community project and is not endorsed by those providers.

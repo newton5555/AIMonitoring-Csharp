@@ -8,6 +8,7 @@
 - 本轮验证：C# 186/186、壁纸 JS 42/42、Git 差异检查通过；Windows x64 ZIP 与 Workshop ZIP 已本地生成并检查清单。此处不代表已推送或公开发布。
 - GitHub `v0.0.2` Release 已公开，Windows 与 Workshop ZIP、SHA256SUMS 均已上传；GitHub Actions 全矩阵与发布打包通过。
 - 2026-12-03 Wallpaper Engine 编辑器已成功更新私有 Workshop 条目 `3849464598`：保留私有可见性与原属性，提交 0.0.2 资源和双语说明，并由 Steam 确认上传成功。动态 `preview.gif` 随壁纸包更新；编辑器发布表单的缩略图导入仅接受静态图片，保留原星图缩略图。
+- 条目上传后 Steam 显示“隐藏/不兼容”。Wallpaper Engine 官方说明此状态是反垃圾审核队列提示；该条目为 Web 壁纸，开发者表示 Web 壁纸都会先进行可疑代码检查。等待自动审核通过，不删除或重复上传；[官方排查说明](https://help.wallpaperengine.io/en/interface/exclude.html)。
 
 ## 2026-12-03 AGY 额度回归
 

@@ -23,3 +23,5 @@
 ## Steam 创意工坊
 
 解压工坊 ZIP，在 Wallpaper Engine 编辑器里打开 `index.html`，使用随包的 `preview.gif`。先用私密条目验证未启动 Host 的演示画面和首次配对，再在简介中添加对应 GitHub Release 的 Host 下载链接，确认后公开发布。
+
+新建或更新 Web 壁纸后，Steam 可能暂时隐藏条目并标记为“不兼容”，等待反垃圾审核通过即可。这并不单独说明包已损坏；不要为清除标记而删除并重新上传。参见 [Wallpaper Engine 官方排查说明](https://help.wallpaperengine.io/en/interface/exclude.html)。

@@ -18,6 +18,10 @@ STELLAR is an animated Wallpaper Engine project for keeping local AI tool activi
 3. Install the .NET 10 Desktop Runtime x64 and ASP.NET Core Runtime 10 x64, then run `Start-STELLAR.cmd`.
 4. Use the wallpaper's connection status and the STELLAR tray menu to complete local pairing. The Host is limited to `127.0.0.1`; no provider credentials are packaged with the wallpaper.
 
+### Workshop visibility
+
+Steam may temporarily hide a new or updated Web wallpaper and mark it incompatible while its anti-spam review runs. This temporary status alone does not indicate a broken project. Wait for the check to clear; do not delete and re-upload. See the [Wallpaper Engine troubleshooting guidance](https://help.wallpaperengine.io/en/interface/exclude.html).
+
 If the Host is not running, the wallpaper remains available in demo mode. Live quota availability depends on the local provider installation and its supported data source. Missing or expired quota is unknown; AGY historical values retain their observation time and are not current quota.
 
 ## Privacy and trademarks
