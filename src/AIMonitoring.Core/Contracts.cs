@@ -19,12 +19,18 @@ public sealed record AgentSession(string SessionId, string? Project, SessionActi
 }
 /// <summary>Coverage of the current collection, not a guarantee of complete historical data.</summary>
 public sealed record AgentCollectionCoverage(int DiscoveredFiles, int FailedFiles, int DeferredFiles);
+/// <summary>Observed local credit usage, not tokens or authoritative subscription deductions.</summary>
+public sealed record CreditUsagePeriod(decimal Credits, decimal BillableCredits, decimal NonBillableCredits,
+    decimal OriginalCredits, long Requests, long BillableRequests);
+public sealed record AgentCreditUsage(string Edition, string TimeZoneId, DateOnly LocalDate,
+    CreditUsagePeriod? Today, CreditUsagePeriod? LastSevenDays, bool Complete);
 public sealed record AgentObservation(DateTimeOffset ObservedAt, ImmutableArray<AgentSession> Sessions,
     long? InputTokens, long? OutputTokens) : Observation(ObservedAt)
 {
     public AgentCollectionCoverage? Coverage { get; init; }
     /// <summary>Optional persisted all-time totals for this source, not account quota.</summary>
     public ConsumptionTotals? RecordedConsumption { get; init; }
+    public AgentCreditUsage? CreditUsage { get; init; }
     public ImmutableArray<AgentProcess> Processes { get; init; } = ImmutableArray<AgentProcess>.Empty;
 }
 /// <summary>UsedPercent is in percentage points (0–100); unknown is null.</summary>
@@ -35,11 +41,19 @@ public sealed record QuotaWindow(string Name, double? UsedPercent, DateTimeOffse
     public string? Slot { get; init; }
 }
 public sealed record SubscriptionCredits(decimal? Balance, bool? HasCredits, bool? Unlimited);
+/// <summary>Provider-reported credit amounts; missing values are unknown, not zero.</summary>
+public sealed record CreditQuotaBucket(decimal? Total, decimal? Used, decimal? Remaining,
+    decimal? UsedPercent, string Unit, bool? Available);
+/// <summary>Separate account pools; never add them to local transcript credits or treat expiry as a confirmed reset.</summary>
+public sealed record CreditAccountQuota(string Edition, string? Plan, CreditQuotaBucket? Included,
+    CreditQuotaBucket? AddOn, CreditQuotaBucket? Organization, decimal? OverallUsedPercent,
+    DateTimeOffset? ExpiresAt, bool? QuotaExceeded, bool? Prorated);
 public sealed record AccountTokenDay(DateOnly Date, long Tokens);
 public sealed record SubscriptionObservation(DateTimeOffset ObservedAt, string? Plan,
     ImmutableArray<QuotaWindow> Quotas, decimal? Balance, string? Currency) : Observation(ObservedAt)
 {
     public SubscriptionCredits? Credits { get; init; }
+    public CreditAccountQuota? CreditQuota { get; init; }
     public long? AvailableResetCredits { get; init; }
     // Live account usage is not quota history or a local consumption event.
     [JsonIgnore]

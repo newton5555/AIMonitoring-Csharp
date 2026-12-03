@@ -35,7 +35,10 @@ public sealed record AgentStatisticsView(DateTimeOffset? AsOf, string? TimeZoneI
 
 public sealed record AgentView(string Provider, SessionActivity Activity, int? SessionCount, int? WorkingCount, int? NeedsUserCount,
     SourceHealth Sessions, SourceHealth Consumption, AgentCollectionCoverage? Coverage,
-    ConsumptionTotals? RecordedLifetime, AgentStatisticsView Statistics, string? StatisticsError);
+    ConsumptionTotals? RecordedLifetime, AgentStatisticsView Statistics, string? StatisticsError)
+{
+    public AgentCreditUsage? CreditUsage { get; init; }
+}
 public sealed record QuotaWindowView(string Name, string? LimitId, string? Slot, double? UsedPercent,
     double? RemainingPercent, DateTimeOffset? ResetsAt, double? DurationSeconds)
 {
@@ -63,6 +66,7 @@ public sealed record QuotaView(string Provider, string SourceId, bool AccountVer
     long? AvailableResetCredits)
 {
     public AccountTokenUsageView? AccountTokenUsage { get; init; }
+    public CreditAccountQuota? CreditQuota { get; init; }
     public string? FailureCode { get; init; }
 }
 public sealed record MonitoringFrame(int ProtocolVersion, DateTimeOffset GeneratedAt, ImmutableArray<AgentView> Agents,
@@ -124,7 +128,7 @@ public sealed class SnapshotPublisher(IMonitoringReader reader, ConsumptionStati
         var manualAttempt = antigravity?.Attempt;
         var agents = ImmutableArray.CreateBuilder<AgentView>();
         var subject = options.Agents.Subject ?? Environment.MachineName;
-        foreach (var provider in new[] { "codex", "claude", "antigravity" })
+        foreach (var provider in new[] { "codex", "claude", "antigravity", "qoder" })
         {
             if (!options.Agents.IsEnabled(provider)) continue;
             var key = new SourceKey(MonitoringDomain.Agent, provider, subject);
@@ -134,7 +138,7 @@ public sealed class SnapshotPublisher(IMonitoringReader reader, ConsumptionStati
             var s = sessions?.LastSuccess as AgentObservation;
             LocalConsumptionStatistics? totals = null;
             string? error = null;
-            if (u is not null)
+            if (u is not null && provider != "qoder")
             {
                 try { totals = statistics.Read(key, now, cancellationToken); }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
@@ -153,7 +157,10 @@ public sealed class SnapshotPublisher(IMonitoringReader reader, ConsumptionStati
             agents.Add(new(provider, activity, s?.Sessions.Length, s?.Sessions.Count(x => x.Activity == SessionActivity.Working),
                 s?.Sessions.Count(x => x.Activity == SessionActivity.NeedsUser),
                 sessionHealth, consumptionHealth,
-                u?.Coverage, u?.RecordedConsumption, AgentStatisticsView.From(totals, completeWeek), error));
+                u?.Coverage, u?.RecordedConsumption, AgentStatisticsView.From(totals, completeWeek), error)
+            {
+                CreditUsage = consumptionHealth.State == "fresh" ? u?.CreditUsage : null
+            });
         }
         var quotas = ImmutableArray.CreateBuilder<QuotaView>();
         if (antigravity?.Latest is { } manual && !snapshots.Any(s => s.Key == manual.Key))
@@ -187,6 +194,7 @@ public sealed class SnapshotPublisher(IMonitoringReader reader, ConsumptionStati
                     "GeminiQuotaAmbiguousException" => "ambiguous",
                     _ => null
                 } : null,
+                CreditQuota = health.State == "fresh" ? q?.CreditQuota : null,
                 AccountTokenUsage = verified && health.State == "fresh"
                     ? AccountTokenUsageView.From(q?.AccountTokenDays,
                         DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, options.ResolveTimeZone()).DateTime))

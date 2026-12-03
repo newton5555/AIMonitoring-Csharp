@@ -18,15 +18,19 @@
   const exactTokens = v => nonnegative(v) === null ? '' : v.toLocaleString('en-US') + ' Tokens';
   const pct = v => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100 ? v : null;
   const time = v => typeof v === 'string' && Number.isFinite(Date.parse(v)) ? Date.parse(v) : null;
-  const providerIds = Object.freeze(['codex','claude','antigravity']);
+  const providerIds = Object.freeze(['codex','claude','antigravity','qoder']);
+  const maxAgentSlots = 6;
+  const activeSlotCount = Math.min(maxAgentSlots, providerIds.length);
+  const credit = v => typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null;
+  const formatCredits = v => credit(v) === null ? '未知' : v.toLocaleString('en-US', {maximumFractionDigits: 2}) + ' Cr';
   // A slot can be explicitly empty. Missing configuration alone gets defaults;
   // never silently refill an explicitly hidden slot or duplicate an agent.
   const emptySlot = 'none';
   function normalizeAgentSlots(input, legacyCount) {
     const ids = Array.isArray(input) ? input : providerIds;
     const chosen = new Set();
-    const count = Number.isInteger(legacyCount) ? Math.max(0,Math.min(3,legacyCount)) : 3;
-    return providerIds.map((_,i) => {
+    const count = Number.isInteger(legacyCount) ? Math.max(0,Math.min(activeSlotCount,legacyCount)) : activeSlotCount;
+    return Array.from({length:activeSlotCount},(_,i) => {
       const id = ids[i];
       if (i >= count || !providerIds.includes(id) || chosen.has(id)) return emptySlot;
       chosen.add(id); return id;
@@ -52,7 +56,8 @@
       const matches = frame.agents.filter(a => a && a.provider === provider);
       const a = matches.length === 1 ? matches[0] : null;
       const fresh = a?.consumption?.state === 'fresh';
-      const stats = fresh && !a.statisticsError ? a.statistics : null;
+      const stats = provider !== 'qoder' && fresh && !a.statisticsError ? a.statistics : null;
+      const credits = provider === 'qoder' && fresh && a?.creditUsage?.complete === true && a.creditUsage.edition === 'global' ? a.creditUsage : null;
       const rate = stats?.recentTokensPerSecond;
       const ceiling = typeof settings.recentTokensPerSecondCeiling === 'number' && settings.recentTokensPerSecondCeiling > 0 ? settings.recentTokensPerSecondCeiling : 100000;
       const selected = settings.quotaSelection?.[provider];
@@ -76,8 +81,8 @@
         if (reset !== null && reset <= now) return [null,null];
         return [pct(w.remainingPercent), reset === null ? null : new Date(reset).toISOString()];
       }
-      const [weeklyRemainingPct, weeklyResetsAt] = choose(604800);
-      const [fiveHourRemainingPct, fiveHourResetsAt] = choose(18000);
+      const [weeklyRemainingPct, weeklyResetsAt] = provider === 'qoder' ? [null,null] : choose(604800);
+      const [fiveHourRemainingPct, fiveHourResetsAt] = provider === 'qoder' ? [null,null] : choose(18000);
       const accountUsage = provider === 'codex' && sources.length === 1 && sources[0].accountVerified === true
         ? sources[0].accountTokenUsage : null;
       const localToday = nonnegative(stats?.today?.totalTokens);
@@ -93,7 +98,11 @@
         quotaSource: sources.length === 1 ? sources[0].sourceId : null,
         quotaObservedAt: sources.length === 1 && time(sources[0].health?.observedAt) !== null ? sources[0].health.observedAt : null,
         quotaAccountVerified:sources.length === 1 && windows.length > 0 ? sources[0].accountVerified === true : null,
-        localDate:typeof stats?.localDate === 'string' ? stats.localDate : null,
+        localDate:typeof (credits?.localDate ?? stats?.localDate) === 'string' ? (credits?.localDate ?? stats?.localDate) : null,
+        todayCredits:credit(credits?.today?.billableCredits),
+        sevenDayCredits:credit(credits?.lastSevenDays?.billableCredits),
+        todayNonBillableCredits:credit(credits?.today?.nonBillableCredits),
+        sevenDayNonBillableCredits:credit(credits?.lastSevenDays?.nonBillableCredits),
         todayTotalTokens:displayToday,
         todayTokenScope:useAccountToday ? 'account' : 'local',
         accountRecentSevenTokens:nonnegative(accountUsage?.recentSevenTokens),
@@ -104,7 +113,7 @@
     }
     return {generatedAt:frame.generatedAt,agents};
   }
-  const api = Object.freeze({adapt,formatTokens,exactTokens,providerIds,normalizeAgentSlots,changeAgentSlot});
+  const api = Object.freeze({adapt,formatTokens,exactTokens,formatCredits,providerIds,maxAgentSlots,activeSlotCount,normalizeAgentSlots,changeAgentSlot});
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.STELLAR_TELEMETRY = api;
 })(typeof window === 'undefined' ? globalThis : window);

@@ -2,7 +2,9 @@
  * Wallpaper Engine custom properties override the corresponding visual defaults.
  * Connection is managed by the local service. Never put credentials in distributed assets. */
 window.STELLAR_SETTINGS = Object.freeze({
-  agentSlots: ['codex','claude','antigravity'],
+  agentSlots: ['codex','claude','antigravity','qoder'],
+  dailyCreditCeiling: 500,
+  weeklyCreditCeiling: 3500,
   starScale: 1.0,
   offsetY: 0,
   particleDensity: 0.8,

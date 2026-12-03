@@ -2,6 +2,8 @@
   'use strict';
 
   const settings = window.STELLAR_SETTINGS || {};
+  const slotKeys = Array.from({length: window.STELLAR_TELEMETRY.activeSlotCount}, (_, i) => 'slot'+(i+1));
+  const creditFmt = window.STELLAR_TELEMETRY.formatCredits;
   const finite = (value, fallback, min, max) => typeof value === 'number' && Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback;
   const oneOf = (v, values, fallback) => values.includes(v) ? v : fallback;
   const canvas = document.getElementById('gl');
@@ -21,6 +23,9 @@
     1: { scale: 1.00, pts: [[0.00, 0.04]] },
     2: { scale: 0.86, pts: [[-0.44, 0.04], [0.44, 0.00]] },
     3: { scale: 0.70, pts: [[-0.48, 0.22], [0.48, 0.19], [0.00, -0.34]] },
+    4: { scale: 0.56, pts: [[-0.47, 0.40], [0.47, 0.40], [-0.47, -0.40], [0.47, -0.40]] },
+    5: { scale: 0.48, pts: [[-0.63, 0.38], [0, 0.44], [0.63, 0.38], [-0.33,-0.40], [0.33,-0.40]] },
+    6: { scale: 0.44, pts: [[-0.64, 0.40], [0,0.40], [0.64,0.40], [-0.64,-0.40], [0,-0.40], [0.64,-0.40]] },
   };
   
   const BRAND_SVGS = {
@@ -35,6 +40,8 @@
     </g>`,
   };
 
+  // Original green duck emblem, not represented as the official logo.
+  BRAND_SVGS.qoder = `<g fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 39 Q22 41 29 31 Q25 23 30 15 Q36 6 44 13 Q50 18 47 26 L55 30 L47 33 Q47 47 32 51 Q16 54 9 43 Z"/><path d="M19 40 Q31 48 38 37"/><circle cx="41" cy="21" r="1.8" fill="currentColor" stroke="none"/></g>`;
   BRAND_SVGS.antigravity = `<defs>
     <clipPath id="agyStarClip"><path d="M32 5 C34.8 21.2 42.8 29.2 59 32 C42.8 34.8 34.8 42.8 32 59 C29.2 42.8 21.2 34.8 5 32 C21.2 29.2 29.2 21.2 32 5 Z"/></clipPath>
     <radialGradient id="agyRed" cx="50%" cy="8%" r="58%"><stop offset="0%" stop-color="#EA4335"/><stop offset="65%" stop-color="#EA4335" stop-opacity="0.72"/><stop offset="100%" stop-color="#EA4335" stop-opacity="0"/></radialGradient>
@@ -96,10 +103,15 @@
       palette: { core: [0.89, 0.92, 1.00], mid: [0.42, 0.48, 1.00], outer: [0.27, 0.08, 0.72] },
       weekly: null, fiveH: null, tokens: null, rate: null, fiveHRem: null, weeklyRem: null, activity: 'unknown', phaseOffset: 4.6
     }),
+    createAgentStar({
+      id: 'qoder', name: 'Qoder', dotHex: '#2adb5c', launchCmdHint: 'qoder',
+      palette: { core: [0.88,1.0,0.90], mid: [0.16,0.86,0.36], outer: [0.02,0.34,0.18] },
+      weekly: null, fiveH: null, tokens: null, rate: null, fiveHRem: null, weeklyRem: null, activity: 'unknown', phaseOffset: 6.9
+    }),
   ];
   const agentById = id => AGENTS.find(a => a.id === id);
   for (const a of AGENTS) {
-    Object.assign(a, { weeklyRemainingPct:null, fiveHourRemainingPct:null, quotaAccountVerified:null, todayTotalTokens:null, weeklyTotalTokens:null, curWeekTokens:0,
+    Object.assign(a, { weeklyRemainingPct:null, fiveHourRemainingPct:null, quotaAccountVerified:null, todayTotalTokens:null, weeklyTotalTokens:null, todayCredits:null, sevenDayCredits:null, todayNonBillableCredits:null, sevenDayNonBillableCredits:null, curWeekTokens:0,
       recentRateNorm:null, fiveHourRemainingMin:null, weeklyRemainingHours:null, activity:'unknown',
       curWeekly:0.62, curFiveH:0.22, curTokens:0, curRate:0, curUnknown:1,
       curFiveHOrbKnown:0, curWeeklyOrbKnown:0, fiveHourResetsAt:null, weeklyResetsAt:null });
@@ -150,20 +162,24 @@
       a.quotaSource = ['headless','current-cli','statusline','island-cache'].includes(src.quotaSource) ? src.quotaSource : null;
       a.quotaObservedAt = stamp(src.quotaObservedAt);
       a.quotaAccountVerified = typeof src.quotaAccountVerified === 'boolean' ? src.quotaAccountVerified : null;
-      a.weeklyRemainingPct = number(src.weeklyRemainingPct, 100);
-      a.fiveHourRemainingPct = number(src.fiveHourRemainingPct, 100);
+      a.weeklyRemainingPct = a.id === 'qoder' ? null : number(src.weeklyRemainingPct, 100);
+      a.todayCredits = a.id === 'qoder' ? number(src.todayCredits, Number.MAX_SAFE_INTEGER) : null;
+      a.sevenDayCredits = a.id === 'qoder' ? number(src.sevenDayCredits, Number.MAX_SAFE_INTEGER) : null;
+      a.todayNonBillableCredits = a.id === 'qoder' ? number(src.todayNonBillableCredits, Number.MAX_SAFE_INTEGER) : null;
+      a.sevenDayNonBillableCredits = a.id === 'qoder' ? number(src.sevenDayNonBillableCredits, Number.MAX_SAFE_INTEGER) : null;
+      a.fiveHourRemainingPct = a.id === 'qoder' ? null : number(src.fiveHourRemainingPct, 100);
       const newDay = typeof src.localDate === 'string' ? src.localDate : null;
       if (a.localDate && newDay && newDay > a.localDate && a.todayTotalTokens !== null && a.todayTotalTokens > 0)
         a.dailyDissipateTimer = 0;
       a.localDate = newDay;
-      a.todayTotalTokens = Number.isSafeInteger(src.todayTotalTokens) ? number(src.todayTotalTokens, Number.MAX_SAFE_INTEGER) : null;
+      a.todayTotalTokens = a.id !== 'qoder' && Number.isSafeInteger(src.todayTotalTokens) ? number(src.todayTotalTokens, Number.MAX_SAFE_INTEGER) : null;
       a.todayTokenScope = src.todayTokenScope === 'account' ? 'account' : 'local';
       a.accountRecentSevenTokens = Number.isSafeInteger(src.accountRecentSevenTokens) && src.accountRecentSevenTokens >= 0 ? src.accountRecentSevenTokens : null;
       a.accountLastReportedDate = typeof src.accountLastReportedDate === 'string' ? src.accountLastReportedDate : null;
-      a.weeklyTotalTokens = Number.isSafeInteger(src.weeklyTotalTokens) ? number(src.weeklyTotalTokens, Number.MAX_SAFE_INTEGER) : null;
+      a.weeklyTotalTokens = a.id !== 'qoder' && Number.isSafeInteger(src.weeklyTotalTokens) ? number(src.weeklyTotalTokens, Number.MAX_SAFE_INTEGER) : null;
       a.recentRateNorm = number(src.recentRateNorm, 1);
-      a.fiveHourResetsAt = stamp(src.fiveHourResetsAt);
-      a.weeklyResetsAt = stamp(src.weeklyResetsAt);
+      a.fiveHourResetsAt = a.id === 'qoder' ? null : stamp(src.fiveHourResetsAt);
+      a.weeklyResetsAt = a.id === 'qoder' ? null : stamp(src.weeklyResetsAt);
       a.activity = oneOf(src.activity, ['idle','working','waiting','unknown'], 'unknown');
       a.fiveHourRemainingMin = a.fiveHourResetsAt ? Math.max(0,(Date.parse(a.fiveHourResetsAt)-Date.now())/60000) : null;
       a.weeklyRemainingHours = a.weeklyResetsAt ? Math.max(0,(Date.parse(a.weeklyResetsAt)-Date.now())/3600000) : null;
@@ -179,7 +195,7 @@
   document.body.dataset.wallpaperEngine = String(managedWallpaper);
   document.body.dataset.autoConnect = String(location.protocol !== 'file:');
   const nativeKeys = ['connectlocalhost','showhoststatus','starscale','offsety','particledensity','animspeed',
-    'mousemode','quality','showicons','showsummary','showdetails','slot1','slot2','slot3','visiblecount'];
+    'mousemode','quality','showicons','showsummary','showdetails',...slotKeys,'visiblecount'];
   const nativeProps = {};
 
   function rememberNative(props) {
@@ -234,7 +250,7 @@
     disconnect() {
       config.lastTelemetryAt = 0;
       config.lastGeneratedAt = -Infinity;
-      for (const a of AGENTS) Object.assign(a, {weeklyRemainingPct:null, fiveHourRemainingPct:null, quotaAccountVerified:null, quotaPlan:null, quotaSource:null, quotaObservedAt:null, quotaFailure:null, weeklyTotalTokens:null,
+      for (const a of AGENTS) Object.assign(a, {weeklyRemainingPct:null, fiveHourRemainingPct:null, quotaAccountVerified:null, quotaPlan:null, quotaSource:null, quotaObservedAt:null, quotaFailure:null, weeklyTotalTokens:null, todayCredits:null, sevenDayCredits:null, todayNonBillableCredits:null, sevenDayNonBillableCredits:null,
         todayTotalTokens:null, todayTokenScope:null, accountRecentSevenTokens:null, accountLastReportedDate:null, recentRateNorm:null, activity:'unknown', fiveHourResetsAt:null,
         weeklyResetsAt:null, fiveHourRemainingMin:null, weeklyRemainingHours:null});
       renderSummaryRows(); updateAgentDetail();
@@ -247,13 +263,13 @@
       const val = k => props[k]?.value;
       if (props.showhoststatus) document.getElementById('hostStatusPanel').hidden = !val('showhoststatus');
       if (props.connectlocalhost) document.body.dataset.autoConnect = String(val('connectlocalhost') === true);
-      if (props.slot1 || props.slot2 || props.slot3) {
-        const specified = ['slot1','slot2','slot3'].filter(k=>props[k]);
+      if (slotKeys.some(k=>props[k])) {
+        const specified = slotKeys.filter(k=>props[k]);
         if (specified.length === 1) {
           const key = specified[0]; setAgentSlot(Number(key.slice(-1))-1,val(key));
         } else {
           config.agentSlots = window.STELLAR_TELEMETRY.normalizeAgentSlots(
-            ['slot1','slot2','slot3'].map((key,i)=>val(key) ?? config.agentSlots[i]));
+            slotKeys.map((key,i)=>val(key) ?? config.agentSlots[i]));
           refreshAgentSlots();
         }
       } else if (props.visiblecount) {
@@ -1029,6 +1045,7 @@
   const fmtMin = m => m == null ? '未知' : `${Math.floor(Math.round(m) / 60)}h ${String(Math.round(m) % 60).padStart(2, '0')}m`;
   const fmtHr  = h => h == null ? '未知' : `${Math.floor(Math.round(h) / 24)}d ${String(Math.round(h) % 24).padStart(2, '0')}h`;
   function getLifeClass(a) {
+    if (a.id === 'qoder') return a.todayCredits != null || a.sevenDayCredits != null ? 'local' : 'unknown';
     if (a.weeklyRemainingPct === 0) return 'collapsed';
     if (a.fiveHourRemainingPct === 0) return 'dormant';
     if (a.weeklyRemainingPct === null && a.fiveHourRemainingPct === null) return (a.todayTotalTokens !== null || a.weeklyTotalTokens !== null) ? 'local' : 'unknown';
@@ -1036,6 +1053,7 @@
   }
   function getLifeLabel(a) {
     const c = getLifeClass(a);
+    if (c === 'local' && a.id === 'qoder') return 'Credits · 本地监控';
     if (c === 'local') return ({working:'Working',idle:'Idle',waiting:'Waiting'})[a.activity] || 'Token · 本地监控';
     if (c === 'unknown') return 'Unknown · 待同步';
     if (c === 'collapsed') return 'Collapsed · 引力坍缩';
@@ -1071,7 +1089,7 @@
       row.disabled = !config.showDetails;
       const w = a.weeklyRemainingPct === null ? '未知' : Math.round(a.weeklyRemainingPct) + '%';
       const f = a.fiveHourRemainingPct === null ? '未知' : Math.round(a.fiveHourRemainingPct) + '%';
-      const t = fmtTokens(a.todayTotalTokens);
+      const t = a.id === 'qoder' ? creditFmt(a.todayCredits) : fmtTokens(a.todayTotalTokens);
       const metrics = row.querySelectorAll('[data-part]');
       for (const [index, value, label] of [[0,w,'周剩余'],[1,f,'5h 剩余'],[2,t,'今日 Token']]) {
         if (metrics[index].textContent !== value) metrics[index].textContent = value;
@@ -1083,7 +1101,12 @@
         metrics[index].style.setProperty('--remaining', `${percent ?? 0}%`);
       }
       const tokenScope = a.todayTokenScope === 'account' ? '账户今日 Token' : '本机今日 Token';
-      metrics[2].title = `${tokenScope} · ${exactTokens(a.todayTotalTokens)}`;
+      metrics[2].title = a.id === 'qoder' ? '本地可计费 Credits (非账户实扣)' : `${tokenScope} · ${exactTokens(a.todayTotalTokens)}`;
+      if (a.id === 'qoder') {
+        metrics[0].textContent = '—'; metrics[1].textContent = '—';
+        metrics[0].setAttribute('aria-label','周额度不适用'); metrics[1].setAttribute('aria-label','5h 额度不适用');
+        metrics[2].setAttribute('aria-label','今日可计费 Credits '+t);
+      }
     });
     if (detail.parentElement !== detailParent) detailParent.append(detail);
     detail.hidden = detailParent === card;
@@ -1114,6 +1137,19 @@
     showTokenValue('pWeekTokens', a.weeklyTotalTokens);
     if (a.weeklyTotalTokens === null) document.getElementById('pWeekTokens').title = '本地 Token 数据暂不可用';
     const notes = [];
+    const qoder = a.id === 'qoder';
+    const detailGrid = document.getElementById('agentDetailGrid');
+    detailGrid.querySelector('[data-part="4"] dt').textContent = qoder ? '本机近7日可计费 Credits' : '本机近7日 Token';
+    detailGrid.querySelector('[data-part="5"]').hidden = qoder;
+    detailGrid.querySelector('[data-part="6"]').hidden = qoder;
+    if (qoder) {
+      const total = document.getElementById('pWeekTokens');
+      total.textContent = creditFmt(a.sevenDayCredits);
+      total.title = '本地日志记录，非账户实扣';
+      notes.push('国际版 · 订阅额度待验证');
+      if (a.todayNonBillableCredits != null) notes.push('今日非计费 '+creditFmt(a.todayNonBillableCredits));
+      if (a.sevenDayNonBillableCredits != null) notes.push('7日非计费 '+creditFmt(a.sevenDayNonBillableCredits));
+    }
     if (a.id === 'antigravity') {
       notes.push('Gemini 模型池');
       if (a.quotaPlan) notes.push(a.quotaPlan);
@@ -1292,7 +1328,7 @@
   function updateVisual(fn) { fn(); syncConfigUI(); saveVisual(); }
   for (const [id,key,scale] of [['cScale','starScale',100],['cOffsetY','offsetY',100],['cParticles','particleDensity',100],['cSpeed','animSpeed',100],['cFps','fpsLimit',1]])
     byId(id).addEventListener('input',e=>updateVisual(()=>{config[key]=Number(e.target.value)/scale;}));
-  for(let i=0;i<3;i++) byId('agentSlot'+(i+1)).addEventListener('change',e=>updateVisual(()=>setAgentSlot(i,e.target.value)));
+  for(let i=0;i<slotKeys.length;i++) byId('agentSlot'+(i+1)).addEventListener('change',e=>updateVisual(()=>setAgentSlot(i,e.target.value)));
   document.querySelectorAll('#mouseSeg [data-val]').forEach(b=>b.addEventListener('click',()=>updateVisual(()=>{config.mouseMode=b.dataset.val;})));
   document.querySelectorAll('#qualSeg [data-val]').forEach(b=>b.addEventListener('click',()=>updateVisual(()=>setQuality(b.dataset.val))));
   document.querySelectorAll('#iconSeg [data-val]').forEach(b=>b.addEventListener('click',()=>updateVisual(()=>{config.showIcons=b.dataset.val==='1';})));
@@ -1474,7 +1510,14 @@
           const oIdx = others.indexOf(a);
           const side = nVis === 3 ? (oIdx === 0 ? -1.0 : 1.0) : (idx < focusIdx ? -1.0 : 1.0);
           const flankX = drawerOpen ? (side < 0 ? -0.34 : 0.72) : (side * 0.66);
-          tgtX = flankX; tgtY = (drawerOpen && side < 0 ? 0.24 : 0.17) + config.offsetY + arcLift * 0.8; tgtScale = 0.54; tgtDim = 0.38;
+          if (nVis >= 4) {
+            const angle = Math.PI * 2 * oIdx / others.length + Math.PI/2;
+            tgtX = Math.cos(angle) * 0.72 + drawerShiftX * 0.35;
+            tgtY = Math.sin(angle) * 0.66 + config.offsetY;
+            tgtScale = 0.47; tgtDim = 0.38;
+          } else {
+            tgtX = flankX; tgtY = (drawerOpen && side < 0 ? 0.24 : 0.17) + config.offsetY + arcLift * 0.8; tgtScale = 0.54; tgtDim = 0.38;
+          }
         }
       }
       a.posX = tgtX; a.posY = tgtY;
@@ -1485,14 +1528,14 @@
       a.localRotX = lerp(a.localRotX, a.targetLocalRotX, k);
       a.localRotY = lerp(a.localRotY, a.targetLocalRotY, k);
 
-      const isUnknown = (a.weeklyRemainingPct === null && a.fiveHourRemainingPct === null && a.todayTotalTokens === null && a.weeklyTotalTokens === null);
+      const isUnknown = a.id === 'qoder' ? a.todayCredits == null && a.sevenDayCredits == null : (a.weeklyRemainingPct === null && a.fiveHourRemainingPct === null && a.todayTotalTokens === null && a.weeklyTotalTokens === null);
       const weeklyCollapsed = (a.weeklyRemainingPct === 0);
       const fiveHDormant = (a.fiveHourRemainingPct === 0);
 
       a.curWeekly  = lerp(a.curWeekly,  a.weeklyRemainingPct === null ? 0.62 : (a.weeklyRemainingPct / 100), k);
       a.curFiveH   = lerp(a.curFiveH,   weeklyCollapsed ? 0.05 : (a.fiveHourRemainingPct === null ? 0.46 : (a.fiveHourRemainingPct / 100)), k);
-      a.curTokens  = lerp(a.curTokens,  a.todayTotalTokens === null ? 0 : Math.min(1, Math.log1p(a.todayTotalTokens / 120000) / Math.log1p(finite(settings.dailyTokenCeiling, 30000000, 1000000, 1000000000000) / 120000)), k);
-      a.curWeekTokens = lerp(a.curWeekTokens, a.weeklyTotalTokens === null ? 0 : Math.min(1, Math.log1p(a.weeklyTotalTokens / 800000) / Math.log1p(finite(settings.weeklyTokenCeiling, 150000000, 1000000, 1000000000000) / 800000)), k);
+      a.curTokens  = lerp(a.curTokens, a.id === 'qoder' ? (a.todayCredits == null ? 0 : Math.min(1,Math.log1p(a.todayCredits)/Math.log1p(finite(settings.dailyCreditCeiling,500,1,1e9)))) : a.todayTotalTokens === null ? 0 : Math.min(1, Math.log1p(a.todayTotalTokens / 120000) / Math.log1p(finite(settings.dailyTokenCeiling, 30000000, 1000000, 1000000000000) / 120000)), k);
+      a.curWeekTokens = lerp(a.curWeekTokens, a.id === 'qoder' ? (a.sevenDayCredits == null ? 0 : Math.min(1,Math.log1p(a.sevenDayCredits)/Math.log1p(finite(settings.weeklyCreditCeiling,3500,1,1e9)))) : a.weeklyTotalTokens === null ? 0 : Math.min(1, Math.log1p(a.weeklyTotalTokens / 800000) / Math.log1p(finite(settings.weeklyTokenCeiling, 150000000, 1000000, 1000000000000) / 800000)), k);
       a.curRate    = lerp(a.curRate,    (weeklyCollapsed || fiveHDormant) ? 0.0 : (a.recentRateNorm ?? 0), k);
       a.curUnknown = lerp(a.curUnknown, isUnknown ? 1.0 : 0.0, k);
       a.curFlowSpeed = lerp(a.curFlowSpeed, (weeklyCollapsed || fiveHDormant) ? 0.20 : isUnknown ? 0.48 : (a.activity === 'idle' ? 0.45 : (a.activity === 'burst' ? 1.85 : a.activity === 'working' ? 1.0 : 0.35)), k);

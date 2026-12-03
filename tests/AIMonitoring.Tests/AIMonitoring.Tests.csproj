@@ -8,6 +8,8 @@
     <ProjectReference Include="../../src/AIMonitoring.Service/AIMonitoring.Service.csproj" />
     <ProjectReference Include="../../src/AIMonitoring.Sdk/AIMonitoring.Sdk.csproj" />
     <ProjectReference Include="../../src/AIMonitoring.Agents.Claude/AIMonitoring.Agents.Claude.csproj" />
+    <ProjectReference Include="../../src/AIMonitoring.Agents.Qoder/AIMonitoring.Agents.Qoder.csproj" />
+    <ProjectReference Include="../../src/AIMonitoring.Subscriptions.Qoder/AIMonitoring.Subscriptions.Qoder.csproj" />
     <ProjectReference Include="../../src/AIMonitoring.Subscriptions.Codex/AIMonitoring.Subscriptions.Codex.csproj" />
     <ProjectReference Include="../../src/AIMonitoring.Agents.Codex/AIMonitoring.Agents.Codex.csproj" />
     <ProjectReference Include="../../src/AIMonitoring.Storage/AIMonitoring.Storage.csproj" />

@@ -1,6 +1,7 @@
 using AIMonitoring.Agents.Claude;
 using AIMonitoring.Agents.Antigravity;
 using AIMonitoring.Agents.Codex;
+using AIMonitoring.Agents.Qoder;
 using AIMonitoring.Core;
 using AIMonitoring.Host;
 using AIMonitoring.Storage;
@@ -10,13 +11,14 @@ namespace AIMonitoring.Sdk;
 
 /// <summary>Opt-in local homes. Null disables that provider. No implicit discovery or network activity.</summary>
 public sealed record LocalAgentOptions(string DatabasePath, string? CodexHome = null, string? ClaudeHome = null,
-    string? Subject = null, string[]? AntigravityRoots = null)
+    string? Subject = null, string[]? AntigravityRoots = null, string? QoderHome = null)
 {
     public bool IsEnabled(string provider) => provider switch
     {
         "codex" => CodexHome is not null,
         "claude" => ClaudeHome is not null,
         "antigravity" => AntigravityRoots is { Length: > 0 },
+        "qoder" => QoderHome is not null,
         _ => false
     };
 }
@@ -25,11 +27,11 @@ public static class LocalAgents
 {
     /// <summary>Registers one runtime and one ledger for the enabled local providers.
     /// Call once on a new service collection; quota sources can be registered separately.</summary>
-    public static IServiceCollection AddAIMonitoringLocalAgents(this IServiceCollection services, LocalAgentOptions options)
+    public static IServiceCollection AddAIMonitoringLocalAgents(this IServiceCollection services, LocalAgentOptions options, TimeZoneInfo? timeZone = null)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(options);
-        if (options.CodexHome is null && options.ClaudeHome is null && options.AntigravityRoots is not { Length: > 0 })
+        if (options.CodexHome is null && options.ClaudeHome is null && options.AntigravityRoots is not { Length: > 0 } && options.QoderHome is null)
             throw new ArgumentException("Enable at least one agent.", nameof(options));
         ArgumentException.ThrowIfNullOrWhiteSpace(options.DatabasePath);
         var db = Path.GetFullPath(options.DatabasePath);
@@ -63,6 +65,14 @@ public static class LocalAgents
             services.AddSingleton<IMonitoringSource>(sp => new AntigravityConsumptionSource(agyRoots,
                 new(MonitoringDomain.Agent, "antigravity", subject), sp.GetRequiredService<SqliteConsumptionStore>(),
                 sp.GetRequiredService<TimeProvider>()));
+        }
+        if (options.QoderHome is { } qoder)
+        {
+            var qoderHome = NormalizeHome(qoder)!;
+            var creditDb = db + ".qoder-credits";
+            services.AddSingleton<IMonitoringSource>(sp => new QoderCreditSource(qoderHome, creditDb,
+                new(MonitoringDomain.Agent, "qoder", subject), timeZone ?? TimeZoneInfo.Local,
+                clock: sp.GetRequiredService<TimeProvider>()));
         }
         return services;
     }

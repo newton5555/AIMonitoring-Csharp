@@ -33,13 +33,14 @@ public sealed record LocalMonitoringOptions(LocalAgentOptions Agents,
     public LocalMonitoringOptions Validate()
     {
         ArgumentNullException.ThrowIfNull(Agents);
-        if (Agents.CodexHome is null && Agents.ClaudeHome is null && Agents.AntigravityRoots is not { Length: > 0 })
+        if (Agents.CodexHome is null && Agents.ClaudeHome is null && Agents.AntigravityRoots is not { Length: > 0 } && Agents.QoderHome is null)
             throw new ArgumentException("Enable at least one local agent.");
         var agents = Agents with
         {
             DatabasePath = Absolute(Agents.DatabasePath),
             CodexHome = OptionalAbsolute(Agents.CodexHome),
             ClaudeHome = OptionalAbsolute(Agents.ClaudeHome),
+            QoderHome = OptionalAbsolute(Agents.QoderHome),
             AntigravityRoots = Agents.AntigravityRoots?.Select(Absolute).Distinct(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal).ToArray()
         };
         if (agents.Subject is not null) ArgumentException.ThrowIfNullOrWhiteSpace(agents.Subject);
@@ -61,7 +62,7 @@ public sealed record LocalMonitoringOptions(LocalAgentOptions Agents,
         if (accounts is not null && accounts.Accounts.Any(a => a.Enabled) && history is null)
             throw new ArgumentException("Enabled Codex accounts require a separate quota history path.");
         var paths = new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
-        foreach (var path in new[] { agents.DatabasePath, history, claude, agyCache, agyStatusline })
+        foreach (var path in new[] { agents.DatabasePath, agents.QoderHome is null ? null : agents.DatabasePath + ".qoder-credits", history, claude, agyCache, agyStatusline })
             if (path is not null && !paths.Add(path)) throw new ArgumentException("Usage, quota history and capture files must be distinct.");
         _ = ResolveTimeZone();
         return this with { Agents = agents, CodexAccounts = accounts, QuotaHistoryPath = history, ClaudeStatuslinePath = claude, CodexCurrentExecutable = current, AntigravityCurrentExecutable = agy, AntigravityIslandCachePath = agyCache, AntigravityStatuslinePath = agyStatusline };
@@ -91,7 +92,7 @@ public static class LocalMonitoring
         foreach (var account in accounts) _ = new CodexAppServerQuotaClient(account.Executable, account.CodexHome);
         if (options.CodexCurrentExecutable is { } current)
             _ = new CodexAppServerQuotaClient(current, options.Agents.CodexHome!);
-        services.AddAIMonitoringLocalAgents(options.Agents);
+        services.AddAIMonitoringLocalAgents(options.Agents, options.ResolveTimeZone());
         services.AddSingleton(options);
         services.AddSingleton(sp => new ConsumptionStatistics(sp.GetRequiredService<IConsumptionStore>(),
             sp.GetRequiredService<TimeProvider>(), options.ResolveTimeZone()));
