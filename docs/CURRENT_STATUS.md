@@ -6,6 +6,8 @@
 - 用户确认：当前私有 Workshop 项目订阅后在 Wallpaper Engine 中可用，视为实际使用验证；0.0.2 宣传可介绍已实测能力。
 - 0.0.2 候选包含 GitHub 首页 GIF 与订阅/下载入口、发布说明、Workshop 元数据及双向引导。Workshop 预览使用录制动态预览；工坊简介指向 GitHub v0.0.2 Release。
 - 本轮验证：C# 186/186、壁纸 JS 42/42、Git 差异检查通过；Windows x64 ZIP 与 Workshop ZIP 已本地生成并检查清单。此处不代表已推送或公开发布。
+- GitHub `v0.0.2` Release 已公开，Windows 与 Workshop ZIP、SHA256SUMS 均已上传；GitHub Actions 全矩阵与发布打包通过。
+- 2026-12-03 Wallpaper Engine 编辑器已成功更新私有 Workshop 条目 `3849464598`：保留私有可见性与原属性，提交 0.0.2 资源和双语说明，并由 Steam 确认上传成功。动态 `preview.gif` 随壁纸包更新；编辑器发布表单的缩略图导入仅接受静态图片，保留原星图缩略图。
 
 ## 2026-12-03 AGY 额度回归
 

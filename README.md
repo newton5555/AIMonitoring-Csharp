@@ -1,10 +1,10 @@
 # AIMonitoring
 
-**STELLAR turns your desktop into a live constellation of your AI tools.** This animated Wallpaper Engine wallpaper visualizes local usage and available quota for Codex, Claude Code, Antigravity, and Qoder. Subscribe to the [STELLAR Workshop project](https://steamcommunity.com/workshop/browse/?appid=431960&searchtext=STELLAR+Agent+Constellation), then add the optional Windows Host for live local data.
+**STELLAR turns your desktop into a live constellation of your AI tools.** This animated Wallpaper Engine wallpaper visualizes local usage and available quota for Codex, Claude Code, Antigravity, and Qoder. Subscribe to the [STELLAR Workshop project](https://steamcommunity.com/sharedfiles/filedetails/?id=3849464598), then add the optional Windows Host for live local data.
 
 ![STELLAR animated wallpaper preview](wallpaper/stellar/preview.gif)
 
-**Get started:** [Subscribe on Steam Workshop](https://steamcommunity.com/workshop/browse/?appid=431960&searchtext=STELLAR+Agent+Constellation) · [Download STELLAR 0.0.2 for Windows](https://github.com/newton5555/AIMonitoring-Csharp/releases/tag/v0.0.2) · [Setup and release notes](docs/RELEASE-0.0.2.md)
+**Get started:** [Subscribe on Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3849464598) · [Download STELLAR 0.0.2 for Windows](https://github.com/newton5555/AIMonitoring-Csharp/releases/tag/v0.0.2) · [Setup and release notes](docs/RELEASE-0.0.2.md)
 
 Without the Host, STELLAR shows its clearly labeled animated demo. With the Windows Host running, the wallpaper can show supported local usage and quota sources after connecting. Data stays on your computer: the Host listens on loopback, and provider credentials are not included in the wallpaper or sent to a remote STELLAR service.
 
@@ -23,7 +23,7 @@ AgentIsland-Csharp is a downstream consumer, not a dependency.
 
 ## STELLAR for Wallpaper Engine
 
-The [Steam Workshop listing](https://steamcommunity.com/workshop/browse/?appid=431960&searchtext=STELLAR+Agent+Constellation) is the wallpaper entry point. This GitHub repository provides the optional Windows Host, updates, setup instructions, and source code. The Host is optional: the wallpaper remains animated in demo mode when the Host is not running. See [0.0.2 release and setup notes](docs/RELEASE-0.0.2.md).
+The [Steam Workshop listing](https://steamcommunity.com/sharedfiles/filedetails/?id=3849464598) is the wallpaper entry point. This GitHub repository provides the optional Windows Host, updates, setup instructions, and source code. The Host is optional: the wallpaper remains animated in demo mode when the Host is not running. See [0.0.2 release and setup notes](docs/RELEASE-0.0.2.md).
 
 For versioning and automated builds, see [the release process](docs/RELEASING.md).
 
