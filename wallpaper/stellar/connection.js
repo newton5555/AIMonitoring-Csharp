@@ -1,4 +1,4 @@
-/* Same-origin, read-only connection. No credentials in JS files or localStorage. */
+/* Same-origin local data connection. No credentials in JS files or localStorage. */
 (() => {
   'use strict';
   // Some Wallpaper Engine previews deliver mouseup without mousedown or click.
@@ -25,6 +25,68 @@
   if (location.hash === '#host-status' || entry.get('status') === '1') panel.hidden = false;
   const managed = () => window.STELLAR_BRIDGE?.isManagedWallpaper() === true;
   const enabled = () => document.body.dataset.autoConnect === 'true';
+  const onHostPage = location.origin === 'http://127.0.0.1:18765' && location.pathname.startsWith('/wallpaper/');
+  const rows = document.getElementById('agentSummaryRows');
+  const refreshStatus = document.querySelector('[data-quota-refresh-status]');
+  const quotaMessages = new Map([
+    ['pending', '正在向 Antigravity 查询额度…'],
+    ['updated', '实时额度已更新'],
+    ['offline', '无法连接 Antigravity，请联网后再试'],
+    ['query-failed', '额度查询失败，请检查 Antigravity 登录状态'],
+    ['cli-not-installed', '未检测到 Antigravity CLI'],
+    ['cli-version-unsupported', '请更新 Antigravity CLI 后重试'],
+    ['no-quota', 'Antigravity 暂未返回可用额度'],
+    ['unavailable', '本机后台未启用 Antigravity']
+  ]);
+  let submittingRefresh = false;
+  let shownAttempt;
+
+  function showQuotaAttempt(attempt) {
+    const startedAt = Date.parse(attempt?.startedAt);
+    const message = quotaMessages.get(attempt?.status);
+    const age = Date.now() - startedAt;
+    if (!message || !(age >= -30000 && age <= 45000) || startedAt < (shownAttempt?.startedAt ?? 0)) return false;
+    // A polling response may have been generated before the POST response arrived.
+    if (shownAttempt?.startedAt === startedAt && shownAttempt.status !== 'pending' && attempt.status === 'pending') return true;
+    shownAttempt = { startedAt, status:attempt.status };
+    refreshStatus.textContent = message;
+    if (attempt.status === 'pending') rows.setAttribute('aria-busy', 'true');
+    else rows.removeAttribute('aria-busy');
+    return true;
+  }
+
+  rows.addEventListener('click', async event => {
+    if (!event.target.closest('[data-quota-refresh]') || submittingRefresh || shownAttempt?.status === 'pending') return;
+    if (!onHostPage || !enabled()) {
+      refreshStatus.textContent = '连接本机后台后可刷新额度';
+      return;
+    }
+    submittingRefresh = true;
+    const previousAttempt = shownAttempt;
+    rows.setAttribute('aria-busy', 'true');
+    refreshStatus.textContent = '正在向 Antigravity 查询额度…';
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), 4000);
+    try {
+      const response = await fetch('/wallpaper/antigravity-quota/refresh', {method:'POST', mode:'same-origin',
+        referrer:hostPage, referrerPolicy:'same-origin', credentials:'same-origin', cache:'no-store',
+        headers:{'X-Stellar-Client':'1'}, signal:abort.signal});
+      if (!response.ok && shownAttempt !== previousAttempt) return;
+      if (response.status === 401) refreshStatus.textContent = '请先授权连接本机后台';
+      else if (response.status === 403) refreshStatus.textContent = '壁纸刷新请求未通过本机校验';
+      else if (response.status === 404) refreshStatus.textContent = '请更新 STELLAR Host 后重试';
+      else if (!response.ok) refreshStatus.textContent = '额度刷新失败，请稍后重试';
+      else if (!showQuotaAttempt(await response.json()) && shownAttempt === previousAttempt)
+        refreshStatus.textContent = '请更新 STELLAR Host 后重试';
+    } catch {
+      if (shownAttempt === previousAttempt) refreshStatus.textContent = '未收到刷新回执，等待本机后台更新';
+    }
+    finally {
+      clearTimeout(timer);
+      if (shownAttempt?.status !== 'pending') rows.removeAttribute('aria-busy');
+      submittingRefresh = false;
+    }
+  });
   function status(message, pairing = false) {
     document.querySelectorAll('[data-host-reading]').forEach(el => { el.textContent = message; });
     document.querySelectorAll('[data-host-pair]').forEach(el => {
@@ -57,7 +119,7 @@
     probe();
     return;
   }
-  if (location.origin !== 'http://127.0.0.1:18765' || !location.pathname.startsWith('/wallpaper/')) return;
+  if (!onHostPage) return;
   let reportPoll = () => {};
   if (location.hash === '#input-debug') {
     const panel = document.createElement('output');
@@ -123,7 +185,9 @@
       if (!enabled()) { window.STELLAR_BRIDGE?.disconnect(); return; }
       window.STELLAR_BRIDGE?.applyMonitoringFrame(frame);
       const age = Date.now() - Date.parse(frame.generatedAt);
-      status(frame.protocolVersion === 1 && age >= -30000 && age <= window.STELLAR_SETTINGS.maxFrameAgeMs
+      const fresh = frame.protocolVersion === 1 && age >= -30000 && age <= window.STELLAR_SETTINGS.maxFrameAgeMs;
+      if (fresh) showQuotaAttempt(frame.antigravityRefresh);
+      status(fresh
         ? '在线 · 数据更新于 ' + new Date(frame.generatedAt).toLocaleTimeString()
         : '在线 · 等待有效监控数据');
       delay = 5000;
@@ -136,6 +200,12 @@
       delay = Math.min(10000, delay + 1000);
     } finally {
       clearTimeout(timer);
+      if (shownAttempt && Date.now() - shownAttempt.startedAt > 45000) {
+        if (shownAttempt.status === 'pending') refreshStatus.textContent = '尚未收到查询结果，可手动重试';
+        else refreshStatus.textContent = '';
+        shownAttempt = undefined;
+        rows.removeAttribute('aria-busy');
+      }
       setTimeout(poll, delay);
     }
   }

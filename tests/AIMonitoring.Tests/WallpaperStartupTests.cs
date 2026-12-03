@@ -1,4 +1,7 @@
+using AIMonitoring.Core;
 using AIMonitoring.Service;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Time.Testing;
 using System.Text.Json;
 using Xunit;
 
@@ -76,6 +79,82 @@ public sealed class WallpaperStartupTests : IDisposable
         Assert.Equal(statusline, options.AntigravityStatuslinePath);
         Assert.Equal(cache, options.AntigravityIslandCachePath);
         Assert.True(options.Agents.IsEnabled("antigravity"));
+    }
+
+    [Fact]
+    public async Task ManualAntigravityRefreshOnlyQueriesFromSameOriginWhenOnline()
+    {
+        const string origin = "http://127.0.0.1:18765";
+        var key = new string('A', 64);
+        var sessions = new WallpaperSessionStore(key, null);
+        var session = sessions.Create(null);
+        var query = new QuotaRefreshSource();
+        var online = false;
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var refresh = new AntigravityQuotaRefresh(query, clock, _ => Task.FromResult(online));
+        var endpoint = new WallpaperEndpoint(new LocalApiAccess(key, null), null!, new WallpaperPairing(),
+            sessions, new WallpaperRuntimeUiState(), refresh);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+
+        DefaultHttpContext Request(string requestOrigin)
+        {
+            var context = new DefaultHttpContext();
+            context.Request.Host = new HostString("127.0.0.1", 18765);
+            context.Request.Path = "/wallpaper/antigravity-quota/refresh";
+            context.Request.Method = HttpMethods.Post;
+            context.Request.Headers.Origin = requestOrigin;
+            context.Request.Headers.Cookie = "StellarSession=" + session;
+            context.Request.Headers["X-Stellar-Client"] = "1";
+            context.Response.Body = new MemoryStream();
+            return context;
+        }
+
+        var rejected = Request("https://example.test");
+        await endpoint.InvokeAsync(rejected);
+        Assert.Equal(403, rejected.Response.StatusCode);
+        Assert.Equal(0, query.Calls);
+
+        var offline = Request(origin);
+        await endpoint.InvokeAsync(offline);
+        Assert.Equal(202, offline.Response.StatusCode);
+        offline.Response.Body.Position = 0;
+        var queued = await JsonSerializer.DeserializeAsync<AntigravityQuotaAttempt>(offline.Response.Body,
+            new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        Assert.Equal("pending", queued?.Status);
+        await WaitForResult();
+        Assert.Equal("offline", refresh.Attempt?.Status);
+        Assert.Equal(0, query.Calls);
+
+        online = true;
+        clock.Advance(TimeSpan.FromSeconds(30));
+        var accepted = Request(origin);
+        await endpoint.InvokeAsync(accepted);
+        Assert.Equal(202, accepted.Response.StatusCode);
+        await WaitForResult();
+        Assert.Equal(1, query.Calls);
+        Assert.Equal("updated", refresh.Attempt?.Status);
+        Assert.Equal(2, Assert.IsType<SubscriptionObservation>(refresh.Latest?.LastSuccess).Quotas.Length);
+        Assert.Equal(refresh.Attempt, refresh.BeginRefresh());
+        Assert.Equal(1, query.Calls);
+
+        async Task WaitForResult()
+        {
+            while (refresh.Attempt?.Status == "pending") await Task.Delay(10, timeout.Token);
+        }
+    }
+
+    private sealed class QuotaRefreshSource : IMonitoringSource
+    {
+        public SourceKey Key => new(MonitoringDomain.Subscription, "antigravity", "headless");
+        public TimeSpan Interval => TimeSpan.FromMinutes(3);
+        public int Calls { get; private set; }
+
+        public ValueTask<Observation> CollectAsync(CancellationToken cancellationToken)
+        {
+            Calls++;
+            return ValueTask.FromResult<Observation>(new SubscriptionObservation(DateTimeOffset.UtcNow, null,
+                [new("Gemini weekly", 25, null), new("Gemini 5h", 50, null)], null, null));
+        }
     }
 
     public void Dispose(){if(Directory.Exists(_dir))Directory.Delete(_dir,true);}

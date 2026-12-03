@@ -168,7 +168,7 @@
       a.weeklyRemainingHours = a.weeklyResetsAt ? Math.max(0,(Date.parse(a.weeklyResetsAt)-Date.now())/3600000) : null;
     }
     // Events are animation-only. P8 currently has no confirmed-reset event stream.
-    renderSummaryRows(); updatePopover();
+    renderSummaryRows(); updateAgentDetail();
     return true;
   }
 
@@ -236,7 +236,7 @@
       for (const a of AGENTS) Object.assign(a, {weeklyRemainingPct:null, fiveHourRemainingPct:null, quotaAccountVerified:null, quotaPlan:null, quotaSource:null, quotaObservedAt:null, quotaFailure:null, weeklyTotalTokens:null,
         todayTotalTokens:null, todayTokenScope:null, accountRecentSevenTokens:null, accountLastReportedDate:null, recentRateNorm:null, activity:'unknown', fiveHourResetsAt:null,
         weeklyResetsAt:null, fiveHourRemainingMin:null, weeklyRemainingHours:null});
-      renderSummaryRows(); updatePopover();
+      renderSummaryRows(); updateAgentDetail();
     }
   };
 
@@ -268,7 +268,7 @@
       if (props.mousemode) config.mouseMode = oneOf(val('mousemode'),['attract','repel','off'],'attract');
       if (props.quality) setQuality(val('quality'));
       if (props.showicons) config.showIcons = val('showicons') === true;
-      if (props.showsummary) { config.showSummary = val('showsummary') === true; document.body.classList.toggle('show-summary',config.showSummary); }
+      if (props.showsummary) setSummary(val('showsummary') === true);
       if (props.showdetails) setDetails(val('showdetails') === true);
       syncConfigUI();
     },
@@ -1045,71 +1045,90 @@
   function renderSummaryRows() {
     const vis = getVisibleAgents();
     const box = document.getElementById('agentSummaryRows');
-    box.parentElement.hidden = vis.length === 0;
-    box.innerHTML = vis.map(a => {
+    const card = document.getElementById('agentCard');
+    const detail = document.getElementById('agentDetail');
+    card.hidden = vis.length === 0 || (!config.showSummary && !config.focusedId);
+    const slots = vis.map(a => a.id).join(',');
+    if (box.dataset.slots !== slots) {
+      if (box.contains(detail)) card.append(detail);
+      box.dataset.slots = slots;
+      box.innerHTML = vis.map(a => `<div class="agent-row" style="--agent-color:${a.dotHex};--agent-tint:${a.dotHex}19">
+          <button type="button" class="agent-line" data-open="${a.id}" aria-controls="agentDetail">
+            <span class="name"><span class="dot"></span>${a.shortName}</span>
+            <strong data-part="1"></strong><strong data-part="2"></strong><strong data-part="3"></strong>
+          </button></div>`).join('');
+    }
+    let detailParent = card;
+    vis.forEach((a, i) => {
+      const group = box.children[i];
+      const row = group.firstElementChild;
+      const selected = config.focusedId === a.id;
+      group.classList.toggle('has-detail', selected);
+      if (selected) detailParent = group;
+      row.classList.toggle('focused', selected);
+      row.setAttribute('aria-expanded', String(selected));
+      row.disabled = !config.showDetails;
       const w = a.weeklyRemainingPct === null ? '未知' : Math.round(a.weeklyRemainingPct) + '%';
       const f = a.fiveHourRemainingPct === null ? '未知' : Math.round(a.fiveHourRemainingPct) + '%';
       const t = fmtTokens(a.todayTotalTokens);
-      return `<button type="button" class="agent-line ${config.focusedId === a.id ? 'focused' : ''}" data-open="${a.id}" ${config.showDetails ? '' : 'disabled'}>
-        <span class="name"><span class="dot" style="background:${a.dotHex};box-shadow:0 0 6px ${a.dotHex}"></span>${a.shortName}</span>
-        <strong aria-label="周剩余 ${w}">${w}</strong>
-        <strong aria-label="5h 剩余 ${f}">${f}</strong>
-        <strong aria-label="今日 Token ${t}" title="${exactTokens(a.todayTotalTokens)}">${t}</strong>
-      </button>`;
-    }).join('');
-    box.querySelectorAll('.agent-line').forEach(el => {
-      el.addEventListener('click', () => focusAgent(el.dataset.open));
+      const metrics = row.querySelectorAll('[data-part]');
+      for (const [index, value, label] of [[0,w,'周剩余'],[1,f,'5h 剩余'],[2,t,'今日 Token']]) {
+        if (metrics[index].textContent !== value) metrics[index].textContent = value;
+        metrics[index].setAttribute('aria-label', `${label} ${value}`);
+        metrics[index].classList.toggle('metric-unknown', value === '未知');
+      }
+      for (const [index, percent] of [[0,a.weeklyRemainingPct],[1,a.fiveHourRemainingPct]]) {
+        metrics[index].classList.toggle('quota-known', percent !== null);
+        metrics[index].style.setProperty('--remaining', `${percent ?? 0}%`);
+      }
+      const tokenScope = a.todayTokenScope === 'account' ? '账户今日 Token' : '本机今日 Token';
+      metrics[2].title = `${tokenScope} · ${exactTokens(a.todayTotalTokens)}`;
     });
+    if (detail.parentElement !== detailParent) detailParent.append(detail);
+    detail.hidden = detailParent === card;
   }
 
   function focusAgent(id) {
     if (!config.showDetails || !getVisibleAgents().some(a=>a.id===id)) return;
+    if (config.focusedId === id) { clearFocus(); return; }
     config.focusedId = id;
+    config.hoverPart = 0;
     renderSummaryRows();
-    updatePopover();
-    document.getElementById('starPopover').classList.add('visible');
+    document.getElementById('agentDetail').scrollTop = 0;
+    updateAgentDetail();
   }
   function clearFocus() {
     config.focusedId = null; config.hoverPart = 0;
-    document.querySelectorAll('#popGrid .pop-cell.active').forEach(c=>c.classList.remove('active'));
-    document.getElementById('starPopover').classList.remove('visible');
     renderSummaryRows();
   }
-  function updatePopover() {
+  function updateAgentDetail() {
     if (!config.focusedId) return;
     const a = agentById(config.focusedId);
-    document.getElementById('popTitle').innerHTML =
-      `<span class="dot" style="background:${a.dotHex};box-shadow:0 0 7px ${a.dotHex}"></span>${a.name} · ${document.body.dataset.demo === 'true' ? '演示数据' : '恒星状态'}`;
-    document.getElementById('pWeekly').textContent = a.weeklyRemainingPct === null ? '未知' : Math.round(a.weeklyRemainingPct) + '%';
-    document.getElementById('pFiveH').textContent = a.fiveHourRemainingPct === null ? '未知' : Math.round(a.fiveHourRemainingPct) + '%';
-    showTokenValue('pTokens', a.todayTotalTokens);
+    const detail = document.getElementById('agentDetail');
+    detail.style.setProperty('--agent-color', a.dotHex);
+    const showRefresh = a.id === 'antigravity';
+    detail.querySelector('[data-quota-refresh]').hidden = !showRefresh;
+    detail.querySelector('[data-quota-refresh-status]').hidden = !showRefresh;
+    detail.setAttribute('aria-label', `${a.name} 详情`);
     showTokenValue('pWeekTokens', a.weeklyTotalTokens);
-    for (const [id,value] of [['pTokens',a.todayTotalTokens],['pWeekTokens',a.weeklyTotalTokens]]) {
-      const el = document.getElementById(id);
-      if (value === 0) el.title = '0 Tokens · 无已记录消耗，对应粒子环为空';
-      else if (value === null) el.title = '本地 Token 数据暂不可用';
-    }
-    document.getElementById('pTokensLabel').textContent = a.todayTokenScope === 'account' ? '账户今日 Token' : '本机今日 Token';
+    if (a.weeklyTotalTokens === null) document.getElementById('pWeekTokens').title = '本地 Token 数据暂不可用';
     const notes = [];
     if (a.id === 'antigravity') {
       notes.push('Gemini 模型池');
       if (a.quotaPlan) notes.push(a.quotaPlan);
-      if (a.quotaSource === 'island-cache') notes.push('Island 近期缓存');
-      else if (a.quotaSource === 'headless') notes.push('CLI /usage');
-      else if (a.quotaSource === 'statusline') notes.push('CLI Statusline');
+      if (a.quotaSource === 'island-cache') notes.push('AgentIsland 缓存');
+      else if (a.quotaSource === 'headless') notes.push('实时查询快照');
+      else if (a.quotaSource === 'statusline') notes.push('AGY 状态栏快照');
       else if (a.quotaSource === 'current-cli') notes.push('CLI 当前账户');
       else notes.push(({'cli-not-installed':'未安装 Antigravity CLI','cli-version-unsupported':'Antigravity CLI 版本过旧','headless-query-failed':'CLI /usage 查询失败','authorization-required':'本地额度接口需授权','no-listener':'未发现 Antigravity 监听服务','endpoint-unavailable':'本地额度接口不可读','ambiguous':'多个额度源，请选择安装路径'})[a.quotaFailure] || '额度暂不可用');
-      if (a.quotaObservedAt) notes.push(new Date(a.quotaObservedAt).toLocaleString());
-      if (a.todayTotalTokens === 0) notes.push('今日无本机记录');
     }
     if (a.id === 'claude' && a.weeklyRemainingPct === null && a.fiveHourRemainingPct === null) notes.push('本地 Token 模式 · 订阅额度未接入');
     document.getElementById('orbitLegend').hidden = a.fiveHourRemainingMin === null && a.weeklyRemainingHours === null;
-    document.getElementById('orbitLegend').style.setProperty('--agent-color', a.dotHex);
     if (a.id !== 'antigravity' && a.quotaAccountVerified === false && (a.weeklyRemainingPct !== null || a.fiveHourRemainingPct !== null)) notes.push('本地实时额度 · 账户未验证');
-    if (a.id === 'codex' && a.todayTotalTokens === null) notes.push('今日用量暂未记录');
+    if (a.quotaObservedAt) notes.push('更新于 ' + new Date(a.quotaObservedAt).toLocaleTimeString());
     if (a.accountRecentSevenTokens !== null && a.accountRecentSevenTokens !== undefined)
       notes.push('账户近7日已报 ' + fmtTokens(a.accountRecentSevenTokens) + (a.accountLastReportedDate ? ' · ' + a.accountLastReportedDate : ''));
-    document.getElementById('quotaSourceNote').textContent = notes.join(' | ');
+    document.getElementById('quotaSourceNote').textContent = notes.join(' · ');
     document.getElementById('quotaSourceNote').title = exactTokens(a.accountRecentSevenTokens);
     document.getElementById('pState').textContent = getLifeLabel(a);
     document.getElementById('pFiveHReset').textContent = fmtMin(a.fiveHourRemainingMin);
@@ -1212,7 +1231,7 @@
       b.classList.toggle('active',on); b.setAttribute('aria-pressed',String(on));
     });
   }
-  function setSummary(flag) { config.showSummary=flag; document.body.classList.toggle('show-summary',flag); }
+  function setSummary(flag) { config.showSummary=flag; renderSummaryRows(); }
   function setDetails(flag) { config.showDetails=flag; if(!flag) clearFocus(); else renderSummaryRows(); }
   function resetCamera() { config.targetRotX=.2; config.targetRotY=0; }
   const visualDefaults = Object.freeze({
@@ -1273,8 +1292,21 @@
   byId('cDetails').addEventListener('change',e=>updateVisual(()=>setDetails(e.target.checked)));
   byId('btnResetCam').addEventListener('click',resetCamera);
   byId('btnResetSettings').addEventListener('click',()=>{applyVisual(visualDefaults); resetCamera();saveVisual();});
-  byId('popClose').addEventListener('click',clearFocus);
-  document.querySelectorAll('#popGrid .pop-cell').forEach(c=>{c.addEventListener('pointerenter',()=>{config.hoverPart=Number(c.dataset.part)||0;document.querySelectorAll('#popGrid .pop-cell').forEach(x=>x.classList.toggle('active',x===c));});c.addEventListener('pointerleave',()=>{config.hoverPart=0;c.classList.remove('active');});});
+  byId('agentDetailClose').addEventListener('click', () => {
+    const selected = document.querySelector('#agentSummaryRows .focused');
+    clearFocus();
+    if (config.showSummary) selected?.focus();
+  });
+  byId('agentSummaryRows').addEventListener('click', e => {
+    const row = e.target.closest('[data-open]');
+    if (row && !row.disabled) focusAgent(row.dataset.open);
+  });
+  byId('agentCard').addEventListener('pointerover', e => {
+    const metric = e.target.closest('[data-part]');
+    const row = metric?.closest('[data-open]');
+    config.hoverPart = metric && (!row || row.dataset.open === config.focusedId) ? Number(metric.dataset.part) : 0;
+  });
+  byId('agentCard').addEventListener('pointerleave', () => { config.hoverPart = 0; });
   window.addEventListener('keydown',e=>{
     if (e.repeat || e.ctrlKey || e.altKey || e.metaKey || ['INPUT','TEXTAREA','SELECT'].includes(e.target?.tagName)) return;
     if(e.key==='Escape') { engineSlotMenus.forEach(menu => menu.close()); clearFocus(); }
@@ -1339,7 +1371,7 @@
   canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); config.paused = true; });
   canvas.addEventListener('webglcontextrestored', () => location.reload());
 
-  document.body.classList.toggle('show-summary',config.showSummary);
+  renderSummaryRows();
   refreshAgentSlots();
   setInterval(() => {
     const now = Date.now();
@@ -1353,7 +1385,7 @@
       a.fiveHourRemainingMin = a.fiveHourResetsAt ? (Date.parse(a.fiveHourResetsAt)-now)/60000 : null;
       a.weeklyRemainingHours = a.weeklyResetsAt ? (Date.parse(a.weeklyResetsAt)-now)/3600000 : null;
     }
-    renderSummaryRows(); updatePopover();
+    renderSummaryRows(); updateAgentDetail();
   }, 1000);
 
   // =========================================================================

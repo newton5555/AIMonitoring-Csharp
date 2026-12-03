@@ -4,29 +4,30 @@
 <div class="brand-anchors" id="brandAnchors"></div>
 
 <div class="hud-layer">
-  <div class="top-left">
+  <section class="agent-card" id="agentCard" aria-label="Agent 监控" hidden>
     <p class="demo-badge" hidden>离线演示 · 示例数据</p>
     <div class="summary-head"><span>Agent</span><span>周剩余</span><span>5h 剩余</span><span>今日 Token</span></div>
     <div class="agent-rows" id="agentSummaryRows"></div>
-  </div>
-
-  <div class="star-popover" id="starPopover">
-    <div class="pop-head">
-      <span class="pop-title" id="popTitle"></span>
-      <button class="pop-close" id="popClose" type="button" aria-label="关闭">×</button>
-    </div>
-    <p id="quotaSourceNote" class="quota-source-note"></p>
-    <div class="orbit-legend" id="orbitLegend" hidden><span><i class="reset-marker"></i>重置点</span><span><i class="running-marker"></i>运行点</span></div>
-    <div class="pop-grid" id="popGrid">
-      <div class="pop-cell" data-part="1"><label>周剩余额度</label><strong id="pWeekly">--</strong></div>
-      <div class="pop-cell" data-part="2"><label>5h 剩余额度</label><strong id="pFiveH">--</strong></div>
-      <div class="pop-cell" data-part="3"><label id="pTokensLabel">本机今日 Token</label><strong id="pTokens">--</strong></div>
-      <div class="pop-cell" data-part="4"><label>本机近7日 Token</label><strong id="pWeekTokens">--</strong></div>
-      <div class="pop-cell" data-part="5"><label>5h 重置</label><strong id="pFiveHReset">--</strong></div>
-      <div class="pop-cell" data-part="6"><label>周重置</label><strong id="pWeeklyReset">--</strong></div>
-      <div class="pop-cell" data-part="2" style="grid-column: 1 / -1;"><label>运行状态</label><strong id="pState">--</strong></div>
-    </div>
-  </div>
+    <section class="agent-detail" id="agentDetail" aria-label="Agent 详情" hidden>
+      <dl class="agent-detail-grid" id="agentDetailGrid">
+        <div data-part="4"><dt>本机近 7 日 Token</dt><dd id="pWeekTokens">未知</dd></div>
+        <div><dt>运行状态</dt><dd id="pState">未知</dd></div>
+        <div data-part="6"><dt>周额度重置</dt><dd id="pWeeklyReset">未知</dd></div>
+        <div data-part="5"><dt>5h 额度重置</dt><dd id="pFiveHReset">未知</dd></div>
+      </dl>
+      <footer class="agent-detail-footer">
+        <div class="agent-detail-meta">
+          <div class="orbit-legend" id="orbitLegend" hidden><span><i class="reset-marker"></i>重置点</span><span><i class="running-marker"></i>运行点</span></div>
+          <p id="quotaSourceNote" class="quota-source-note"></p>
+        </div>
+        <div class="agent-detail-actions">
+          <button class="agent-refresh" data-quota-refresh type="button" title="查询 Antigravity 实时额度，登录失效时可能打开登录页" aria-label="查询 Antigravity 实时额度" hidden><span aria-hidden="true">↻</span>刷新额度</button>
+          <button class="agent-detail-close" id="agentDetailClose" type="button" aria-label="收起 Agent 详情" title="收起详情"></button>
+        </div>
+      </footer>
+      <p class="quota-source-note quota-refresh-status" data-quota-refresh-status role="status" hidden></p>
+    </section>
+  </section>
 </div>
   <div class="drawer" id="drawer">
     <h2>壁纸设置</h2>

@@ -66,12 +66,16 @@ public sealed record QuotaView(string Provider, string SourceId, bool AccountVer
     public string? FailureCode { get; init; }
 }
 public sealed record MonitoringFrame(int ProtocolVersion, DateTimeOffset GeneratedAt, ImmutableArray<AgentView> Agents,
-    ImmutableArray<QuotaView> Quotas);
+    ImmutableArray<QuotaView> Quotas)
+{
+    public AntigravityQuotaAttempt? AntigravityRefresh { get; init; }
+}
 
 /// <summary>Projects local snapshots into a bounded privacy-minimized API view. No project paths, session IDs,
 /// raw transcripts, executable paths or credentials. Quota accounts are not attached to local token totals.</summary>
 public sealed class SnapshotPublisher(IMonitoringReader reader, ConsumptionStatistics statistics,
-    LocalMonitoringOptions options, TimeProvider clock, ILogger<SnapshotPublisher>? logger = null) : BackgroundService
+    LocalMonitoringOptions options, TimeProvider clock, ILogger<SnapshotPublisher>? logger = null,
+    AntigravityQuotaRefresh? antigravity = null) : BackgroundService
 {
     private MonitoringFrame? _latest;
     public MonitoringFrame? Latest => Volatile.Read(ref _latest);
@@ -117,6 +121,7 @@ public sealed class SnapshotPublisher(IMonitoringReader reader, ConsumptionStati
 
     public MonitoringFrame Build(ImmutableArray<SourceSnapshot> snapshots, DateTimeOffset now, CancellationToken cancellationToken = default)
     {
+        var manualAttempt = antigravity?.Attempt;
         var agents = ImmutableArray.CreateBuilder<AgentView>();
         var subject = options.Agents.Subject ?? Environment.MachineName;
         foreach (var provider in new[] { "codex", "claude", "antigravity" })
@@ -151,6 +156,8 @@ public sealed class SnapshotPublisher(IMonitoringReader reader, ConsumptionStati
                 u?.Coverage, u?.RecordedConsumption, AgentStatisticsView.From(totals, completeWeek), error));
         }
         var quotas = ImmutableArray.CreateBuilder<QuotaView>();
+        if (antigravity?.Latest is { } manual && !snapshots.Any(s => s.Key == manual.Key))
+            snapshots = snapshots.Add(manual);
         foreach (var snapshot in snapshots.Where(s => s.Key.Domain == MonitoringDomain.Subscription))
         {
             var q = snapshot.LastSuccess as SubscriptionObservation;
@@ -186,7 +193,7 @@ public sealed class SnapshotPublisher(IMonitoringReader reader, ConsumptionStati
                     : null
             });
         }
-        return new(1, now, agents.ToImmutable(), quotas.ToImmutable());
+        return new(1, now, agents.ToImmutable(), quotas.ToImmutable()) { AntigravityRefresh = manualAttempt };
     }
 
     private static SourceHealth Health(SourceSnapshot? snapshot, DateTimeOffset now, TimeSpan maxAge)

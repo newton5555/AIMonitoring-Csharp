@@ -6,12 +6,15 @@ const path = require('node:path');
 const script = fs.readFileSync(path.join(__dirname,'connection.js'),'utf8');
 const settle = () => new Promise(resolve=>setImmediate(resolve));
 
-function start({managed=true, enabled=true, file=false, available=true, panelResult=true, panelStatus=200}={}) {
+function start({managed=true, enabled=true, file=false, available=true, panelResult=true, panelStatus=200, quotaResult='offline', quotaStatus=200}={}) {
   const calls=[], applied=[], timers=[];
   let disconnected=0, navigated=null, frames=0, demos=0;
   const body={dataset:{autoConnect:String(enabled)}};
   const panel={hidden:true};
+  const refreshStatus={textContent:''};
+  const rows={addEventListener(type, handler){this.click=handler;},setAttribute(){},removeAttribute(){}};
   const frame={protocolVersion:1,generatedAt:new Date().toISOString()};
+  const attemptStartedAt=new Date().toISOString();
   let currentResult=panelResult, currentStatus=panelStatus;
   const bridge={
     startOfflineDemo:()=>demos++,
@@ -25,24 +28,69 @@ function start({managed=true, enabled=true, file=false, available=true, panelRes
     URLSearchParams, AbortController, Date, Error, SyntaxError,
     location:{protocol:file?'file:':'http:',origin:file?'null':'http://127.0.0.1:18765',pathname:'/wallpaper/',hash:'',
       replace:value=>navigated=value},
-    document:{body,getElementById:()=>panel,querySelectorAll:()=>[]},
+    document:{body,getElementById:id=>id==='agentSummaryRows'?rows:panel,querySelector:()=>refreshStatus,querySelectorAll:()=>[]},
     window:{STELLAR_BRIDGE:bridge,STELLAR_SETTINGS:{maxFrameAgeMs:75000},addEventListener:()=>{}},
     setTimeout(fn,ms){const timer={fn,ms,cleared:false};timers.push(timer);return timer;},
     clearTimeout(timer){if(timer)timer.cleared=true;},
     fetch:async (url, options)=>{
       calls.push({url,options});
       if(url==='/wallpaper/ui-state') return {ok:currentStatus===200,status:currentStatus,json:async()=>currentResult};
+      if(url==='/wallpaper/antigravity-quota/refresh') return {ok:quotaStatus<300,status:quotaStatus,
+        json:async()=>({status:quotaResult,startedAt:attemptStartedAt})};
       return {ok:true,status:200,json:async()=>frame};
     },
     Image: class {naturalWidth=7;naturalHeight=3;set src(value){if (available) this.onload?.(); else this.onerror?.();}}
   };
   vm.runInNewContext(script,context);
   return {calls,applied,body,frames:()=>frames,demos:()=>demos,disconnected:()=>disconnected,navigated:()=>navigated,
+    refresh:()=>rows.click({target:{closest:()=>true}}), refreshStatus,
+    setManualQuotaAttempt(status, startedAt=attemptStartedAt) {
+      frame.antigravityRefresh={status,startedAt};
+    },
     setAvailable(){available=true;},
     panel(value,status=200){currentResult=value;currentStatus=status;},
     async tick(ms){const timer=timers.find(t=>!t.cleared&&t.ms===ms);assert.ok(timer,'timer '+ms);timer.cleared=true;timer.fn();await settle();}
   };
 }
+
+test('AGY quota refresh only posts on click and tracks the Host result in telemetry',async()=>{
+  const x=start({quotaResult:'pending',quotaStatus:202});await settle();
+  const requests=()=>x.calls.filter(c=>c.url==='/wallpaper/antigravity-quota/refresh');
+  assert.equal(requests().length,0);
+  await Promise.all([x.refresh(),x.refresh()]);
+  assert.equal(requests().length,1);
+  assert.equal(requests()[0].options.method,'POST');
+  assert.equal(requests()[0].options.referrerPolicy,'same-origin');
+  assert.equal(requests()[0].options.headers['X-Stellar-Client'],'1');
+  assert.match(x.refreshStatus.textContent,/正在向 Antigravity 查询/);
+  await x.refresh();
+  x.setManualQuotaAttempt('updated');
+  await x.tick(5000);
+  assert.equal(x.refreshStatus.textContent,'实时额度已更新');
+  x.setManualQuotaAttempt('pending');
+  await x.tick(5000);
+  assert.equal(x.refreshStatus.textContent,'实时额度已更新');
+  assert.equal(requests().length,1);
+});
+
+test('a Host query result replaces a failed POST message without sending a second request',async()=>{
+  const x=start({quotaStatus:403});await settle();
+  await x.refresh();
+  assert.match(x.refreshStatus.textContent,/未通过本机校验/);
+  x.setManualQuotaAttempt('updated');
+  await x.tick(5000);
+  assert.equal(x.refreshStatus.textContent,'实时额度已更新');
+  assert.equal(x.calls.filter(c=>c.url==='/wallpaper/antigravity-quota/refresh').length,1);
+});
+
+test('offline query gives guidance while disabled Host connection does not post',async()=>{
+  const x=start();await settle();await x.refresh();
+  assert.match(x.refreshStatus.textContent,/联网后再试/);
+  x.body.dataset.autoConnect='false';
+  const previous=x.calls.length;await x.refresh();
+  assert.equal(x.calls.length,previous);
+  assert.match(x.refreshStatus.textContent,/连接本机后台/);
+});
 
 test('native connected wallpaper reads transient flag and toggles both ways',async()=>{
   const x=start();await settle();

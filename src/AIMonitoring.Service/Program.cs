@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Text.Json.Serialization;
 using AIMonitoring.Sdk;
 using AIMonitoring.Service;
+using AIMonitoring.Subscriptions.Antigravity;
 
 using var startupFactory = LoggerFactory.Create(ServiceLogging.Configure);
 var startupLog = startupFactory.CreateLogger("AIMonitoring.Service.Startup");
@@ -68,6 +69,14 @@ try
     ServiceLogging.Configure(builder.Logging);
     builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
     builder.Services.AddAIMonitoringLocalMonitoring(options);
+    builder.Services.AddSingleton(sp =>
+    {
+        var clock = sp.GetRequiredService<TimeProvider>();
+        return new AntigravityQuotaRefresh(new GeminiHeadlessQuotaSource(null, clock), clock,
+            AntigravityQuotaRefresh.CanReachProviderAsync, options.Agents.IsEnabled("antigravity"),
+            sp.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping,
+            sp.GetRequiredService<ILogger<AntigravityQuotaRefresh>>());
+    });
     builder.Services.AddSingleton<SnapshotPublisher>();
     builder.Services.AddHostedService(sp => sp.GetRequiredService<SnapshotPublisher>());
     builder.Services.AddSingleton<SnapshotStream>();

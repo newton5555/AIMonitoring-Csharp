@@ -6,8 +6,9 @@ using Microsoft.AspNetCore.Http;
 namespace AIMonitoring.Service;
 
 /// <summary>Fixed local asset allowlist plus short-lived, read-only browser sessions.
-/// The regular API never accepts these cookies. No filesystem paths or launch commands are exposed.</summary>
-public sealed class WallpaperEndpoint(LocalApiAccess access, SnapshotPublisher publisher, WallpaperPairing pairing, WallpaperSessionStore sessions, WallpaperRuntimeUiState ui, ILogger<WallpaperEndpoint>? logger = null)
+/// The regular API never accepts these cookies. Refresh runs the fixed Antigravity quota query.</summary>
+public sealed class WallpaperEndpoint(LocalApiAccess access, SnapshotPublisher publisher, WallpaperPairing pairing, WallpaperSessionStore sessions, WallpaperRuntimeUiState ui,
+    AntigravityQuotaRefresh antigravity, ILogger<WallpaperEndpoint>? logger = null)
 {
     private int _telemetrySeen;
     private int _telemetryRejected;
@@ -87,7 +88,7 @@ public sealed class WallpaperEndpoint(LocalApiAccess access, SnapshotPublisher p
             await stream.CopyToAsync(res.Body, context.RequestAborted);
             return;
         }
-        if (path is not ("/wallpaper/session" or "/wallpaper/pair" or "/wallpaper/disconnect" or "/wallpaper/telemetry" or "/wallpaper/ui-state"))
+        if (path is not ("/wallpaper/session" or "/wallpaper/pair" or "/wallpaper/disconnect" or "/wallpaper/telemetry" or "/wallpaper/ui-state" or "/wallpaper/antigravity-quota/refresh"))
         { res.StatusCode = 404; return; }
         if (req.QueryString.HasValue || req.Headers["X-Stellar-Client"].ToString() != "1")
         { res.StatusCode = 403; return; }
@@ -111,6 +112,17 @@ public sealed class WallpaperEndpoint(LocalApiAccess access, SnapshotPublisher p
             logger?.LogInformation("Wallpaper authorization revoked.");
             res.Cookies.Delete(Cookie, Options());
             res.StatusCode = 204;
+            return;
+        }
+        if (path == "/wallpaper/antigravity-quota/refresh" && HttpMethods.IsPost(req.Method))
+        {
+            if (req.Headers.Origin.ToString() != Origin) { res.StatusCode = 403; return; }
+            if (!File.Exists(LocalStartup.LocalWallpaperOptIn) && !sessions.IsValid(req.Cookies[Cookie]))
+            { res.StatusCode = 401; return; }
+
+            var result = antigravity.BeginRefresh();
+            res.StatusCode = result.Status == "pending" ? StatusCodes.Status202Accepted : StatusCodes.Status200OK;
+            await res.WriteAsJsonAsync(result, cancellationToken: context.RequestAborted);
             return;
         }
         if (path == "/wallpaper/ui-state" && HttpMethods.IsGet(req.Method))

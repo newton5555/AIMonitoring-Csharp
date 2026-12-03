@@ -1,5 +1,11 @@
 # STELLAR 当前开发进度
 
+## 2026-12-03 AGY 额度回归
+
+- 主分支 `ef730bc` 关闭了 Host 的 Antigravity CLI 自动查询，避免后台拉起登录。Token 用量仍从本地记录读取。
+- 初次排查时，Host 只发现 AgentIsland 缓存，其最后一份额度快照是 2026-09-06，已超过 10 分钟有效期。运行中的 AGY 本地额度接口返回 HTTP 401。
+- 本机已安装 AGY 状态栏采集并备份原配置，采集脚本已用隔离测试数据验证两种额度窗口。Antigravity 详情底部提供手动刷新，连通检测通过后运行一次 `/usage`，网页和壁纸从 Host 遥测读取同一个查询结果。失败后等待用户再次点击。新版已部署到本机，真实账号查询和断网行为仍待实机验证。
+
 > 记录日期：2026-12-02。设备 Lemon-PC；工作目录 `D:\Projects\AIMonitoring-Csharp`。
 > Git 基线：`main` / `775d314`（docs: hand off STELLAR Wallpaper Engine release）。本记录覆盖该基线上的未提交工作区；不是 GitHub 已发布版本。架构决策见 [DECISIONS.md](DECISIONS.md)。
 

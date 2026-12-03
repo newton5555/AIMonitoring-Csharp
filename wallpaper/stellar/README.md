@@ -33,13 +33,15 @@ AGY first-stage support is local Token-only monitoring: automatic startup discov
 
 ## Gemini-only AGY quota
 
-STELLAR Host reads local Antigravity usage and passive quota sources. It can discover an existing statusline capture or AgentIsland cache in automatic mode. Antigravity CLI quota queries are disabled in Host, including when an older Host configuration lists a CLI executable or discovery flag.
+STELLAR Host reads local Antigravity usage and passive quota sources. It can discover an existing statusline capture or AgentIsland cache in automatic mode. Host never schedules Antigravity CLI quota queries, including when an older Host configuration lists a CLI executable or discovery flag.
 
 Quota sources are the existing statusline capture and recent AgentIsland cache (`antigravityStatuslinePath` and `antigravityIslandCachePath`). Expired or missing quota is shown as unknown. Local Token totals are independent of subscription quotas.
 
-### Optional AGY statusline fallback
+The refresh button at the bottom of the expanded Antigravity details checks provider connectivity and runs the CLI's read-only `/usage` query once. The Host returns an acknowledgement immediately. Browser and Wallpaper Engine then read the same result and quota snapshot from telemetry, even if the page that started the query closes. Clicks during a query or within 30 seconds of its start reuse that attempt. There is no automatic retry. An expired CLI login may cause Antigravity to open its sign-in page after a manual click. If a query fails, the most recent valid data remains available until it expires.
 
-Run tools/Install-AgyStatusline.ps1 only if needed for older installations. It preserves existing custom commands, backs up settings and stacks with the built-in statusline. The capture retains only Gemini quota and plan in ~/.gemini/antigravity-cli/aimonitoring-gemini-quota.json. Restart AGY after installing, then run /usage. No credentials or raw input are saved. Captures expire after ten minutes; the original capture time is retained. See https://antigravity.google/docs/cli/statusline/.
+### Enable AGY statusline capture
+
+If no fresh AgentIsland cache is available, run `tools/Install-AgyStatusline.ps1` to enable capture from normal interactive AGY use. The installer preserves existing custom commands, backs up settings and stacks with the built-in statusline. It writes Gemini quota and plan to `~/.gemini/antigravity-cli/aimonitoring-gemini-quota.json`. Restart STELLAR Host so it discovers the capture source. In your next signed-in AGY session, run `/usage` to refresh the quota. Captures expire ten minutes after capture. See [Antigravity CLI status line customization](https://antigravity.google/docs/cli/statusline/).
 
 ## Settings ownership
 
