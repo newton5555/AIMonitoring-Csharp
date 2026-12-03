@@ -180,6 +180,20 @@
 .consumption-periods dt { color: var(--panel-label); font-size: 10px; }
 .consumption-periods dd { margin-top: 2px; overflow-wrap: anywhere; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .consumption-periods dd.metric-unknown { color: var(--panel-label); font-size: 12px; font-weight: 400; }
+.consumption-trend { margin-top: 11px; padding-top: 8px; border-top: 1px solid var(--panel-rule); }
+.consumption-trend h3 { margin-bottom: 5px; color: #e7effd; font-size: 11px; font-weight: 550; }
+.consumption-trend-status { color: var(--panel-label); font-size: 10.5px; }
+.consumption-chart { display: grid; grid-template-columns: repeat(var(--chart-days),minmax(0,1fr)); gap: 3px; list-style: none; }
+.consumption-chart[hidden] { display: none; }
+.consumption-chart li { min-width: 0; text-align: center; color: var(--panel-label); font-size: 9px; font-variant-numeric: tabular-nums; }
+.chart-track {
+  display: flex; align-items: flex-end; justify-content: center; height: 40px; margin-bottom: 3px;
+  border-bottom: 1px solid var(--panel-rule);
+}
+.chart-track i { width: min(13px,84%); height: max(2px,var(--bar-height)); border-radius: 2px 2px 0 0; background: var(--agent-color); opacity: .68; }
+.consumption-chart li:hover i, .consumption-chart li:last-child i { opacity: .95; }
+.consumption-chart .day-zero i { background: var(--panel-label); opacity: .4; }
+.consumption-chart .day-unknown i { height: 1px; background: none; border-bottom: 1px dashed var(--panel-label); }
 body[data-demo="true"] .demo-badge { display: block; color: var(--panel-label); font-size: 10px; padding: 5px 9px 0; }
 .summary-head, .agent-line {
   display: grid;
@@ -256,7 +270,7 @@ body[data-demo="true"] .demo-badge { display: block; color: var(--panel-label); 
   .agent-panels { --center-adjustment: 6px; inset: 12px 12px 24px auto; width: min(376px, calc(100vw - 24px)); }
 }
 @media (min-height: 680px) {
-  .agent-card { max-height: calc(50% - 60px); }
+  .agent-card { max-height: calc(50% - 104px); }
   .consumption-card {
     position: absolute; inset-inline: 0; top: calc(50% + var(--center-adjustment));
     margin-top: 0; transform: translateY(-50%);
@@ -267,7 +281,7 @@ body[data-demo="true"] .demo-badge { display: block; color: var(--panel-label); 
   .agent-line { min-height: 28px; }
   .agent-detail { padding-block: 5px; }
 }
-@media (max-height: 270px) {
+@media (max-height: 370px) {
   .agent-panels { overflow-y: auto; }
   .agent-card { flex-shrink: 0; }
   .agent-detail { max-height: 100px; }

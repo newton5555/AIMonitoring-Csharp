@@ -7,7 +7,8 @@ const script = fs.readFileSync(path.join(__dirname,'connection.js'),'utf8');
 const settle = () => new Promise(resolve=>setImmediate(resolve));
 
 function start({managed=true, enabled=true, file=false, available=true, panelResult=true, panelStatus=200, quotaResult='offline', quotaStatus=200}={}) {
-  const calls=[], applied=[], timers=[];
+  const calls=[], applied=[], timers=[], consumptionHistory=[];
+  const events={};
   let disconnected=0, navigated=null, frames=0, demos=0;
   const body={dataset:{autoConnect:String(enabled)}};
   const panel={hidden:true};
@@ -23,6 +24,7 @@ function start({managed=true, enabled=true, file=false, available=true, panelRes
     wallpaperFragment:()=> '#we=1&props=%7B%7D',
     applySettingsPanel:value=>applied.push(value),
     applyMonitoringFrame:()=>frames++,
+    applyConsumptionHistory:provider=>consumptionHistory.push(provider),
     disconnect:()=>disconnected++
   };
   const context={
@@ -30,7 +32,7 @@ function start({managed=true, enabled=true, file=false, available=true, panelRes
     location:{protocol:file?'file:':'http:',origin:file?'null':'http://127.0.0.1:18765',pathname:'/wallpaper/',hash:'',
       replace:value=>navigated=value},
     document:{body,getElementById:id=>({agentSummaryRows:rows,drawerClose}[id]??panel),querySelector:()=>refreshStatus,querySelectorAll:()=>[]},
-    window:{STELLAR_BRIDGE:bridge,STELLAR_SETTINGS:{maxFrameAgeMs:75000},addEventListener:()=>{}},
+    window:{STELLAR_BRIDGE:bridge,STELLAR_SETTINGS:{maxFrameAgeMs:75000},addEventListener:(type,handler)=>{events[type]=handler;}},
     setTimeout(fn,ms){const timer={fn,ms,cleared:false};timers.push(timer);return timer;},
     clearTimeout(timer){if(timer)timer.cleared=true;},
     fetch:async (url, options)=>{
@@ -40,6 +42,7 @@ function start({managed=true, enabled=true, file=false, available=true, panelRes
         return {ok:true,status:204};
       }
       if(url==='/wallpaper/ui-state') return {ok:currentStatus===200,status:currentStatus,json:async()=>currentResult};
+      if(url.startsWith('/wallpaper/consumption/recent/')) return {ok:true,status:200,json:async()=>[]};
       if(url==='/wallpaper/antigravity-quota/refresh') return {ok:quotaStatus<300,status:quotaStatus,
         json:async()=>({status:quotaResult,startedAt:attemptStartedAt})};
       return {ok:true,status:200,json:async()=>frame};
@@ -50,6 +53,7 @@ function start({managed=true, enabled=true, file=false, available=true, panelRes
   return {calls,applied,body,frames:()=>frames,demos:()=>demos,disconnected:()=>disconnected,navigated:()=>navigated,
     refresh:()=>rows.click({target:{closest:()=>true}}), refreshStatus,
     closeDrawer:()=>drawerClose.close(),
+    selectConsumption:detail=>events['stellar-consumption-selection']({detail}), consumptionHistory,
     setManualQuotaAttempt(status, startedAt=attemptStartedAt) {
       frame.antigravityRefresh={status,startedAt};
     },
@@ -58,6 +62,19 @@ function start({managed=true, enabled=true, file=false, available=true, panelRes
     async tick(ms){const timer=timers.find(t=>!t.cleared&&t.ms===ms);assert.ok(timer,'timer '+ms);timer.cleared=true;timer.fn();await settle();}
   };
 }
+
+test('recent chart cancels the old request and only updates the selected Agent',async()=>{
+  const x=start();await settle();
+  const requests=()=>x.calls.filter(c=>c.url.startsWith('/wallpaper/consumption/recent/'));
+  assert.equal(requests().length,0);
+  x.selectConsumption('codex');x.selectConsumption('claude');await settle();
+  assert.deepEqual(requests().map(c=>c.url),['/wallpaper/consumption/recent/codex','/wallpaper/consumption/recent/claude']);
+  assert.equal(requests()[0].options.signal.aborted,true);
+  assert.deepEqual(x.consumptionHistory,['claude']);
+  await x.tick(5000);
+  x.selectConsumption(null);await x.tick(5000);
+  assert.equal(requests().length,2);
+});
 
 
 test('AGY quota refresh only posts on click and tracks the Host result in telemetry',async()=>{

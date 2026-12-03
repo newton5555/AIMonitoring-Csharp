@@ -112,7 +112,14 @@
     }
     return {generatedAt:frame.generatedAt,agents};
   }
-  const api = Object.freeze({adapt,formatTokens,exactTokens,providerIds,normalizeAgentSlots,changeAgentSlot});
+  function adaptRecentDays(days) {
+    if (!Array.isArray(days) || days.length !== 15 || !/^\d{4}-\d{2}-\d{2}$/.test(days[0]?.date ?? '')) return [];
+    const start = time(days[0].date);
+    // Treat calendar labels as UTC dates to avoid daylight-saving gaps in the browser.
+    if (start === null || days.some((day, index) => day?.date !== new Date(start + index * 86400000).toISOString().slice(0,10))) return [];
+    return days.map(day => ({date:day.date,totalTokens:nonnegative(day.totalTokens)}));
+  }
+  const api = Object.freeze({adapt,adaptRecentDays,formatTokens,exactTokens,providerIds,normalizeAgentSlots,changeAgentSlot});
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.STELLAR_TELEMETRY = api;
 })(typeof window === 'undefined' ? globalThis : window);

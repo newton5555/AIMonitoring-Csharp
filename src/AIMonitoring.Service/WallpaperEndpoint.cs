@@ -8,7 +8,7 @@ namespace AIMonitoring.Service;
 /// <summary>Fixed local asset allowlist plus short-lived, read-only browser sessions.
 /// The regular API never accepts these cookies. Refresh runs the fixed Antigravity quota query.</summary>
 public sealed class WallpaperEndpoint(LocalApiAccess access, SnapshotPublisher publisher, WallpaperPairing pairing, WallpaperSessionStore sessions, WallpaperRuntimeUiState ui,
-    AntigravityQuotaRefresh antigravity, ILogger<WallpaperEndpoint>? logger = null)
+    AntigravityQuotaRefresh antigravity, HistoryEndpoint history, ILogger<WallpaperEndpoint>? logger = null)
 {
     private int _telemetrySeen;
     private int _telemetryRejected;
@@ -88,10 +88,25 @@ public sealed class WallpaperEndpoint(LocalApiAccess access, SnapshotPublisher p
             await stream.CopyToAsync(res.Body, context.RequestAborted);
             return;
         }
-        if (path is not ("/wallpaper/session" or "/wallpaper/pair" or "/wallpaper/disconnect" or "/wallpaper/telemetry" or "/wallpaper/ui-state" or "/wallpaper/antigravity-quota/refresh"))
+        var historyProvider = path switch
+        {
+            "/wallpaper/consumption/recent/codex" => "codex",
+            "/wallpaper/consumption/recent/claude" => "claude",
+            "/wallpaper/consumption/recent/antigravity" => "antigravity",
+            _ => null
+        };
+        if (historyProvider is null && path is not ("/wallpaper/session" or "/wallpaper/pair" or "/wallpaper/disconnect" or "/wallpaper/telemetry" or "/wallpaper/ui-state" or "/wallpaper/antigravity-quota/refresh"))
         { res.StatusCode = 404; return; }
         if (req.QueryString.HasValue || req.Headers["X-Stellar-Client"].ToString() != "1")
         { res.StatusCode = 403; return; }
+        if (historyProvider is not null && HttpMethods.IsGet(req.Method))
+        {
+            if (!File.Exists(LocalStartup.LocalWallpaperOptIn) && !sessions.IsValid(req.Cookies[Cookie]))
+            { res.StatusCode = 401; return; }
+            var result = await history.ReadRecentForWallpaperAsync(context, historyProvider);
+            await result.ExecuteAsync(context);
+            return;
+        }
         if ((path is "/wallpaper/session" or "/wallpaper/pair") && HttpMethods.IsPost(req.Method))
         {
             if (req.Headers.Origin.ToString() != Origin) { res.StatusCode = 403; return; }

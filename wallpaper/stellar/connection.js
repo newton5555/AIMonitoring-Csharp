@@ -120,6 +120,32 @@
     return;
   }
   if (!onHostPage) return;
+  let historySelection;
+  async function readConsumptionHistory() {
+    const selection = historySelection;
+    if (!enabled() || !selection || selection.abort || Date.now() - selection.lastReadAt < 30000) return;
+    const abort = new AbortController();
+    selection.abort = abort;
+    selection.lastReadAt = Date.now();
+    const timer = setTimeout(() => abort.abort(), 4000);
+    let days = null;
+    try {
+      const response = await fetch('/wallpaper/consumption/recent/' + selection.provider, {credentials:'same-origin', cache:'no-store',
+        headers:{'X-Stellar-Client':'1'}, signal:abort.signal});
+      if (response.ok) days = await response.json();
+    } catch {
+      // The next eligible telemetry poll can fetch again.
+    } finally {
+      clearTimeout(timer);
+      selection.abort = null;
+    }
+    if (selection === historySelection && enabled()) window.STELLAR_BRIDGE?.applyConsumptionHistory(selection.provider, days);
+  }
+  window.addEventListener('stellar-consumption-selection', ({detail:provider}) => {
+    historySelection?.abort?.abort();
+    historySelection = ['codex','claude','antigravity'].includes(provider) ? {provider,lastReadAt:-Infinity,abort:null} : null;
+    readConsumptionHistory();
+  });
   let reportPoll = () => {};
   if (location.hash === '#input-debug') {
     const panel = document.createElement('output');
@@ -208,7 +234,10 @@
       window.STELLAR_BRIDGE?.applyMonitoringFrame(frame);
       const age = Date.now() - Date.parse(frame.generatedAt);
       const fresh = frame.protocolVersion === 1 && age >= -30000 && age <= window.STELLAR_SETTINGS.maxFrameAgeMs;
-      if (fresh) showQuotaAttempt(frame.antigravityRefresh);
+      if (fresh) {
+        showQuotaAttempt(frame.antigravityRefresh);
+        readConsumptionHistory();
+      }
       status(fresh
         ? '在线 · 数据更新于 ' + new Date(frame.generatedAt).toLocaleTimeString()
         : '在线 · 等待有效监控数据');

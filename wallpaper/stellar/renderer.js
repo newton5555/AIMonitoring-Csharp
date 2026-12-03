@@ -234,6 +234,9 @@
       const adapted = window.STELLAR_TELEMETRY?.adapt(frame, settings);
       return adapted ? applyBackendSnapshot(adapted) : false;
     },
+    applyConsumptionHistory(provider, days) {
+      if (provider === config.focusedId) renderConsumptionHistory(days, '暂无可用日统计');
+    },
     disconnect() {
       config.lastTelemetryAt = 0;
       config.lastGeneratedAt = -Infinity;
@@ -241,6 +244,7 @@
         todayTotalTokens:null, todayTokenScope:null, yesterdayTokens:null, monthToDateTokens:null, yearToDateTokens:null, accountRecentSevenTokens:null, accountLastReportedDate:null, recentRateNorm:null, activity:'unknown', fiveHourResetsAt:null,
         weeklyResetsAt:null, fiveHourRemainingMin:null, weeklyRemainingHours:null});
       renderSummaryRows(); updateAgentDetail();
+      renderConsumptionHistory(null, '连接本机后台后查看趋势');
     }
   };
 
@@ -1030,6 +1034,28 @@
     el.title = exactTokens(value);
     el.classList.toggle('metric-unknown', value === null);
   }
+  function renderConsumptionHistory(days, emptyText) {
+    const history = window.STELLAR_TELEMETRY.adaptRecentDays(days);
+    const chart = document.getElementById('consumptionChart');
+    const message = document.getElementById('consumptionTrendStatus');
+    chart.hidden = !history.some(day => day.totalTokens !== null);
+    message.hidden = !chart.hidden;
+    message.textContent = chart.hidden ? emptyText : '';
+    if (chart.hidden) { chart.replaceChildren(); return; }
+    chart.style.setProperty('--chart-days', history.length);
+    const max = Math.max(1, ...history.map(day => day.totalTokens ?? 0));
+    chart.innerHTML = history.map(({date,totalTokens}, index) => {
+      const day = index + 1;
+      const tick = day === 1 || day % 5 === 0;
+      const label = `${Number(date.slice(5,7))}/${Number(date.slice(8,10))}`;
+      const value = exactTokens(totalTokens) || '未知';
+      const height = totalTokens > 0 ? Math.round(totalTokens / max * 100) : 0;
+      const marker = totalTokens === null ? 'day-unknown' : totalTokens === 0 ? 'day-zero' : '';
+      return `<li class="${marker}" title="${date} · ${value}" aria-label="${date} · ${value}">
+        <span class="chart-track" aria-hidden="true"><i style="--bar-height:${height}%"></i></span>
+        <span aria-hidden="true">${tick ? label : ''}</span></li>`;
+    }).join('');
+  }
   const fmtMin = m => m == null ? '未知' : `${Math.floor(Math.round(m) / 60)}h ${String(Math.round(m) % 60).padStart(2, '0')}m`;
   const fmtHr  = h => h == null ? '未知' : `${Math.floor(Math.round(h) / 24)}d ${String(Math.round(h) % 24).padStart(2, '0')}h`;
   function getLifeClass(a) {
@@ -1102,10 +1128,14 @@
     renderSummaryRows();
     document.getElementById('agentDetail').scrollTop = 0;
     updateAgentDetail();
+    renderConsumptionHistory(null, location.protocol === 'file:' ? '连接本机后台后查看趋势' : '正在读取日统计…');
+    window.dispatchEvent(new CustomEvent('stellar-consumption-selection', {detail:id}));
   }
   function clearFocus() {
+    const selected = config.focusedId !== null;
     config.focusedId = null; config.hoverPart = 0;
     renderSummaryRows();
+    if (selected) window.dispatchEvent(new CustomEvent('stellar-consumption-selection', {detail:null}));
   }
   function updateAgentDetail() {
     if (!config.focusedId) return;

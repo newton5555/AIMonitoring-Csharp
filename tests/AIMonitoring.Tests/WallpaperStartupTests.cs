@@ -93,7 +93,7 @@ public sealed class WallpaperStartupTests : IDisposable
         var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
         var refresh = new AntigravityQuotaRefresh(query, clock, _ => Task.FromResult(online));
         var endpoint = new WallpaperEndpoint(new LocalApiAccess(key, null), null!, new WallpaperPairing(),
-            sessions, new WallpaperRuntimeUiState(), refresh);
+            sessions, new WallpaperRuntimeUiState(), refresh, null!);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
 
         DefaultHttpContext Request(string requestOrigin)

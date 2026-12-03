@@ -1,6 +1,6 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const {adapt}=require('./telemetry-adapter.js');
+const {adapt,adaptRecentDays}=require('./telemetry-adapter.js');
 const now=Date.parse('2026-12-01T00:00:00Z'), generatedAt=new Date(now).toISOString();
 const reset=new Date(now+3600000).toISOString();
 const window=(durationSeconds,remainingPercent,limitId='codex')=>({durationSeconds,remainingPercent,limitId,resetsAt:reset});
@@ -29,6 +29,15 @@ test('local token panel preserves recorded totals and only shows zero with compl
   assert.equal(metrics.monthToDateTokens,null);
   assert.equal(metrics.yearToDateTokens,null);
   assert.equal(metrics.weeklyTotalTokens,null);
+});
+test('recent chart accepts fifteen consecutive dates across the year boundary and keeps unknown distinct from zero',()=>{
+  const days=Array.from({length:15},(_,index)=>({
+    date:new Date(Date.UTC(2026,11,23+index)).toISOString().slice(0,10),
+    totalTokens:index===0 ? null : index===1 ? 0 : 40
+  }));
+  assert.deepEqual(adaptRecentDays(days),days);
+  assert.deepEqual(adaptRecentDays(days.slice(1)),[]);
+  assert.deepEqual(adaptRecentDays([days[1],...days.slice(1)]),[]);
 });
 test('ambiguous accounts require explicit selection',()=>{let f=fixture();f.quotas.push(source('codex','b'));assert.equal(adapt(f,{},now).agents.codex.weeklyRemainingPct,null);assert.equal(adapt(f,{quotaSelection:{codex:{sourceId:'a'}}},now).agents.codex.weeklyRemainingPct,0)});
 test('ambiguous limit buckets require explicit selection',()=>{let f=fixture();f.quotas[0].windows.push(window(604800,90,'other'));assert.equal(adapt(f,{},now).agents.codex.weeklyRemainingPct,null);assert.equal(adapt(f,{quotaSelection:{codex:{limitId:'other'}}},now).agents.codex.weeklyRemainingPct,90)});
