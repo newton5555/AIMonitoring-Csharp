@@ -152,6 +152,9 @@
       a.quotaPlan = typeof src.quotaPlan === 'string' ? src.quotaPlan.slice(0,100) : null;
       a.quotaSource = ['headless','current-cli','statusline','island-cache','desktop-global','desktop-cn'].includes(src.quotaSource) ? src.quotaSource : null;
       a.quotaObservedAt = stamp(src.quotaObservedAt);
+      a.historicalWeeklyRemainingPct = a.id === 'antigravity' ? number(src.historicalWeeklyRemainingPct,100) : null;
+      a.historicalFiveHourRemainingPct = a.id === 'antigravity' ? number(src.historicalFiveHourRemainingPct,100) : null;
+      a.historicalQuotaObservedAt = a.id === 'antigravity' ? stamp(src.historicalQuotaObservedAt) : null;
       a.quotaAccountVerified = typeof src.quotaAccountVerified === 'boolean' ? src.quotaAccountVerified : null;
       a.weeklyRemainingPct = a.id === 'qoder' ? null : number(src.weeklyRemainingPct, 100);
       if (a.id === 'qoder') {
@@ -264,7 +267,7 @@
     disconnect() {
       config.lastTelemetryAt = 0;
       config.lastGeneratedAt = -Infinity;
-      for (const a of AGENTS) Object.assign(a, {weeklyRemainingPct:null, fiveHourRemainingPct:null, quotaAccountVerified:null, quotaPlan:null, quotaSource:null, quotaObservedAt:null, quotaFailure:null, creditQuota:null, historicalCreditQuota:null, historicalCreditSource:null, creditQuotaStatus:null, creditQuotaObservedAt:null, weeklyTotalTokens:null, todayCredits:null, sevenDayCredits:null, yesterdayCredits:null, monthToDateCredits:null, yearToDateCredits:null, todayNonBillableCredits:null, sevenDayNonBillableCredits:null,
+      for (const a of AGENTS) Object.assign(a, {weeklyRemainingPct:null, fiveHourRemainingPct:null, quotaAccountVerified:null, quotaPlan:null, quotaSource:null, quotaObservedAt:null, quotaFailure:null, historicalWeeklyRemainingPct:null, historicalFiveHourRemainingPct:null, historicalQuotaObservedAt:null, creditQuota:null, historicalCreditQuota:null, historicalCreditSource:null, creditQuotaStatus:null, creditQuotaObservedAt:null, weeklyTotalTokens:null, todayCredits:null, sevenDayCredits:null, yesterdayCredits:null, monthToDateCredits:null, yearToDateCredits:null, todayNonBillableCredits:null, sevenDayNonBillableCredits:null,
         todayTotalTokens:null, todayTokenScope:null, yesterdayTokens:null, monthToDateTokens:null, yearToDateTokens:null, accountRecentSevenTokens:null, accountLastReportedDate:null, recentRateNorm:null, activity:'unknown', fiveHourResetsAt:null,
         weeklyResetsAt:null, fiveHourRemainingMin:null, weeklyRemainingHours:null});
       renderSummaryRows(); updateAgentDetail();
@@ -1141,8 +1144,10 @@
       row.classList.toggle('focused', selected);
       row.setAttribute('aria-expanded', String(selected));
       row.disabled = !config.showDetails;
-      const w = a.weeklyRemainingPct === null ? '未知' : Math.round(a.weeklyRemainingPct) + '%';
-      const f = a.fiveHourRemainingPct === null ? '未知' : Math.round(a.fiveHourRemainingPct) + '%';
+      const wp = a.weeklyRemainingPct ?? a.historicalWeeklyRemainingPct ?? null;
+      const fp = a.fiveHourRemainingPct ?? a.historicalFiveHourRemainingPct ?? null;
+      const w = wp === null ? '未知' : Math.round(wp) + '%';
+      const f = fp === null ? '未知' : Math.round(fp) + '%';
       const t = a.id === 'qoder' ? creditFmt(a.todayCredits) : fmtTokens(a.todayTotalTokens);
       const metrics = row.querySelectorAll('[data-part]');
       for (const [index, value, label] of [[0,w,'周剩余'],[1,f,'5h 剩余'],[2,t,'今日 Token']]) {
@@ -1153,6 +1158,13 @@
       for (const [index, percent] of [[0,a.weeklyRemainingPct],[1,a.fiveHourRemainingPct]]) {
         metrics[index].classList.toggle('quota-known', percent !== null);
         metrics[index].style.setProperty('--remaining', `${percent ?? 0}%`);
+        const historical = a.id === 'antigravity' && percent === null &&
+          (index === 0 ? a.historicalWeeklyRemainingPct : a.historicalFiveHourRemainingPct) != null;
+        metrics[index].classList.toggle('quota-historical', historical);
+        if (a.id !== 'qoder') metrics[index].title = historical && a.historicalQuotaObservedAt
+          ? '历史额度（非实时） · ' + new Date(a.historicalQuotaObservedAt).toLocaleString()
+          : a.quotaObservedAt ? '更新于 ' + new Date(a.quotaObservedAt).toLocaleString() : '';
+        if (historical) metrics[index].setAttribute('aria-label', metrics[index].getAttribute('aria-label') + '，历史额度，非实时');
       }
       const tokenScope = a.todayTokenScope === 'account' ? '账户今日 Token' : '本机今日 Token';
       if (a.id === 'qoder') metrics[2].setAttribute('aria-label', '今日可计费积分 ' + t);
@@ -1265,6 +1277,7 @@
     if (a.id === 'antigravity') {
       notes.push('Gemini 模型池');
       if (a.quotaPlan) notes.push(a.quotaPlan);
+      if (a.historicalQuotaObservedAt) notes.push('历史额度 · ' + new Date(a.historicalQuotaObservedAt).toLocaleString());
       if (a.quotaSource === 'island-cache') notes.push('AgentIsland 缓存');
       else if (a.quotaSource === 'headless') notes.push('实时查询快照');
       else if (a.quotaSource === 'statusline') notes.push('AGY 状态栏快照');
@@ -1548,8 +1561,20 @@
       (now - config.lastTelemetryAt > maxAge || now - config.lastGeneratedAt > maxAge);
     if (expired) { window.STELLAR_BRIDGE.disconnect(); return; }
     for (const a of AGENTS) {
-      if (a.fiveHourResetsAt && Date.parse(a.fiveHourResetsAt) <= now) { a.fiveHourResetsAt = null; a.fiveHourRemainingPct = null; }
-      if (a.weeklyResetsAt && Date.parse(a.weeklyResetsAt) <= now) { a.weeklyResetsAt = null; a.weeklyRemainingPct = null; }
+      if (a.fiveHourResetsAt && Date.parse(a.fiveHourResetsAt) <= now) {
+        if (a.id === 'antigravity' && a.quotaObservedAt) {
+          a.historicalFiveHourRemainingPct = a.fiveHourRemainingPct;
+          a.historicalQuotaObservedAt = a.quotaObservedAt;
+        }
+        a.fiveHourResetsAt = null; a.fiveHourRemainingPct = null;
+      }
+      if (a.weeklyResetsAt && Date.parse(a.weeklyResetsAt) <= now) {
+        if (a.id === 'antigravity' && a.quotaObservedAt) {
+          a.historicalWeeklyRemainingPct = a.weeklyRemainingPct;
+          a.historicalQuotaObservedAt = a.quotaObservedAt;
+        }
+        a.weeklyResetsAt = null; a.weeklyRemainingPct = null;
+      }
       a.fiveHourRemainingMin = a.fiveHourResetsAt ? (Date.parse(a.fiveHourResetsAt)-now)/60000 : null;
       a.weeklyRemainingHours = a.weeklyResetsAt ? (Date.parse(a.weeklyResetsAt)-now)/3600000 : null;
     }

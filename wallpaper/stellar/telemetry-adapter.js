@@ -92,6 +92,11 @@
       // The cache is only a recent fallback, never a second account or a
       // substitute for a valid live reply (including a live empty pool).
       if (provider === 'antigravity') {
+        const timed = sources.map(q=>time(q.health?.observedAt)).filter(t=>t!==null && t<=now);
+        if (timed.length && timed.length === sources.length) {
+          const latest = Math.max(...timed);
+          sources = sources.filter(q=>time(q.health?.observedAt)===latest);
+        }
         if (sources.some(q=>q.sourceId==='headless')) sources = sources.filter(q=>q.sourceId==='headless');
         else if (sources.some(q=>q.sourceId==='statusline')) sources = sources.filter(q=>q.sourceId==='statusline');
         else if (sources.some(q=>q.sourceId==='current-cli')) sources = sources.filter(q=>q.sourceId==='current-cli');
@@ -129,7 +134,25 @@
       }
       const [weeklyRemainingPct, weeklyResetsAt] = provider === 'qoder' ? [null,null] : choose(604800);
       const [fiveHourRemainingPct, fiveHourResetsAt] = provider === 'qoder' ? [null,null] : choose(18000);
-      const accountUsage = provider === 'codex' && sources.length === 1 && sources[0].accountVerified === true
+      // Historical AGY quota is deliberately separate from live star energy, reset and state.
+      const saved = frame.antigravityLastQuota;
+      const savedAt = time(saved?.health?.observedAt);
+      const current = sources.length === 1 ? sources[0] : null;
+      const historicalAgy = provider === 'antigravity' && settings.acceptUnboundAntigravityQuota === true &&
+        saved?.provider === 'antigravity' && ['headless','statusline','current-cli','island-cache'].includes(saved.sourceId) &&
+        (!selected?.sourceId || selected.sourceId === saved.sourceId) &&
+        savedAt !== null && savedAt <= now && Array.isArray(saved.windows) &&
+        (sources.length === 0 || (current?.sourceId === saved.sourceId && time(current.health?.observedAt) === savedAt))
+        ? saved : null;
+      function lastRemaining(duration) {
+        const same = historicalAgy?.windows.filter(w=>w?.limitId==='gemini' && w.durationSeconds===duration) ?? [];
+        return same.length === 1 ? pct(same[0].remainingPercent) : null;
+      }
+      const historicalWeeklyRemainingPct = weeklyRemainingPct === null ? lastRemaining(604800) : null;
+      const historicalFiveHourRemainingPct = fiveHourRemainingPct === null ? lastRemaining(18000) : null;
+      const historicalQuotaObservedAt = historicalWeeklyRemainingPct !== null || historicalFiveHourRemainingPct !== null
+        ? new Date(savedAt).toISOString() : null;
+      const accountUsage = provider === 'codex'  && sources.length === 1 && sources[0].accountVerified === true
         ? sources[0].accountTokenUsage : null;
       const localToday = nonnegative(stats?.today?.totalTokens);
       const completeCoverage = a?.coverage?.failedFiles === 0 && a.coverage.deferredFiles === 0 && stats?.consistentRead !== false;
@@ -143,6 +166,7 @@
       const useAccountToday = !(localToday > 0) && accountToday !== null;
       const displayToday = useAccountToday ? accountToday : (provider === 'codex' && localToday === 0 ? null : localToday);
       agents[provider] = {weeklyRemainingPct, weeklyResetsAt, fiveHourRemainingPct, fiveHourResetsAt,
+        historicalWeeklyRemainingPct, historicalFiveHourRemainingPct, historicalQuotaObservedAt,
         qoderEdition,
         creditQuota,
         historicalCreditQuota:historical ? normalizeCreditAccountQuota(historical.lastCreditQuota ?? historical.creditQuota, qoderEdition) : null,

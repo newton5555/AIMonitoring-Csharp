@@ -168,3 +168,35 @@ test('CN edition isolates local credits and both live and historical quota sourc
   a=adapt(f,settings,now).agents.qoder;assert.equal(a.todayCredits,null);assert.equal(a.quotaSource,'desktop-global');
   assert.equal(a.historicalCreditQuota,null);
 });
+
+test('AGY last quota persists after reset and failure but never drives live energy',()=>{
+  const f=fixture(), settings={acceptUnboundAntigravityQuota:true};
+  const observedAt=new Date(now-86400000).toISOString();
+  const saved={...source('antigravity','headless',false),health:{state:'stale',observedAt},windows:[
+    {...window(604800,74,'gemini'),resetsAt:observedAt},
+    {...window(18000,0,'gemini'),resetsAt:observedAt}]};
+  f.antigravityLastQuota=saved;
+  f.quotas=[{...saved,health:{state:'failed',observedAt}}];
+  let a=adapt(f,settings,now).agents.antigravity;
+  assert.equal(a.weeklyRemainingPct,null);
+  assert.equal(a.fiveHourRemainingPct,null);
+  assert.equal(a.weeklyResetsAt,null);
+  assert.equal(a.fiveHourResetsAt,null);
+  assert.equal(a.historicalWeeklyRemainingPct,74);
+  assert.equal(a.historicalFiveHourRemainingPct,0);
+  assert.equal(a.historicalQuotaObservedAt,observedAt);
+  assert.equal(adapt(f,{},now).agents.antigravity.historicalWeeklyRemainingPct,null);
+  f.quotas=[{...source('antigravity','statusline',false),health:{state:'fresh',observedAt:generatedAt},windows:[window(604800,88,'gemini')]}];
+  a=adapt(f,settings,now).agents.antigravity;
+  assert.equal(a.weeklyRemainingPct,88);
+  assert.equal(a.historicalFiveHourRemainingPct,null);
+});
+test('newer timed AGY passive capture replaces an older manual reply',()=>{
+  const f=fixture(), settings={acceptUnboundAntigravityQuota:true};
+  f.quotas=[
+    {...source('antigravity','headless',false),health:{state:'fresh',observedAt:new Date(now-120000).toISOString()},windows:[window(604800,74,'gemini')]},
+    {...source('antigravity','statusline',false),health:{state:'fresh',observedAt:generatedAt},windows:[window(604800,70,'gemini')]}];
+  const a=adapt(f,settings,now).agents.antigravity;
+  assert.equal(a.weeklyRemainingPct,70);
+  assert.equal(a.quotaSource,'statusline');
+});

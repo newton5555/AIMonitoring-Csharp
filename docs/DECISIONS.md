@@ -44,3 +44,6 @@ WinForms 托盘仅负责展示或隐藏壁纸设置抽屉。状态仅存于服�
 ### ADR-015（用户确认）：Qoder 国际版与多计量单位星团
 
 Qoder 使用独立原生 CLI 的只读 daemon 额度查询；登录过期由用户手动重新登录，禁止 Host 自动登录或弹窗，不引入 PAT/Node/Python 运行依赖。保留桌面日志为近期兜底。Credits 与 Token 独立持久化与统计，复用自然日边界及前端趋势面板。三槽默认外观保持不变，第四槽默认隐藏，当前四个 provider、最多六槽架构；四星波浪、五星椭圆环绕、六星六边形环绕，聚焦不重叠。仅国际版已验证；国内版和第三方图标公开分发许可仍是后续门槛。此决策不修改授权、发布或运行时设置归属。
+
+
+- 2026-12-03: AGY quota acquisition remains passive + explicitly requested /usage only. Persist the most recent valid Gemini quota observation beside the local usage database as .agy-quota-snapshot.json (original timestamp, source and windows only, no credentials). Newer passive data supersedes older manual captures. Restore the archive as historical data on startup; failed refreshes or expired reset windows never synthesize a new quota or drive live energy/limit state. Show last values dimmed with original timestamp. No scheduled CLI launch. Verified 186 C# and 42 JS tests; actual offline popup behavior is not induced.

@@ -1,6 +1,6 @@
 {
   "contentrating": "Everyone",
-  "description": "STELLAR · 本地 AI Agent 监控动态壁纸。支持 Codex、Claude Code、Antigravity 和 Qoder，四个独立槽位，架构上限六个。实时数据需启动 STELLAR Host。",
+  "description": "STELLAR 动态星图壁纸：展示 Codex、Claude Code、Antigravity 与 Qoder。本机演示无需 Host；实时数据需 Windows Host。下载与隐私：https://github.com/newton5555/AIMonitoring-Csharp/releases/tag/v0.0.2 · 官方名称与标识归各自所有者。",
   "file": "index.html",
   "general": {
     "properties": {
@@ -245,6 +245,6 @@
   },
   "title": "STELLAR — Agent Constellation",
   "type": "web",
-  "version": 1,
+  "version": 2,
   "preview": "preview.gif"
 }

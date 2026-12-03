@@ -1,8 +1,16 @@
 # AIMonitoring
 
-UI-independent .NET SDK and runtime for two separate domains: local AI agent activity and consumption, and subscription account quotas and balances.
+**STELLAR turns your desktop into a live constellation of your AI tools.** This animated Wallpaper Engine wallpaper visualizes local usage and available quota for Codex, Claude Code, Antigravity, and Qoder. Subscribe to the [STELLAR Workshop project](https://steamcommunity.com/workshop/browse/?appid=431960&searchtext=STELLAR+Agent+Constellation), then add the optional Windows Host for live local data.
 
-.NET 10 LTS target; CI also attempts .NET 11 SDK compatibility. Early alpha, not production-ready.
+![STELLAR animated wallpaper preview](wallpaper/stellar/preview.gif)
+
+**Get started:** [Subscribe on Steam Workshop](https://steamcommunity.com/workshop/browse/?appid=431960&searchtext=STELLAR+Agent+Constellation) · [Download STELLAR 0.0.2 for Windows](https://github.com/newton5555/AIMonitoring-Csharp/releases/tag/v0.0.2) · [Setup and release notes](docs/RELEASE-0.0.2.md)
+
+Without the Host, STELLAR shows its clearly labeled animated demo. With the Windows Host running, the wallpaper can show supported local usage and quota sources after connecting. Data stays on your computer: the Host listens on loopback, and provider credentials are not included in the wallpaper or sent to a remote STELLAR service.
+
+Official product names and marks, including Codex, Claude Code, Antigravity, and Qoder, belong to their respective owners. They are used to identify supported integrations; STELLAR is an independent community project and is not endorsed by those providers.
+
+The repository also contains a UI-independent .NET SDK and runtime for local AI activity, consumption, and subscription quota data. See [architecture and roadmap](docs/architecture.md).
 
 ```sh
 dotnet test AIMonitoring.slnx -c Release
@@ -15,7 +23,7 @@ AgentIsland-Csharp is a downstream consumer, not a dependency.
 
 ## STELLAR for Wallpaper Engine
 
-STELLAR runs as an animated wallpaper with a labeled offline demo. Its optional Windows x64 tray and local Host add live usage and quota data for Codex, Claude Code, and Antigravity. See the [0.0.1 release and setup notes](docs/RELEASE-0.0.1.md).
+The [Steam Workshop listing](https://steamcommunity.com/workshop/browse/?appid=431960&searchtext=STELLAR+Agent+Constellation) is the wallpaper entry point. This GitHub repository provides the optional Windows Host, updates, setup instructions, and source code. The Host is optional: the wallpaper remains animated in demo mode when the Host is not running. See [0.0.2 release and setup notes](docs/RELEASE-0.0.2.md).
 
 For versioning and automated builds, see [the release process](docs/RELEASING.md).
 

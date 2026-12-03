@@ -3,7 +3,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <Version>0.0.1</Version>
+    <Version>0.0.2</Version>
     <Authors>AIMonitoring contributors</Authors>
     <Description>UI-independent local AI monitoring contracts and runtime.</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>

@@ -93,13 +93,14 @@ public sealed record MonitoringFrame(int ProtocolVersion, DateTimeOffset Generat
     ImmutableArray<QuotaView> Quotas)
 {
     public AntigravityQuotaAttempt? AntigravityRefresh { get; init; }
+    public QuotaView? AntigravityLastQuota { get; init; }
 }
 
 /// <summary>Projects local snapshots into a bounded privacy-minimized API view. No project paths, session IDs,
 /// raw transcripts, executable paths or credentials. Quota accounts are not attached to local token totals.</summary>
 public sealed class SnapshotPublisher(IMonitoringReader reader, ConsumptionStatistics statistics,
     LocalMonitoringOptions options, TimeProvider clock, ILogger<SnapshotPublisher>? logger = null,
-    AntigravityQuotaRefresh? antigravity = null) : BackgroundService
+    AntigravityQuotaRefresh? antigravity = null, AntigravityQuotaArchive? agyArchive = null) : BackgroundService
 {
     private MonitoringFrame? _latest;
     public MonitoringFrame? Latest => Volatile.Read(ref _latest);
@@ -190,6 +191,10 @@ public sealed class SnapshotPublisher(IMonitoringReader reader, ConsumptionStati
         var quotas = ImmutableArray.CreateBuilder<QuotaView>();
         if (antigravity?.Latest is { } manual && !snapshots.Any(s => s.Key == manual.Key))
             snapshots = snapshots.Add(manual);
+        if (options.Agents.IsEnabled("antigravity") && agyArchive is not null)
+            foreach (var candidate in snapshots.Where(s => s.Key.Provider == "antigravity" &&
+                s.Key.Domain == MonitoringDomain.Subscription).OrderByDescending(s => s.LastSuccess?.ObservedAt))
+                agyArchive.Remember(candidate, now);
         foreach (var snapshot in snapshots.Where(s => s.Key.Domain == MonitoringDomain.Subscription))
         {
             var q = snapshot.LastSuccess as SubscriptionObservation;
@@ -205,6 +210,10 @@ public sealed class SnapshotPublisher(IMonitoringReader reader, ConsumptionStati
             var maxAge = snapshot.Key.Provider is "claude" or "antigravity" or "qoder" ? TimeSpan.FromMinutes(10) :
                 TimeSpan.FromSeconds((account?.IntervalSeconds ?? 300) * 2);
             var health = Health(snapshot, now, maxAge);
+            if (snapshot.Key.Provider == "antigravity" && snapshot.Key.Subject == "headless" &&
+                manualAttempt is { Status: not ("pending" or "updated") } failed &&
+                q is not null && failed.StartedAt >= q.ObservedAt && health.State == "fresh")
+                health = health with { State = "stale" };
             if (health.State == "fresh" && q is not null && q.Quotas.Length > 0 &&
                 q.Quotas.All(w => w.ResetsAt is { } reset && reset <= now))
                 health = health with { State = "stale" };
@@ -243,7 +252,12 @@ public sealed class SnapshotPublisher(IMonitoringReader reader, ConsumptionStati
                     : null
             });
         }
-        return new(1, now, agents.ToImmutable(), quotas.ToImmutable()) { AntigravityRefresh = manualAttempt };
+        QuotaView? lastAgy = null;
+        if (options.Agents.IsEnabled("antigravity") && agyArchive?.Latest is { } last && last.ObservedAt <= now)
+            lastAgy = new("antigravity", last.SourceId, false, new("stale", last.ObservedAt, null, null, 0),
+                null, last.Windows.Select(QuotaWindowView.From).ToImmutableArray(), null, null, null);
+        return new(1, now, agents.ToImmutable(), quotas.ToImmutable())
+        { AntigravityRefresh = manualAttempt, AntigravityLastQuota = lastAgy };
     }
 
     private static SourceHealth Health(SourceSnapshot? snapshot, DateTimeOffset now, TimeSpan maxAge)

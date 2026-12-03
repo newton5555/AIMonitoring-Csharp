@@ -1,0 +1,117 @@
+using System.Collections.Immutable;
+using AIMonitoring.Core;
+using AIMonitoring.Service;
+using Microsoft.Extensions.Time.Testing;
+using Xunit;
+
+namespace AIMonitoring.Tests;
+
+public sealed class AntigravityQuotaArchiveTests : IDisposable
+{
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "agy-archive-" + Guid.NewGuid().ToString("N"));
+
+    [Fact]
+    public void ReloadPreservesOriginalTimeAndValuesAfterReset()
+    {
+        var at = DateTimeOffset.Parse("2026-12-03T00:00:00Z");
+        var clock = new FakeTimeProvider(at);
+        var path = Path.Combine(_dir, "quota.json");
+        var archive = new AntigravityQuotaArchive(path, clock);
+        archive.Remember(Snapshot(at, "headless", 25, 100), at);
+        Assert.True(File.Exists(path));
+        clock.Advance(TimeSpan.FromDays(2));
+        var restored = new AntigravityQuotaArchive(path, clock);
+        Assert.Equal(at, restored.Latest?.ObservedAt);
+        Assert.Equal(25d, restored.Latest?.Windows[0].UsedPercent);
+        Assert.Equal(100d, restored.Latest?.Windows[1].UsedPercent);
+        Assert.Equal(at.AddHours(1), restored.Latest?.Windows[1].ResetsAt);
+        Assert.Equal("headless", restored.Latest?.SourceId);
+    }
+
+    [Fact]
+    public void NewerPassiveCaptureWinsButOldFailuresCannotEraseIt()
+    {
+        var at = DateTimeOffset.Parse("2026-12-03T00:00:00Z");
+        var clock = new FakeTimeProvider(at);
+        var path = Path.Combine(_dir, "quota.json");
+        var archive = new AntigravityQuotaArchive(path, clock);
+        archive.Remember(Snapshot(at, "headless", 25, 50), at);
+        clock.Advance(TimeSpan.FromMinutes(2));
+        var now = clock.GetUtcNow();
+        archive.Remember(Snapshot(now, "statusline", 40, 60), now);
+        archive.Remember(Snapshot(at, "headless", 25, 50), now);
+        archive.Remember(Snapshot(now.AddSeconds(1), "headless", 1, 1), now);
+        archive.Remember(Snapshot(now, "headless", 1, 1) with { Error = "offline" }, now);
+        Assert.Equal("statusline", archive.Latest?.SourceId);
+        Assert.Equal(now, archive.Latest?.ObservedAt);
+        Assert.Equal(40d, archive.Latest?.Windows[0].UsedPercent);
+        var restored = new AntigravityQuotaArchive(path, clock);
+        Assert.Equal("statusline", restored.Latest?.SourceId);
+        Assert.Equal(60d, restored.Latest?.Windows[1].UsedPercent);
+    }
+
+    [Fact]
+    public void CorruptOrUntrustedFilesDoNotBecomeQuotas()
+    {
+        Directory.CreateDirectory(_dir);
+        var path = Path.Combine(_dir, "quota.json");
+        File.WriteAllText(path, "{not-json");
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        Assert.Null(new AntigravityQuotaArchive(path, clock).Latest);
+        File.WriteAllText(path, new string('x', 20000));
+        Assert.Null(new AntigravityQuotaArchive(path, clock).Latest);
+    }
+
+    [Fact]
+    public async Task ManualOfflineAttemptDoesNotLaunchCliOrEraseArchive()
+    {
+        var at = DateTimeOffset.Parse("2026-12-03T00:00:00Z");
+        var clock = new FakeTimeProvider(at);
+        var path = Path.Combine(_dir, "quota.json");
+        var archive = new AntigravityQuotaArchive(path, clock);
+        var query = new FakeQuery(clock);
+        bool online = true;
+        var refresh = new AntigravityQuotaRefresh(query, clock, _ => Task.FromResult(online), archive: archive);
+        Assert.Null(refresh.Attempt);
+        Assert.Equal(0, query.Calls);
+        refresh.BeginRefresh();
+        await Wait();
+        Assert.Equal("updated", refresh.Attempt?.Status);
+        Assert.Equal(1, query.Calls);
+        Assert.True(File.Exists(path));
+        clock.Advance(TimeSpan.FromMinutes(11));
+        online = false;
+        refresh.BeginRefresh();
+        await Wait();
+        Assert.Equal("offline", refresh.Attempt?.Status);
+        Assert.Equal(1, query.Calls);
+        Assert.Equal(at, new AntigravityQuotaArchive(path, clock).Latest?.ObservedAt);
+
+        async Task Wait()
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            while (refresh.Attempt?.Status == "pending") await Task.Delay(10, timeout.Token);
+        }
+    }
+
+    private static SourceSnapshot Snapshot(DateTimeOffset at, string source, double weekly, double five) =>
+        new(new(MonitoringDomain.Subscription, "antigravity", source),
+            new SubscriptionObservation(at, null,
+                ImmutableArray.Create(
+                    new QuotaWindow("Gemini weekly", weekly, at.AddHours(3)) { LimitId = "gemini", Duration = TimeSpan.FromDays(7) },
+                    new QuotaWindow("Gemini 5h", five, at.AddHours(1)) { LimitId = "gemini", Duration = TimeSpan.FromHours(5) }),
+                null, null), at, null, 1);
+
+    private sealed class FakeQuery(TimeProvider clock) : IMonitoringSource
+    {
+        public int Calls { get; private set; }
+        public SourceKey Key => new(MonitoringDomain.Subscription, "antigravity", "headless");
+        public TimeSpan Interval => TimeSpan.FromMinutes(3);
+        public ValueTask<Observation> CollectAsync(CancellationToken cancellationToken)
+        {
+            Calls++;
+            return ValueTask.FromResult(Snapshot(clock.GetUtcNow(), "headless", 25, 50).LastSuccess!);
+        }
+    }
+    public void Dispose() { if (Directory.Exists(_dir)) Directory.Delete(_dir, true); }
+}

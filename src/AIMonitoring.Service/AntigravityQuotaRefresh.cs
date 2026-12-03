@@ -8,7 +8,7 @@ public sealed record AntigravityQuotaAttempt(DateTimeOffset StartedAt, string St
 /// <summary>Runs one explicit quota query. This service is never registered as a scheduled monitoring source.</summary>
 public sealed class AntigravityQuotaRefresh(IMonitoringSource query, TimeProvider clock,
     Func<CancellationToken, Task<bool>> canReachProvider, bool enabled = true,
-    CancellationToken applicationStopping = default, ILogger<AntigravityQuotaRefresh>? logger = null)
+    CancellationToken applicationStopping = default, ILogger<AntigravityQuotaRefresh>? logger = null, AntigravityQuotaArchive? archive = null)
 {
     private static readonly HttpClient Connectivity = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
     {
@@ -49,7 +49,9 @@ public sealed class AntigravityQuotaRefresh(IMonitoringSource query, TimeProvide
             else if (await query.CollectAsync(applicationStopping) is SubscriptionObservation quota &&
                 quota.Quotas.Any(w => w.UsedPercent is not null))
             {
-                Volatile.Write(ref _latest, new(query.Key, quota, attempt.StartedAt, null, (Latest?.Version ?? 0) + 1));
+                var snapshot = new SourceSnapshot(query.Key, quota, attempt.StartedAt, null, (Latest?.Version ?? 0) + 1);
+                archive?.Remember(snapshot, clock.GetUtcNow());
+                Volatile.Write(ref _latest, snapshot);
                 status = "updated";
             }
             else status = "no-quota";

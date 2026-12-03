@@ -1,5 +1,12 @@
 # STELLAR 当前开发进度
 
+## 2026-12-03：0.0.2 发布候选
+
+- Qoder Global 与 CN 已合入 GitHub `main`（`231126e`）。本地工作区中的 AGY 最近有效额度快照归档、过期后历史展示及相关测试纳入 0.0.2 候选，避免历史值驱动实时能量状态。
+- 用户确认：当前私有 Workshop 项目订阅后在 Wallpaper Engine 中可用，视为实际使用验证；0.0.2 宣传可介绍已实测能力。
+- 0.0.2 候选包含 GitHub 首页 GIF 与订阅/下载入口、发布说明、Workshop 元数据及双向引导。Workshop 预览使用录制动态预览；工坊简介指向 GitHub v0.0.2 Release。
+- 本轮验证：C# 186/186、壁纸 JS 42/42、Git 差异检查通过；Windows x64 ZIP 与 Workshop ZIP 已本地生成并检查清单。此处不代表已推送或公开发布。
+
 ## 2026-12-03 AGY 额度回归
 
 - 主分支 `ef730bc` 关闭了 Host 的 Antigravity CLI 自动查询，避免后台拉起登录。Token 用量仍从本地记录读取。

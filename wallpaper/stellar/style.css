@@ -341,3 +341,6 @@ body[data-wallpaper-engine='true'] .browser-preview-hint { display: none; }
 .drawer .seg-btn { padding: 5px 4px; font-size: 10.5px; }
 .drawer .agent-slots { gap: 5px; }
 .drawer .slot-hint { font-size: 10.5px; line-height: 1.35; }
+
+/* Last recorded AGY quota, not a live capacity indication. */
+.agent-line strong.quota-historical { opacity: .58; }

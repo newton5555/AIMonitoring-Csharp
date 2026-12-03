@@ -70,13 +70,16 @@ try
     ServiceLogging.Configure(builder.Logging);
     builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
     builder.Services.AddAIMonitoringLocalMonitoring(options);
+    builder.Services.AddSingleton(sp => new AntigravityQuotaArchive(
+        options.Agents.IsEnabled("antigravity") ? options.Agents.DatabasePath + ".agy-quota-snapshot.json" : null,
+        sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<AntigravityQuotaArchive>>()));
     builder.Services.AddSingleton(sp =>
     {
         var clock = sp.GetRequiredService<TimeProvider>();
         return new AntigravityQuotaRefresh(new GeminiHeadlessQuotaSource(null, clock), clock,
             AntigravityQuotaRefresh.CanReachProviderAsync, options.Agents.IsEnabled("antigravity"),
             sp.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping,
-            sp.GetRequiredService<ILogger<AntigravityQuotaRefresh>>());
+            sp.GetRequiredService<ILogger<AntigravityQuotaRefresh>>(), sp.GetRequiredService<AntigravityQuotaArchive>());
     });
     builder.Services.AddSingleton<SnapshotPublisher>();
     builder.Services.AddHostedService(sp => sp.GetRequiredService<SnapshotPublisher>());
