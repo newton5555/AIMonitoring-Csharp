@@ -1168,7 +1168,7 @@
       }
       const tokenScope = a.todayTokenScope === 'account' ? '账户今日 Token' : '本机今日 Token';
       if (a.id === 'qoder') metrics[2].setAttribute('aria-label', '今日可计费积分 ' + t);
-      metrics[2].title = a.id === 'qoder' ? '本地可计费 Credits (非账户实扣)' : `${tokenScope} · ${exactTokens(a.todayTotalTokens)}`;
+      metrics[2].title = a.id === 'qoder' ? '本机今日积分' : `${tokenScope} · ${exactTokens(a.todayTotalTokens)}`;
       if (a.id === 'qoder') {
         const remaining = a.creditQuota?.remainingPercent ?? null;
         metrics[0].textContent = remaining === null ? '未知' : Math.round(remaining)+'%';
@@ -1232,7 +1232,7 @@
       }
     }
     const detailGrid = document.getElementById('agentDetailGrid');
-    detailGrid.querySelector('[data-part="4"] dt').textContent = qoder ? '本机近7日可计费 Credits' : '本机近7日 Token';
+    detailGrid.querySelector('[data-part="4"] dt').textContent = qoder ? '本机近7日积分' : '本机近7日 Token';
     detailGrid.querySelector('[data-part="5"]').hidden = qoder;
     detailGrid.querySelector('[data-part="6"]').hidden = qoder;
     detailGrid.querySelectorAll('[data-qoder-only]').forEach(el=>el.hidden=!qoder);
@@ -1253,26 +1253,24 @@
       total.textContent = creditFmt(a.sevenDayCredits);
       total.classList.toggle('metric-unknown', a.sevenDayCredits == null);
       total.title = '本地日志记录，非账户实扣';
-      notes.push(a.qoderEdition === 'cn' ? '国内版（CN）' : '国际版（Global）');
+      notes.push(a.qoderEdition === 'cn' ? '国内版' : '国际版');
       const failure = {
-        'cli-not-installed':'未安装 Qoder CLI',
-        'authorization-required':'Qoder CLI 未登录，请手动登录',
-        'authorization-expired':'Qoder CLI 登录已过期，请手动重新登录',
-        'cli-version-unsupported':'Qoder CLI 协议不兼容',
-        'cli-query-capability-unavailable':'CLI 查询能力不可用，请检查登录状态',
-        'cli-query-failed':'CLI 额度查询失败'
+        'cli-not-installed':'CLI 未安装',
+        'authorization-required':'CLI 未登录',
+        'authorization-expired':'CLI 登录过期',
+        'cli-version-unsupported':'CLI 版本不兼容',
+        'cli-query-capability-unavailable':'CLI 查询不可用',
+        'cli-query-failed':'CLI 查询失败'
       }[a.quotaFailure];
       if (failure) notes.push(failure);
       if (a.creditQuota) {
-        notes.push((a.quotaSource === 'current-cli' ? 'CLI 实时查询' : '桌面端额度快照') + ' · 账户未绑定');
+        notes.push((a.quotaSource === 'current-cli' ? 'CLI 实时' : '桌面端快照') + ' · 未绑定');
         if (a.creditQuota.plan) notes.push(a.creditQuota.plan);
       } else {
-        notes.push(a.creditQuotaStatus === 'stale' ? '额度快照已过期' : '额度暂不可用');
-        if (a.creditQuotaObservedAt) notes.push('最后记录 '+new Date(a.creditQuotaObservedAt).toLocaleString());
-        if (a.historicalCreditQuota) notes.push((a.historicalCreditSource === 'current-cli' ? 'CLI' : '桌面端') + ' 历史积分余额，仅供参考');
+        notes.push(a.creditQuotaStatus === 'stale' ? '额度已过期' : '额度不可用');
       }
-      if (a.todayNonBillableCredits != null) notes.push('今日非计费 '+creditFmt(a.todayNonBillableCredits));
-      if (a.sevenDayNonBillableCredits != null) notes.push('7日非计费 '+creditFmt(a.sevenDayNonBillableCredits));
+      if ((a.todayNonBillableCredits ?? 0) > 0 || (a.sevenDayNonBillableCredits ?? 0) > 0)
+        notes.push('非计费 今 '+creditFmt(a.todayNonBillableCredits)+' · 7日 '+creditFmt(a.sevenDayNonBillableCredits));
     }
     if (a.id === 'antigravity') {
       notes.push('Gemini 模型池');
