@@ -1,10 +1,17 @@
 # AIMonitoring
 
-**STELLAR turns your desktop into a live constellation of your AI tools.** This animated Wallpaper Engine wallpaper visualizes local usage and available quota for Codex, Claude Code, Antigravity, and Qoder. Subscribe to the [STELLAR Workshop project](https://steamcommunity.com/sharedfiles/filedetails/?id=3849464598), then add the optional Windows Host for live local data.
+[English](README.md) · [简体中文](README.zh-CN.md)
+
+**STELLAR turns your desktop into a live constellation of your AI tools.** This animated Wallpaper Engine wallpaper visualizes local activity and available quota for Codex, Claude Code, Antigravity, and Qoder.
 
 ![STELLAR animated wallpaper preview](wallpaper/stellar/preview.gif)
 
-**Get started:** [Subscribe on Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3849464598) · [Download STELLAR 0.0.2 for Windows](https://github.com/newton5555/AIMonitoring-Csharp/releases/tag/v0.0.2) · [Setup and release notes](docs/RELEASE-0.0.2.md)
+*Six-second, full-desktop preview at 960 × 540. The local usage panel is hidden in this public capture.*
+
+- **Wallpaper:** [Subscribe on Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3849464598)
+- **Windows Host and updates:** [Download STELLAR 0.0.2](https://github.com/newton5555/AIMonitoring-Csharp/releases/tag/v0.0.2) · [Setup and release notes](docs/RELEASE-0.0.2.md)
+
+Steam Workshop provides the animated wallpaper; this GitHub project provides the optional Windows Host, setup guide, updates, and source code. Use both together for live local data, or subscribe to the wallpaper alone to see its labeled demo animation.
 
 **Workshop review:** New or updated Web wallpapers may be temporarily hidden and marked incompatible while Steam's anti-spam check runs. This status alone does not mean the wallpaper package is broken. Wallpaper Engine says to wait for the check to clear; do not delete and re-upload the item. See the [official troubleshooting note](https://help.wallpaperengine.io/en/interface/exclude.html).
 
