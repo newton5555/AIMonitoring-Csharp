@@ -2,6 +2,6 @@
   <PropertyGroup><IsPackable>false</IsPackable></PropertyGroup>
   <ItemGroup><ProjectReference Include="../AIMonitoring.Sdk/AIMonitoring.Sdk.csproj" /></ItemGroup>
   <ItemGroup>
-    <EmbeddedResource Include="../../wallpaper/stellar/*.html;../../wallpaper/stellar/*.css;../../wallpaper/stellar/*.js;../../wallpaper/stellar/qoder-dark.png" LogicalName="Stellar.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../../wallpaper/stellar/*.html;../../wallpaper/stellar/*.css;../../wallpaper/stellar/*.js;../../wallpaper/stellar/qoder-mark-transparent.png" LogicalName="Stellar.%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

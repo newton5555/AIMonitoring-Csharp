@@ -1031,7 +1031,7 @@
     if (a.id === 'qoder') {
       svg.classList.add('emblem-qoder');
       const logo = document.createElementNS('http://www.w3.org/2000/svg', 'image');
-      logo.setAttribute('href', 'qoder-dark.png');
+      logo.setAttribute('href', 'qoder-mark-transparent.png');
       logo.setAttribute('width', '64');
       logo.setAttribute('height', '64');
       logo.setAttribute('preserveAspectRatio', 'xMidYMid meet');

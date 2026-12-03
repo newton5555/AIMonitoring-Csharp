@@ -19,7 +19,7 @@ $runtimeFiles = @(
     'wallpaper-config.js'
     'telemetry-adapter.js'
     'renderer.js'
-    'qoder-dark.png'
+    'qoder-mark-transparent.png'
     'connection.js'
 )
 $inputs = @($runtimeFiles | ForEach-Object { Join-Path $source $_ })

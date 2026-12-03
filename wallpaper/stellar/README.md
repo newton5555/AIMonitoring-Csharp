@@ -49,4 +49,4 @@ Wallpaper Engine owns the persistent per-wallpaper user properties. The tray's S
 
 Qoder international CLI local usage is opt-in through the Host's agents.qoderHome setting. It uses local billable Credits, not Token estimates or authoritative subscription deductions. Weekly and 5h quotas are not applicable; missing account quota remains unknown.
 
-The Qoder emblem uses the official Qoder dark-theme image from the desktop installation. The third-party mark retains its original colors and ownership; verify redistribution permission before public release.
+The Qoder emblem uses a transparent mark derived from the official Qoder dark-theme image in the desktop installation. The third-party mark retains its original colors and ownership; verify redistribution permission before public release.
