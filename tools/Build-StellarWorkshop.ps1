@@ -19,6 +19,7 @@ $runtimeFiles = @(
     'wallpaper-config.js'
     'telemetry-adapter.js'
     'renderer.js'
+    'qoder-mark-transparent.png'
     'connection.js'
 )
 $inputs = @($runtimeFiles | ForEach-Object { Join-Path $source $_ })
@@ -43,7 +44,7 @@ foreach ($inputPath in $inputs) {
 }
 $version = ([xml](Get-Content (Join-Path $repoRoot 'Directory.Build.props') -Raw)).Project.PropertyGroup.Version
 $manifest = Join-Path $output 'project.json'
-$project = Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json
+$project = [IO.File]::ReadAllText($manifest) | ConvertFrom-Json
 $project.description += " · STELLAR $version"
 [IO.File]::WriteAllText($manifest, ($project | ConvertTo-Json -Depth 32))
 [IO.File]::WriteAllText((Join-Path $output 'index.html'), $workshopHtml)

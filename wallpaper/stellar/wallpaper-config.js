@@ -2,7 +2,9 @@
  * Wallpaper Engine custom properties override the corresponding visual defaults.
  * Connection is managed by the local service. Never put credentials in distributed assets. */
 window.STELLAR_SETTINGS = Object.freeze({
-  agentSlots: ['codex','claude','antigravity'],
+  agentSlots: ['codex','claude','antigravity','none'],
+  dailyCreditCeiling: 500,
+  weeklyCreditCeiling: 3500,
   starScale: 1.0,
   offsetY: 0,
   particleDensity: 0.8,
@@ -20,5 +22,7 @@ window.STELLAR_SETTINGS = Object.freeze({
   // A configured local Claude statusline is opt-in; display live-only data with an unverified-account label.
   acceptUnboundClaudeQuota: true,
   // AGY Gemini pool only; native current CLI or recent Island cache, live-only, unbound.
-  acceptUnboundAntigravityQuota: true
+  acceptUnboundAntigravityQuota: true,
+  // Qoder current CLI is live-only; allow recent unbound desktop fallback.
+  acceptUnboundQoderQuota: true
 });

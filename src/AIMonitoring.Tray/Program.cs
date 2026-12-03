@@ -58,6 +58,7 @@ internal sealed class TrayContext : ApplicationContext
             () => Open(BaseUrl + "/wallpaper/#preview"),
             async () => await ToggleSettingsPanelAsync(),
             async () => await ShowConnectionSettingsAsync(),
+            ShowAgentSettings,
             () => { StopChild(); StartChild(); },
             ToggleStartup,
             () =>
@@ -319,6 +320,41 @@ internal sealed class TrayContext : ApplicationContext
             if (!_closing && _child == child && !_drawerChanging && revision == _drawerRevision)
                 _popup.SetSettingsPanelState(_drawerVisible, false);
         }
+    }
+
+    private void ShowAgentSettings()
+    {
+        if (_closing || _pairing) return;
+        try
+        {
+            var selected = AIMonitoring.Configuration.QoderEditionPreference.Read(State);
+            if (selected is null)
+            {
+                var path = Path.Combine(State, "monitoring.local.json");
+                if (File.Exists(path))
+                {
+                    using var stream = File.OpenRead(path);
+                    if (stream.Length > 1024 * 1024) throw new InvalidDataException("Invalid configuration size.");
+                    using var document = System.Text.Json.JsonDocument.Parse(stream);
+                    var agents = document.RootElement.EnumerateObject().LastOrDefault(p =>
+                        p.Name.Equals("agents", StringComparison.OrdinalIgnoreCase)).Value;
+                    if (agents.ValueKind == System.Text.Json.JsonValueKind.Object)
+                    {
+                        var value = agents.EnumerateObject().LastOrDefault(p =>
+                            p.Name.Equals("qoderEdition", StringComparison.OrdinalIgnoreCase)).Value;
+                        if (value.ValueKind == System.Text.Json.JsonValueKind.String) selected = value.GetString();
+                    }
+                }
+            }
+            if (!AIMonitoring.Configuration.QoderEditionPreference.IsValid(selected))
+                selected = AIMonitoring.Configuration.QoderEditionPreference.Global;
+            using var dialog = new QoderEditionDialog(selected!);
+            if (dialog.ShowDialog() != DialogResult.OK || _closing) return;
+            AIMonitoring.Configuration.QoderEditionPreference.Save(State, dialog.Edition);
+            StopChild();
+            StartChild();
+        }
+        catch (Exception) { if (!_closing) Show("无法保存或应用 Agent 监控设置，请检查后台及本地配置。"); }
     }
 
     private async Task ShowConnectionSettingsAsync()

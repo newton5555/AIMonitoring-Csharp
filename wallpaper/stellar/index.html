@@ -7,7 +7,7 @@
   <div class="agent-panels">
     <section class="agent-card" id="agentCard" aria-label="Agent 监控" hidden>
       <p class="demo-badge" hidden>离线演示 · 示例数据</p>
-      <div class="summary-head"><span>Agent</span><span>周剩余</span><span>5h 剩余</span><span>今日 Token</span></div>
+      <div class="summary-head"><span>Agent</span><span>周剩余</span><span>5h 剩余</span><span>今日消耗</span></div>
       <div class="agent-rows" id="agentSummaryRows"></div>
       <section class="agent-detail" id="agentDetail" aria-label="Agent 详情" hidden>
         <dl class="agent-detail-grid" id="agentDetailGrid">
@@ -15,6 +15,10 @@
           <div><dt>运行状态</dt><dd id="pState">未知</dd></div>
           <div data-part="6"><dt>周额度重置</dt><dd id="pWeeklyReset">未知</dd></div>
           <div data-part="5"><dt>5h 额度重置</dt><dd id="pFiveHReset">未知</dd></div>
+          <div data-qoder-only hidden><dt>套餐积分余额</dt><dd id="pQoderIncluded">未知</dd></div>
+          <div data-qoder-only hidden><dt>额外积分包</dt><dd id="pQoderAddOn">未知</dd></div>
+          <div data-qoder-only hidden><dt>组织积分</dt><dd id="pQoderOrg">未知</dd></div>
+          <div data-qoder-only hidden><dt>套餐到期</dt><dd id="pQoderExpiry">未知</dd></div>
         </dl>
         <footer class="agent-detail-footer">
           <div class="agent-detail-meta">
@@ -59,7 +63,7 @@
     </div>
     <a href="http://127.0.0.1:18765/wallpaper/setup" class="chip-btn" data-host-pair hidden>打开本机配对页</a>
     <h3>Agent 槽位</h3>
-    <div class="agent-slots"><label><span>槽位 1</span><select id="agentSlot1" aria-label="Agent 槽位 1"><option value="none">不显示</option><option value="codex">Codex</option><option value="claude">Claude Code</option><option value="antigravity">Antigravity</option></select></label><label><span>槽位 2</span><select id="agentSlot2" aria-label="Agent 槽位 2"><option value="none">不显示</option><option value="codex">Codex</option><option value="claude">Claude Code</option><option value="antigravity">Antigravity</option></select></label><label><span>槽位 3</span><select id="agentSlot3" aria-label="Agent 槽位 3"><option value="none">不显示</option><option value="codex">Codex</option><option value="claude">Claude Code</option><option value="antigravity">Antigravity</option></select></label></div>
+    <div class="agent-slots"><label><span>槽位 1</span><select id="agentSlot1" aria-label="Agent 槽位 1"><option value="none">不显示</option><option value="codex">Codex</option><option value="claude">Claude Code</option><option value="antigravity">Antigravity</option><option value="qoder">Qoder</option></select></label><label><span>槽位 2</span><select id="agentSlot2" aria-label="Agent 槽位 2"><option value="none">不显示</option><option value="codex">Codex</option><option value="claude">Claude Code</option><option value="antigravity">Antigravity</option><option value="qoder">Qoder</option></select></label><label><span>槽位 3</span><select id="agentSlot3" aria-label="Agent 槽位 3"><option value="none">不显示</option><option value="codex">Codex</option><option value="claude">Claude Code</option><option value="antigravity">Antigravity</option><option value="qoder">Qoder</option></select></label><label><span>槽位 4</span><select id="agentSlot4" aria-label="Agent 槽位 4"><option value="none">不显示</option><option value="codex">Codex</option><option value="claude">Claude Code</option><option value="antigravity">Antigravity</option><option value="qoder">Qoder</option></select></label></div>
     <p class="slot-hint">每个槽位独立选择，可不显示。已显示的 Agent 自动排列；点击空白处返回全局。</p>
     <h3>构图与缩放</h3>
     <div class="ctrl">

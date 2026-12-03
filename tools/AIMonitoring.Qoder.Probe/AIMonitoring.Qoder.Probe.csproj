@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><IsPackable>false</IsPackable></PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/AIMonitoring.Subscriptions.Qoder/AIMonitoring.Subscriptions.Qoder.csproj" />
+    <ProjectReference Include="../../src/AIMonitoring.Agents.Qoder/AIMonitoring.Agents.Qoder.csproj" />
+  </ItemGroup>
+</Project>

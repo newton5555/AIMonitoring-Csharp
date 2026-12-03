@@ -27,6 +27,7 @@ public sealed class WallpaperEndpoint(LocalApiAccess access, SnapshotPublisher p
             ["/wallpaper/renderer.js"] = ("renderer.js", "text/javascript; charset=utf-8"),
             ["/wallpaper/connection.js"] = ("connection.js", "text/javascript; charset=utf-8"),
             ["/wallpaper/setup.js"] = ("setup.js", "text/javascript; charset=utf-8"),
+            ["/wallpaper/qoder-mark-transparent.png"] = ("qoder-mark-transparent.png", "image/png"),
         };
 
     public async Task InvokeAsync(HttpContext context)
@@ -93,6 +94,7 @@ public sealed class WallpaperEndpoint(LocalApiAccess access, SnapshotPublisher p
             "/wallpaper/consumption/recent/codex" => "codex",
             "/wallpaper/consumption/recent/claude" => "claude",
             "/wallpaper/consumption/recent/antigravity" => "antigravity",
+            "/wallpaper/consumption/recent/qoder" => "qoder",
             _ => null
         };
         if (historyProvider is null && path is not ("/wallpaper/session" or "/wallpaper/pair" or "/wallpaper/disconnect" or "/wallpaper/telemetry" or "/wallpaper/ui-state" or "/wallpaper/antigravity-quota/refresh"))

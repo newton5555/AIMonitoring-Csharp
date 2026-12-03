@@ -1,6 +1,6 @@
 {
   "contentrating": "Everyone",
-  "description": "STELLAR · 本地 AI Agent 监控动态壁纸。支持 Codex、Claude Code 与 Antigravity，三个独立槽位。实时数据需启动 STELLAR Host。",
+  "description": "STELLAR · 本地 AI Agent 监控动态壁纸。支持 Codex、Claude Code、Antigravity 和 Qoder，四个独立槽位，架构上限六个。实时数据需启动 STELLAR Host。",
   "file": "index.html",
   "general": {
     "properties": {
@@ -61,6 +61,10 @@
           {
             "label": "Antigravity",
             "value": "antigravity"
+          },
+          {
+            "label": "Qoder",
+            "value": "qoder"
           }
         ]
       },
@@ -86,6 +90,10 @@
           {
             "label": "Antigravity",
             "value": "antigravity"
+          },
+          {
+            "label": "Qoder",
+            "value": "qoder"
           }
         ]
       },
@@ -111,12 +119,45 @@
           {
             "label": "Antigravity",
             "value": "antigravity"
+          },
+          {
+            "label": "Qoder",
+            "value": "qoder"
+          }
+        ]
+      },
+      "slot4": {
+        "index": 8,
+        "order": 108,
+        "text": "布局 | Agent 槽位 4",
+        "type": "combo",
+        "value": "none",
+        "options": [
+          {
+            "label": "不显示",
+            "value": "none"
+          },
+          {
+            "label": "Codex",
+            "value": "codex"
+          },
+          {
+            "label": "Claude Code",
+            "value": "claude"
+          },
+          {
+            "label": "Antigravity",
+            "value": "antigravity"
+          },
+          {
+            "label": "Qoder",
+            "value": "qoder"
           }
         ]
       },
       "starscale": {
-        "index": 8,
-        "order": 108,
+        "index": 9,
+        "order": 109,
         "text": "构图 | 恒星大小",
         "type": "slider",
         "min": 0.65,
@@ -126,8 +167,8 @@
         "value": 1
       },
       "offsety": {
-        "index": 9,
-        "order": 109,
+        "index": 10,
+        "order": 110,
         "text": "构图 | 垂直位置",
         "type": "slider",
         "min": -0.2,
@@ -137,8 +178,8 @@
         "value": 0
       },
       "particledensity": {
-        "index": 10,
-        "order": 110,
+        "index": 11,
+        "order": 111,
         "text": "动画 | 粒子密度",
         "type": "slider",
         "min": 0.25,
@@ -148,8 +189,8 @@
         "value": 0.8
       },
       "animspeed": {
-        "index": 11,
-        "order": 111,
+        "index": 12,
+        "order": 112,
         "text": "动画 | 动画速度",
         "type": "slider",
         "min": 0.3,
@@ -159,8 +200,8 @@
         "value": 1
       },
       "mousemode": {
-        "index": 12,
-        "order": 112,
+        "index": 13,
+        "order": 113,
         "text": "交互 | 鼠标引力",
         "type": "combo",
         "value": "attract",
@@ -180,8 +221,8 @@
         ]
       },
       "quality": {
-        "index": 13,
-        "order": 113,
+        "index": 14,
+        "order": 114,
         "text": "性能 | 渲染画质",
         "type": "combo",
         "value": "high",

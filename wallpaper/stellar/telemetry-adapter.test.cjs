@@ -56,7 +56,7 @@ test('Codex missing today is unknown, account fallback is explicit and never sum
 test('token display uses decimal K M B T with exact hover values and safe rounding',()=>{const {formatTokens,exactTokens}=require('./telemetry-adapter.js');for(const [n,want] of [[0,'0'],[999,'999'],[1000,'1K'],[1234,'1.23K'],[21345307,'21.35M'],[439211571,'439.21M'],[11000098286,'11B'],[999999,'1M'],[999999999,'1B'],[1234567890123,'1.23T']])assert.equal(formatTokens(n),want);for(const n of [null,undefined,-1,1.5,NaN,Infinity,'1000']){assert.equal(formatTokens(n),'未知');assert.equal(exactTokens(n),'')}assert.equal(exactTokens(21345307),'21,345,307 Tokens')});
 
 test('third agent has independent local telemetry without inventing quota',()=>{const f=fixture();f.agents.push({provider:'antigravity',activity:'Unknown',sessions:{state:'pending'},consumption:{state:'fresh'},statistics:{localDate:'2026-12-01',today:{totalTokens:12345},week:{totalTokens:987654},recentTokensPerSecond:10}});const a=adapt(f,{},now).agents.antigravity;assert.equal(a.todayTotalTokens,12345);assert.equal(a.weeklyTotalTokens,987654);assert.equal(a.weeklyRemainingPct,null);assert.equal(a.fiveHourResetsAt,null);assert.equal(a.activity,'unknown');});
-test('three independent slots accept hidden slots, swap duplicates, and migrate the old count',()=>{const {normalizeAgentSlots,changeAgentSlot}=require('./telemetry-adapter.js');assert.deepEqual(normalizeAgentSlots(),['codex','claude','antigravity']);assert.deepEqual(normalizeAgentSlots(['antigravity','antigravity','invalid']),['antigravity','none','none']);assert.deepEqual(normalizeAgentSlots(['none','claude','none']),['none','claude','none']);assert.deepEqual(normalizeAgentSlots(['none','none','none']),['none','none','none']);assert.deepEqual(normalizeAgentSlots(['antigravity','codex','claude'],2),['antigravity','codex','none']);assert.deepEqual(changeAgentSlot(['codex','claude','antigravity'],0,'antigravity'),['antigravity','claude','codex']);assert.deepEqual(changeAgentSlot(['codex','claude','antigravity'],1,'none'),['codex','none','antigravity']);assert.deepEqual(changeAgentSlot(['codex','none','antigravity'],1,'antigravity'),['codex','antigravity','none']);assert.deepEqual(changeAgentSlot(['none','none','none'],2,'claude'),['none','none','claude']);assert.deepEqual(changeAgentSlot(['codex','claude','antigravity'],0,'invalid'),['codex','claude','antigravity']);});
+test('four active slots with six-slot capacity accept hidden slots, swap duplicates, and migrate the old count',()=>{const {normalizeAgentSlots,changeAgentSlot}=require('./telemetry-adapter.js');assert.deepEqual(normalizeAgentSlots(),['codex','claude','antigravity','none']);assert.deepEqual(normalizeAgentSlots(['antigravity','antigravity','invalid']),['antigravity','none','none','none']);assert.deepEqual(normalizeAgentSlots(['none','claude','none']),['none','claude','none','none']);assert.deepEqual(normalizeAgentSlots(['none','none','none']),['none','none','none','none']);assert.deepEqual(normalizeAgentSlots(['antigravity','codex','claude'],2),['antigravity','codex','none','none']);assert.deepEqual(changeAgentSlot(['codex','claude','antigravity'],0,'antigravity'),['antigravity','claude','codex','none']);assert.deepEqual(changeAgentSlot(['codex','claude','antigravity'],1,'none'),['codex','none','antigravity','none']);assert.deepEqual(changeAgentSlot(['codex','none','antigravity'],1,'antigravity'),['codex','antigravity','none','none']);assert.deepEqual(changeAgentSlot(['none','none','none'],2,'claude'),['none','none','claude','none']);assert.deepEqual(changeAgentSlot(['codex','claude','antigravity'],0,'invalid'),['codex','claude','antigravity','none']);});
 
 test('AGY selects only Gemini quota windows, not the 3p pool or an arbitrary account',()=>{const f=fixture();f.agents.push({provider:'antigravity',consumption:{state:'fresh'},sessions:{state:'pending'},statistics:{today:{totalTokens:0},week:{totalTokens:81030590}}});const live={...source('antigravity','current-cli',false),plan:'Google AI Pro',health:{state:'fresh',observedAt:generatedAt},windows:[window(604800,27.5,'gemini'),window(18000,80,'gemini'),window(604800,99,'3p'),window(18000,10,'3p')]};f.quotas.push(live);assert.equal(adapt(f,{},now).agents.antigravity.weeklyRemainingPct,null);const settings={acceptUnboundAntigravityQuota:true};let a=adapt(f,settings,now).agents.antigravity;assert.equal(a.weeklyRemainingPct,27.5);assert.equal(a.fiveHourRemainingPct,80);assert.equal(a.quotaPlan,'Google AI Pro');assert.equal(a.quotaSource,'current-cli');assert.equal(a.quotaObservedAt,generatedAt);assert.equal(a.todayTotalTokens,0);assert.equal(a.weeklyTotalTokens,81030590);assert.equal(a.quotaAccountVerified,false);live.windows=[window(604800,99,'3p')];a=adapt(f,settings,now).agents.antigravity;assert.equal(a.weeklyRemainingPct,null);assert.equal(a.weeklyTotalTokens,81030590);});
 test('AGY recent cache fallback is not combined with a live reply, expired or stale values stay unknown',()=>{const f=fixture(),settings={acceptUnboundAntigravityQuota:true};const live={...source('antigravity','current-cli',false),windows:[window(604800,42,'gemini')]};const cache={...source('antigravity','island-cache',false),windows:[window(604800,90,'gemini'),window(18000,60,'gemini')]};f.quotas=[live,cache];let a=adapt(f,settings,now).agents.antigravity;assert.equal(a.weeklyRemainingPct,42);assert.equal(a.fiveHourRemainingPct,null);live.health.state='failed';a=adapt(f,settings,now).agents.antigravity;assert.equal(a.weeklyRemainingPct,90);assert.equal(a.fiveHourRemainingPct,60);assert.equal(a.quotaSource,'island-cache');cache.windows[0].resetsAt=generatedAt;assert.equal(adapt(f,settings,now).agents.antigravity.weeklyRemainingPct,null);cache.health.state='stale';assert.equal(adapt(f,settings,now).agents.antigravity.fiveHourRemainingPct,null);});
@@ -64,3 +64,107 @@ test('AGY recent cache fallback is not combined with a live reply, expired or st
 test('AGY prefers fresh official statusline and does not merge windows from other sources',()=>{const f=fixture(),settings={acceptUnboundAntigravityQuota:true};const status={...source('antigravity','statusline',false),plan:'Pro',windows:[window(604800,75,'gemini'),window(18000,0,'gemini'),window(604800,100,'3p')]};const live={...source('antigravity','current-cli',false),windows:[window(604800,42,'gemini')]};const cache={...source('antigravity','island-cache',false),windows:[window(604800,90,'gemini')]};f.quotas=[live,status,cache];let a=adapt(f,settings,now).agents.antigravity;assert.equal(a.weeklyRemainingPct,75);assert.equal(a.fiveHourRemainingPct,0);assert.equal(a.quotaSource,'statusline');assert.equal(a.quotaPlan,'Pro');status.health.state='stale';assert.equal(adapt(f,settings,now).agents.antigravity.weeklyRemainingPct,42);});
 
 test('AGY headless is preferred over all passive fallbacks, including an empty live response',()=>{const f=fixture(),settings={acceptUnboundAntigravityQuota:true};const headless={...source('antigravity','headless',false),windows:[window(604800,74.909508228302,'gemini'),window(18000,100,'gemini')]};const status={...source('antigravity','statusline',false),plan:'Pro',windows:[window(604800,75,'gemini'),window(18000,0,'gemini')]};const legacy={...source('antigravity','current-cli',false),windows:[window(604800,42,'gemini')]};const cache={...source('antigravity','island-cache',false),windows:[window(604800,90,'gemini')]};f.quotas=[legacy,status,cache,headless];let a=adapt(f,settings,now).agents.antigravity;assert.equal(a.quotaSource,'headless');assert.equal(a.weeklyRemainingPct,74.909508228302);assert.equal(a.fiveHourRemainingPct,100);assert.equal(a.quotaPlan,null);headless.windows=[];a=adapt(f,settings,now).agents.antigravity;assert.equal(a.quotaSource,'headless');assert.equal(a.weeklyRemainingPct,null);assert.equal(a.fiveHourRemainingPct,null);headless.health.state='failed';headless.failureCode='headless-query-failed';assert.equal(adapt(f,settings,now).agents.antigravity.quotaSource,'statusline');status.health.state=legacy.health.state=cache.health.state='failed';assert.equal(adapt(f,settings,now).agents.antigravity.quotaFailure,'headless-query-failed');});
+test('Qoder keeps decimal credits separate from tokens and never assumes weekly or 5h quotas',()=>{
+  const f=fixture();
+  f.agents.push({provider:'qoder',consumption:{state:'fresh'},creditUsage:{edition:'global',complete:true,localDate:'2026-12-01',today:{billableCredits:1.25,nonBillableCredits:0.4},lastSevenDays:{billableCredits:23.125,nonBillableCredits:4.5}},statistics:{today:{totalTokens:999}}});
+  const get=()=>adapt(f,{},now).agents.qoder;
+  assert.equal(get().todayCredits,1.25);assert.equal(get().sevenDayCredits,23.125);
+  assert.equal(get().todayNonBillableCredits,0.4);assert.equal(get().todayTotalTokens,null);
+  assert.equal(get().weeklyRemainingPct,null);assert.equal(get().fiveHourRemainingPct,null);
+  f.agents[1].creditUsage.complete=false;assert.equal(get().todayCredits,null);
+  f.agents[1].creditUsage.complete=true;f.agents[1].consumption.state='stale';assert.equal(get().todayCredits,null);
+});
+test('slot capacity remains six and current active count four; Qoder swaps without duplication',()=>{
+ const {normalizeAgentSlots,changeAgentSlot,activeSlotCount,maxAgentSlots}=require('./telemetry-adapter.js');
+ assert.equal(maxAgentSlots,6);assert.equal(activeSlotCount,4);
+ assert.deepEqual(normalizeAgentSlots(['codex','claude','antigravity']),['codex','claude','antigravity','none']);
+ assert.deepEqual(changeAgentSlot(normalizeAgentSlots(),0,'qoder'),['qoder','claude','antigravity','none']);
+ assert.deepEqual(normalizeAgentSlots(['none','none','none','none','qoder']),['none','none','none','none']);
+});
+
+test('Qoder desktop quota requires a recent unbound global snapshot and keeps pools separate',()=>{
+  const f=fixture(), settings={acceptUnboundQoderQuota:true};
+  const desktop={provider:'qoder',sourceId:'desktop-global',accountVerified:false,health:{state:'fresh',observedAt:generatedAt},
+    windows:[],creditQuota:{edition:'global',plan:'pro',included:{unit:'credits',total:1000,used:250,remaining:750,usedPercent:25},
+    addOn:{unit:'credits',total:100,remaining:70},overallUsedPercent:25,quotaExceeded:false,expiresAt:reset}};
+  f.quotas.push(desktop);
+  const get=()=>adapt(f,settings,now).agents.qoder;
+  assert.equal(adapt(f,{},now).agents.qoder.creditQuota,null);
+  let a=get();assert.equal(a.creditQuota.remainingPercent,75);assert.equal(a.creditQuota.included.remaining,750);
+  assert.equal(a.creditQuota.addOn.remaining,70);assert.equal(a.weeklyRemainingPct,null);assert.equal(a.fiveHourRemainingPct,null);
+  assert.equal(a.weeklyResetsAt,null);assert.equal(a.creditQuota.expiresAt,reset);assert.equal(a.quotaAccountVerified,false);
+  desktop.health.observedAt=new Date(now-600001).toISOString();
+  a=get();assert.equal(a.creditQuota,null);assert.equal(a.creditQuotaStatus,'stale');
+  desktop.health.observedAt=generatedAt;desktop.health.state='stale';
+  assert.equal(get().creditQuota,null);desktop.health.state='fresh';
+  desktop.creditQuota.edition='china';assert.equal(get().creditQuota,null);
+  desktop.creditQuota.edition='global';f.quotas.push({...desktop});assert.equal(get().creditQuota,null);
+});
+test('Qoder exhausted zero-capacity pool is not a full quota; unknown is not exhausted',()=>{
+  const {normalizeCreditAccountQuota}=require('./telemetry-adapter.js');
+  const q={edition:'global',included:{unit:'credits',total:0,used:0,remaining:0,usedPercent:0},overallUsedPercent:0,quotaExceeded:true};
+  assert.equal(normalizeCreditAccountQuota(q).remainingPercent,0);
+  q.quotaExceeded=false;assert.equal(normalizeCreditAccountQuota(q).remainingPercent,null);
+  q.included={unit:'credits',total:100,remaining:100,used:0};assert.equal(normalizeCreditAccountQuota(q).remainingPercent,100);
+  q.included.unit='tokens';assert.equal(normalizeCreditAccountQuota(q).included,null);
+});
+
+test('Qoder CLI is the single preferred source, fallback retains CLI failure and never merges pools',()=>{
+  const f=fixture(), settings={acceptUnboundQoderQuota:true};
+  const quota={edition:'global',included:{unit:'credits',total:100,remaining:20,used:80,usedPercent:80},overallUsedPercent:80};
+  const live={provider:'qoder',sourceId:'current-cli',accountVerified:false,health:{state:'fresh',observedAt:generatedAt},creditQuota:quota,windows:[]};
+  const desktop={...live,sourceId:'desktop-global',health:{state:'fresh',observedAt:generatedAt},creditQuota:{...quota,overallUsedPercent:40,addOn:{unit:'credits',total:10,remaining:10}}};
+  f.quotas=[live,desktop];
+  let a=adapt(f,settings,now).agents.qoder;
+  assert.equal(a.quotaSource,'current-cli');assert.equal(a.creditQuota.remainingPercent,20);assert.equal(a.creditQuota.addOn,null);
+  assert.equal(adapt(f,{},now).agents.qoder.quotaSource,'current-cli');
+  live.health.state='failed';live.failureCode='authorization-expired';live.lastCreditQuota=live.creditQuota;live.creditQuota=null;
+  a=adapt(f,settings,now).agents.qoder;
+  assert.equal(a.quotaSource,'desktop-global');assert.equal(a.creditQuota.remainingPercent,60);assert.equal(a.quotaFailure,'authorization-expired');
+  desktop.health.state='stale';desktop.lastCreditQuota=desktop.creditQuota;desktop.creditQuota=null;
+  a=adapt(f,settings,now).agents.qoder;
+  assert.equal(a.creditQuota,null);assert.equal(a.creditQuotaStatus,'stale');assert.ok(a.historicalCreditQuota);
+  live.health.state='fresh';live.creditQuota=quota;live.failureCode=null;
+  assert.equal(adapt(f,settings,now).agents.qoder.quotaSource,'current-cli');
+});
+test('Credit history preserves decimal, zero and unknown without inventing token totals',()=>{
+  const days=Array.from({length:15},(_,i)=>({date:new Date(Date.UTC(2026,11,1+i)).toISOString().slice(0,10),totalCredits:i===0?null:i===1?0:1.125}));
+  assert.deepEqual(adaptRecentDays(days,'credits'),days);
+  assert.equal(adaptRecentDays(days)[2].totalTokens,null);
+});
+test('constellation uses wave for four and ring for five/six; satellites never share a position',()=>{
+  const {constellationLayouts,focusedSatellite,normalizeAgentSlots}=require('./telemetry-adapter.js');
+  assert.deepEqual(constellationLayouts[4].pts,[[-.72,.08],[-.24,-.30],[.24,.30],[.72,-.08]]);
+  for(const n of [4,5,6]) {
+    assert.equal(constellationLayouts[n].pts.length,n);
+    for(const drawer of [false,true]){
+      const pts=Array.from({length:n-1},(_,i)=>focusedSatellite(n,i,drawer));
+      assert.equal(new Set(pts.map(p=>p.join(','))).size,n-1);
+      assert.ok(pts.every(p=>Math.hypot(...p)>.3));
+    }
+  }
+  assert.equal(normalizeAgentSlots()[3],'none');
+});
+
+test('CN edition isolates local credits and both live and historical quota sources',()=>{
+  const f=fixture(), settings={acceptUnboundQoderQuota:true};
+  const agent={provider:'qoder',qoderEdition:'cn',consumption:{state:'fresh'},
+    creditUsage:{complete:true,edition:'cn',today:{billableCredits:1.25}}};
+  f.agents=f.agents.filter(a=>a.provider!=='qoder').concat(agent);
+  const q={provider:'qoder',sourceId:'current-cli',health:{state:'fresh',observedAt:generatedAt},windows:[],
+    creditQuota:{edition:'cn',included:{unit:'credits',total:100,remaining:60},overallUsedPercent:40}};
+  const foreign={...q,sourceId:'desktop-global',health:{...q.health},creditQuota:{...q.creditQuota,edition:'global',overallUsedPercent:99}};
+  f.quotas=[q,foreign];
+  let a=adapt(f,settings,now).agents.qoder;
+  assert.equal(a.qoderEdition,'cn');assert.equal(a.todayCredits,1.25);
+  assert.equal(a.creditQuota.remainingPercent,60);
+  q.health.state='failed';q.failureCode='authorization-expired';q.lastCreditQuota=q.creditQuota;q.creditQuota=null;
+  a=adapt(f,settings,now).agents.qoder;
+  assert.equal(a.creditQuota,null);assert.equal(a.historicalCreditQuota.edition,'cn');
+  const fallback={...foreign,sourceId:'desktop-cn',creditQuota:{...foreign.creditQuota,edition:'cn',overallUsedPercent:20}};
+  f.quotas.push(fallback);
+  a=adapt(f,settings,now).agents.qoder;assert.equal(a.quotaSource,'desktop-cn');assert.equal(a.creditQuota.remainingPercent,80);
+  agent.qoderEdition='global';
+  a=adapt(f,settings,now).agents.qoder;assert.equal(a.todayCredits,null);assert.equal(a.quotaSource,'desktop-global');
+  assert.equal(a.historicalCreditQuota,null);
+});

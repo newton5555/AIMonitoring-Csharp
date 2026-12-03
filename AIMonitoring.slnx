@@ -13,8 +13,10 @@
   <Project Path="tools/AIMonitoring.Quota.Probe/AIMonitoring.Quota.Probe.csproj" />
   <Project Path="src/AIMonitoring.Agents.Claude/AIMonitoring.Agents.Claude.csproj" />
   <Project Path="src/AIMonitoring.Agents.Antigravity/AIMonitoring.Agents.Antigravity.csproj" />
+  <Project Path="src/AIMonitoring.Agents.Qoder/AIMonitoring.Agents.Qoder.csproj" />
   <Project Path="src/AIMonitoring.Subscriptions.Claude/AIMonitoring.Subscriptions.Claude.csproj" />
   <Project Path="src/AIMonitoring.Subscriptions.Antigravity/AIMonitoring.Subscriptions.Antigravity.csproj" />
+  <Project Path="src/AIMonitoring.Subscriptions.Qoder/AIMonitoring.Subscriptions.Qoder.csproj" />
   <Project Path="src/AIMonitoring.Sdk/AIMonitoring.Sdk.csproj" />
   <Project Path="src/AIMonitoring.Service/AIMonitoring.Service.csproj" />
   <Project Path="src/AIMonitoring.Tray/AIMonitoring.Tray.csproj" />

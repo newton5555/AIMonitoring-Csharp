@@ -18,4 +18,5 @@
                       Private="false"
                       SkipGetTargetFrameworkProperties="true" />
   </ItemGroup>
+  <ItemGroup><Compile Include="../Shared/QoderEditionPreference.cs" Link="QoderEditionPreference.cs" /></ItemGroup>
 </Project>
