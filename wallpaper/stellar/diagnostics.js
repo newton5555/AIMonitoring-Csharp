@@ -1,7 +1,10 @@
 /* Temporary Phase 1 mouse-occlusion diagnostics for STELLAR.
- * Default OFF. Does not change wallpaper interaction. Remove this file and
- * its hooks in index.html / renderer.js / project.json / WallpaperEndpoint /
- * Build-StellarWorkshop.ps1 after verification. */
+ * TEMPORARY DEFAULT ON for Wallpaper Engine verification: reloading the
+ * wallpaper against the rebuilt Host shows the overlay even if the local
+ * WE project.json was not updated. Revert this default to OFF and remove
+ * the module before Phase 2 completion.
+ * Explicit off: ?diag=0, #diag=0, showmousediag=false, or Ctrl+Shift+D.
+ * Does not change wallpaper interaction. */
 (() => {
   'use strict';
 
@@ -16,7 +19,7 @@
   };
   window.STELLAR_DIAGNOSTICS = api;
 
-  const sources = { url: false, storage: false, property: false, session: false };
+  const sources = { url: null, storage: null, property: null, session: null };
   let attachedGetState = null;
   let overlay = null;
   let pulseEl = null;
@@ -82,28 +85,34 @@
     return tag + id + cls;
   }
 
+  function readTriState(value) {
+    if (value === '1') return true;
+    if (value === '0') return false;
+    return null;
+  }
+
   function readUrlFlag() {
     try {
       const hash = new URLSearchParams((location.hash || '').replace(/^#/, ''));
       const query = new URLSearchParams(location.search || '');
-      return hash.get('diag') === '1' || query.get('diag') === '1';
+      return readTriState(hash.get('diag') ?? query.get('diag'));
     } catch {
-      return false;
+      return null;
     }
   }
 
   function readStorageFlag() {
     try {
-      return window.localStorage?.getItem(STORAGE_KEY) === '1';
+      return readTriState(window.localStorage?.getItem(STORAGE_KEY));
     } catch {
-      return false;
+      return null;
     }
   }
 
   function writeStorageFlag(on) {
     try {
-      if (on) window.localStorage?.setItem(STORAGE_KEY, '1');
-      else window.localStorage?.removeItem(STORAGE_KEY);
+      // Persist an explicit 0 so a later reload does not fall back to default ON.
+      window.localStorage?.setItem(STORAGE_KEY, on ? '1' : '0');
     } catch {
       // Wallpaper Engine origins may reject localStorage.
     }
@@ -113,8 +122,7 @@
     try {
       if (typeof history === 'undefined' || !history.replaceState) return;
       const params = new URLSearchParams((location.hash || '').replace(/^#/, ''));
-      if (on) params.set('diag', '1');
-      else params.delete('diag');
+      params.set('diag', on ? '1' : '0');
       const next = params.toString();
       const hash = next ? '#' + next : '';
       if (hash === (location.hash || '')) return;
@@ -125,7 +133,12 @@
   }
 
   function requested() {
-    return sources.url || sources.storage || sources.property || sources.session;
+    // Precedence: this-page toggle, URL, localStorage, WE property, then default ON.
+    if (sources.session != null) return sources.session;
+    if (sources.url != null) return sources.url;
+    if (sources.storage != null) return sources.storage;
+    if (sources.property != null) return sources.property;
+    return true; // temporary Phase 1 default ON; revert to false before Phase 2 completion
   }
 
   api.isEnabled = requested;

@@ -94,14 +94,11 @@ function load({ hash = '', search = '', storage = null, bodyReady = true } = {})
       context.location.hash = idx >= 0 ? String(url).slice(idx) : '';
     } },
     Date, URLSearchParams, Map, Set, Object, Number, String, Boolean, Array,
-    Date,
     setTimeout, clearTimeout, requestAnimationFrame: fn => { context.raf = fn; return 1; },
     cancelAnimationFrame() { context.raf = null; }
   };
   windowRef.window = windowRef;
   windowRef.document = documentRef;
-  windowRef.localStorage = windowRef.localStorage;
-  windowRef.Date = Date;
   windowRef.location = context.location;
   windowRef.history = context.history;
   context.globalThis = windowRef;
@@ -121,45 +118,68 @@ function load({ hash = '', search = '', storage = null, bodyReady = true } = {})
   };
 }
 
-test('diagnostic panel stays off by default', () => {
+test('diagnostic panel is temporarily on by default and is non-interactive', () => {
   const x = load();
-  assert.equal(x.api.isEnabled(), false);
-  assert.equal(x.document.getElementById('stellar-mouse-diag'), null);
-  assert.equal(x.listeners.has('window:pointermove:true'), false);
-});
-
-test('enables from #diag=1 and uses a non-interactive overlay', () => {
-  const x = load({ hash: '#diag=1' });
   assert.equal(x.api.isEnabled(), true);
   const panel = x.document.getElementById('stellar-mouse-diag');
   assert.ok(panel);
   assert.equal(panel.hidden, false);
   assert.equal(panel.style.pointerEvents, 'none');
   assert.match(x.document.style.textContent, /pointer-events:\s*none/);
+  assert.equal(x.listeners.has('window:pointermove:true'), true);
 });
 
-test('enables from ?diag=1 and from localStorage', () => {
-  const query = load({ search: '?diag=1' });
-  assert.equal(query.api.isEnabled(), true);
-  const stored = load({ storage: '1' });
-  assert.equal(stored.api.isEnabled(), true);
-  const ignored = load({ storage: '0', hash: '#we=1' });
-  assert.equal(ignored.api.isEnabled(), false);
+test('disables from #diag=0 and ?diag=0, and enables from explicit diag=1', () => {
+  const hashOff = load({ hash: '#diag=0' });
+  assert.equal(hashOff.api.isEnabled(), false);
+  assert.equal(hashOff.document.getElementById('stellar-mouse-diag'), null);
+  assert.equal(hashOff.listeners.has('window:pointermove:true'), false);
+
+  const queryOff = load({ search: '?diag=0' });
+  assert.equal(queryOff.api.isEnabled(), false);
+
+  const hashOn = load({ hash: '#we=1&diag=1' });
+  assert.equal(hashOn.api.isEnabled(), true);
+  assert.equal(hashOn.document.getElementById('stellar-mouse-diag').hidden, false);
 });
 
-test('enables from the temporary showmousediag wallpaper property', () => {
+test('localStorage 0 disables, 1 enables, and unset falls back to default ON', () => {
+  const storedOff = load({ storage: '0' });
+  assert.equal(storedOff.api.isEnabled(), false);
+  const storedOn = load({ storage: '1' });
+  assert.equal(storedOn.api.isEnabled(), true);
+  const ignored = load({ storage: 'maybe', hash: '#we=1' });
+  assert.equal(ignored.api.isEnabled(), true);
+});
+
+test('explicit showmousediag=false disables, true enables', () => {
   const x = load();
-  x.api.onUserProperties({ showmousediag: { value: true } });
   assert.equal(x.api.isEnabled(), true);
-  assert.ok(x.document.getElementById('stellar-mouse-diag'));
   x.api.onUserProperties({ showmousediag: { value: false } });
   assert.equal(x.api.isEnabled(), false);
   assert.equal(x.document.getElementById('stellar-mouse-diag').hidden, true);
   assert.equal(x.listeners.has('window:pointermove:true'), false);
+  x.api.onUserProperties({ showmousediag: { value: true } });
+  assert.equal(x.api.isEnabled(), true);
+  assert.equal(x.document.getElementById('stellar-mouse-diag').hidden, false);
+});
+
+test('Ctrl+Shift+D toggles the panel and persists an explicit off flag', () => {
+  const x = load();
+  assert.equal(x.api.isEnabled(), true);
+  x.dispatch('window', 'keydown', { repeat: false, ctrlKey: true, shiftKey: true, altKey: false, metaKey: false, key: 'D', code: 'KeyD', preventDefault() { this.prevented = true; } });
+  assert.equal(x.api.isEnabled(), false);
+  assert.equal(x.store.get('stellar_diag'), '0');
+  assert.match(x.location.hash, /diag=0/);
+  assert.equal(x.document.getElementById('stellar-mouse-diag').hidden, true);
+  x.dispatch('window', 'keydown', { repeat: false, ctrlKey: true, shiftKey: true, altKey: false, metaKey: false, key: 'D', code: 'KeyD', preventDefault() {} });
+  assert.equal(x.api.isEnabled(), true);
+  assert.equal(x.store.get('stellar_diag'), '1');
+  assert.match(x.location.hash, /diag=1/);
 });
 
 test('records setPaused, pointer bursts, and live renderer state', () => {
-  const x = load({ hash: '#diag=1' });
+  const x = load();
   x.api.attach({
     getState: () => ({
       paused: false,
@@ -180,7 +200,6 @@ test('records setPaused, pointer bursts, and live renderer state', () => {
     paused: true, mouseMode: 'attract', mouseTargetActive: 1, mouseActive: 0.42,
     mouseNDC: [0.25, -0.5], isDragging: false, hoveredAgentId: 'codex', focusedId: null
   }) });
-  // Force a live render through the stored rAF callback path by re-attaching while enabled.
   const live = x.document.live.textContent;
   assert.match(live, /mouseActive=0\.42/);
   assert.match(live, /mouseNDC=\[0\.250, -0\.500\]/);

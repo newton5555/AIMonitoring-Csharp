@@ -246,7 +246,7 @@
     wallpaperFragment() {
       const params = new URLSearchParams({we:'1', props:JSON.stringify(nativeProps)});
       if (!document.getElementById('hostStatusPanel').hidden) params.set('status','1');
-      if (window.STELLAR_DIAGNOSTICS?.isEnabled()) params.set('diag','1');
+      if (window.STELLAR_DIAGNOSTICS) params.set('diag', window.STELLAR_DIAGNOSTICS.isEnabled() ? '1' : '0');
       return '#' + params.toString();
     },
     applySettingsPanel(visible) {
