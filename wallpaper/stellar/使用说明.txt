@@ -1,0 +1,23 @@
+STELLAR for Lively（测试包）
+==========================
+
+这是可拖入开源 GitHub 桌面版 Lively 的 web 壁纸测试包，不是 Microsoft Store 订阅内容，也不包含 Lively 安装程序。
+
+准备
+- 使用开源 GitHub 版 Lively（例如 v2.2.1.0），不要使用 Microsoft Store 版。
+- 实时监控需要另开本机 STELLAR Host（默认 http://127.0.0.1:18765）。不启动 Host 时会显示离线演示星图。
+
+导入
+1. 将 STELLAR-Lively.zip 或解压后的文件夹拖入 Lively。包根目录必须有 LivelyInfo.json，扩展名必须是 .zip。
+2. 在图库中将 STELLAR 设为壁纸。
+3. 右键该壁纸，选择 Customise / 自定义，可改槽位、缩放、粒子、鼠标引力、画质和帧率。
+
+预期效果
+- 无 Host：星图与粒子动画正常，使用离线演示数据。
+- 有 Host 且「自动连接本机后台」开启：检测到本机 Host 后跳转到 http://127.0.0.1:18765/wallpaper/ 并显示实时数据。跳转后 Lively 自定义属性仍然可用。
+- 其他窗口全屏或 Lively 按规则暂停时，适配层会调用 setPaused。
+- 鼠标交互取决于 Lively → Settings → Wallpaper → Interaction。任务栏或窗口遮挡时的鼠标命中，Lively 与 Wallpaper Engine 并不相同。
+
+限制
+- 这是 web 壁纸测试包，需要用户自行启动 Host，不是 application/exe 壁纸。
+- 请保持 .zip 扩展名；不要改成 .lively 后再分发。

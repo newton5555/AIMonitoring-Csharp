@@ -1,0 +1,17 @@
+{
+  "AppVersion": "2.2.1.0",
+  "Title": "STELLAR — Agent Constellation",
+  "Thumbnail": "thumbnail.jpg",
+  "Preview": "preview.gif",
+  "Desc": "STELLAR 动态星图：展示 Codex、Claude Code、Antigravity 与 Qoder。无 Host 时使用离线演示数据；实时监控需启动本机 STELLAR Host。这是可拖入 Lively 的测试包，不是 Microsoft Store 订阅内容。",
+  "Author": "Eric Park / newton5555",
+  "License": "MIT",
+  "Contact": "https://github.com/newton5555/AIMonitoring-Csharp",
+  "Type": "web",
+  "FileName": "index.html",
+  "Arguments": "--pause-event true",
+  "IsAbsolutePath": false,
+  "Id": "",
+  "Tags": ["web", "interactive", "ai", "monitor", "stellar"],
+  "Version": 1
+}

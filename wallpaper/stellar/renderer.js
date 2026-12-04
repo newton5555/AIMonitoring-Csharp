@@ -231,7 +231,8 @@
 
   window.STELLAR_BRIDGE = {
     startOfflineDemo() {
-      if (location.protocol !== 'file:' || document.body.dataset.demo === 'true') return;
+      const localPack = location.protocol === 'file:' || document.body.dataset.localPack === 'true';
+      if (!localPack || document.body.dataset.demo === 'true') return;
       document.body.dataset.demo = 'true';
       applyBackendSnapshot({
         generatedAt: new Date().toISOString(),

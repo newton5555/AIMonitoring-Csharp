@@ -1,0 +1,126 @@
+{
+  "labelHost": {
+    "type": "label",
+    "value": "本机后台"
+  },
+  "connectlocalhost": {
+    "type": "checkbox",
+    "value": true,
+    "text": "自动连接本机后台",
+    "help": "检测到 STELLAR Host（127.0.0.1:18765）后跳转到嵌入前端。关闭则保持离线演示。"
+  },
+  "showhoststatus": {
+    "type": "checkbox",
+    "value": false,
+    "text": "显示后台连接状态"
+  },
+  "labelDisplay": {
+    "type": "label",
+    "value": "显示"
+  },
+  "showsummary": {
+    "type": "checkbox",
+    "value": true,
+    "text": "显示监控摘要"
+  },
+  "showicons": {
+    "type": "checkbox",
+    "value": true,
+    "text": "显示 Agent 图标"
+  },
+  "showdetails": {
+    "type": "checkbox",
+    "value": true,
+    "text": "点击恒星显示详情"
+  },
+  "labelSlots": {
+    "type": "label",
+    "value": "Agent 槽位"
+  },
+  "slot1": {
+    "type": "dropdown",
+    "value": 1,
+    "text": "槽位 1",
+    "items": ["不显示", "Codex", "Claude Code", "Antigravity", "Qoder"]
+  },
+  "slot2": {
+    "type": "dropdown",
+    "value": 2,
+    "text": "槽位 2",
+    "items": ["不显示", "Codex", "Claude Code", "Antigravity", "Qoder"]
+  },
+  "slot3": {
+    "type": "dropdown",
+    "value": 3,
+    "text": "槽位 3",
+    "items": ["不显示", "Codex", "Claude Code", "Antigravity", "Qoder"]
+  },
+  "slot4": {
+    "type": "dropdown",
+    "value": 0,
+    "text": "槽位 4",
+    "items": ["不显示", "Codex", "Claude Code", "Antigravity", "Qoder"]
+  },
+  "labelCompose": {
+    "type": "label",
+    "value": "构图与动画"
+  },
+  "starscale": {
+    "type": "slider",
+    "min": 65,
+    "max": 130,
+    "step": 5,
+    "text": "恒星大小 (%)",
+    "help": "Lively 滑块使用整数百分比，适配层会换算为 Wallpaper Engine 的 0.65–1.30。",
+    "value": 100
+  },
+  "offsety": {
+    "type": "slider",
+    "min": -20,
+    "max": 20,
+    "step": 2,
+    "text": "垂直位置 (%)",
+    "help": "整数百分比，适配层换算为 -0.20–0.20。",
+    "value": 0
+  },
+  "particledensity": {
+    "type": "slider",
+    "min": 25,
+    "max": 100,
+    "step": 5,
+    "text": "粒子密度 (%)",
+    "value": 80
+  },
+  "animspeed": {
+    "type": "slider",
+    "min": 30,
+    "max": 200,
+    "step": 10,
+    "text": "动画速度 (%)",
+    "value": 100
+  },
+  "mousemode": {
+    "type": "dropdown",
+    "value": 0,
+    "text": "鼠标引力",
+    "items": ["吸引", "排斥", "关闭"]
+  },
+  "labelPerf": {
+    "type": "label",
+    "value": "性能"
+  },
+  "quality": {
+    "type": "dropdown",
+    "value": 1,
+    "text": "渲染画质",
+    "items": ["性能 (1080p)", "均衡 (1440p)", "极清 (4K)"]
+  },
+  "fps": {
+    "type": "slider",
+    "min": 1,
+    "max": 60,
+    "step": 1,
+    "text": "帧率限制",
+    "value": 30
+  }
+}

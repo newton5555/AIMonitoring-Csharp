@@ -21,6 +21,7 @@ $runtimeFiles = @(
     'renderer.js'
     'qoder-mark-transparent.png'
     'connection.js'
+    'lively-adapter.js'
 )
 $inputs = @($runtimeFiles | ForEach-Object { Join-Path $source $_ })
 $inputs += Join-Path $repoRoot 'LICENSE'

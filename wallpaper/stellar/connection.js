@@ -20,6 +20,8 @@
     }));
   }, true);
   const hostPage = 'http://127.0.0.1:18765/wallpaper/';
+  const isLocalPack = location.protocol === 'file:'
+    || (location.protocol === 'https:' && /\.localhost$/i.test(location.hostname));
   const panel = document.getElementById('hostStatusPanel');
   const entry = new URLSearchParams(location.hash.slice(1));
   if (location.hash === '#host-status' || entry.get('status') === '1') panel.hidden = false;
@@ -94,7 +96,7 @@
       el.href = hostPage + 'setup' + (managed() ? window.STELLAR_BRIDGE.wallpaperFragment() : '');
     });
   }
-  if (location.protocol === 'file:') {
+  if (isLocalPack) {
     window.STELLAR_BRIDGE?.startOfflineDemo();
     async function probe() {
       const available = await new Promise(resolve => {
