@@ -5,7 +5,7 @@
 const EVENT_COOLDOWN_MS = 8000;
 
 function markEvent(guard, key, now) {
-  if (!key) return false;
+  if (!key) return { fired: false, guard: guard || Object.create(null) };
   const g = guard || Object.create(null);
   if (g[key] != null && now - g[key] < EVENT_COOLDOWN_MS) return { fired: false, guard: g };
   g[key] = now;
@@ -125,19 +125,40 @@ function demoResetTimes(nowMs, phaseOffset) {
   };
 }
 
-function applyStageOffset(x, y, stageAngle) {
-  const a = stageAngle || 0;
-  // Soft yaw of the constellation plus a light vertical parallax.
-  const cos = Math.cos(a), sin = Math.sin(a);
-  return {
-    x: x * cos - y * sin * 0.18 + a,
-    y: x * sin * 0.22 + y + Math.sin(a) * 0.035
-  };
+/**
+ * Focus stage turn is view yaw only. Do not translate layout positions — that
+ * shifted the focused star off-center and made pick/hover feel broken.
+ */
+function stageViewYaw(stageAngle) {
+  return Number.isFinite(stageAngle) ? stageAngle : 0;
+}
+
+/**
+ * Approximate NDC ring pick for focused-star reset orbits (5=5h, 6=weekly).
+ * dx/dy are pointer NDC minus star curPos; starScale includes constellation + boost.
+ */
+function orbitHoverPartFromPointer(dx, dy, starScale, fiveKnown, weeklyKnown) {
+  const dist = Math.hypot(dx || 0, dy || 0);
+  const s = Math.max(0.15, Number(starScale) || 1);
+  const fiveR = 0.19 * s;
+  const weekR = 0.30 * s;
+  const tol = 0.06 * s;
+  let best = 0;
+  let bestErr = tol;
+  if ((fiveKnown || 0) > 0.15) {
+    const err = Math.abs(dist - fiveR);
+    if (err < bestErr) { bestErr = err; best = 5; }
+  }
+  if ((weeklyKnown || 0) > 0.15) {
+    const err = Math.abs(dist - weekR);
+    if (err < bestErr) { bestErr = err; best = 6; }
+  }
+  return best;
 }
 
 const api = {
   EVENT_COOLDOWN_MS, markEvent, detectStarEvents, detectResetCrossing,
-  activityVisual, demoResetTimes, applyStageOffset
+  activityVisual, demoResetTimes, stageViewYaw, orbitHoverPartFromPointer
 };
 
 if (typeof module !== 'undefined' && module.exports) module.exports = api;

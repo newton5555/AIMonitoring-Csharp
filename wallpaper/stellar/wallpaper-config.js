@@ -10,8 +10,8 @@ window.STELLAR_SETTINGS = Object.freeze({
   particleDensity: 0.8,
   animSpeed: 1.0,
   // Scene spin is independent of per-layer flow (animSpeed).
-  autoRotateRate: 0.016,
-  volumeFlow: 0.88,
+  autoRotateRate: 0.024,
+  volumeFlow: 1.0,
   ribbonFlow: 1.0,
   particleFlow: 1.12,
   mouseMode: 'attract',

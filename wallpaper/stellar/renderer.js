@@ -109,19 +109,23 @@
       curFiveHOrbKnown:0, curWeeklyOrbKnown:0, fiveHourResetsAt:null, weeklyResetsAt:null });
   }
 
+  // file:// and local Host HTML previews default sharper than WE's balanced "high".
+  const sharpHtmlPreview = location.protocol === 'file:' ||
+    (location.protocol === 'http:' && location.hostname === '127.0.0.1' &&
+      new URLSearchParams(location.hash.slice(1)).get('we') !== '1');
   const config = {
     agentSlots: window.STELLAR_TELEMETRY.normalizeAgentSlots(settings.agentSlots, settings.visibleCount),
     starScale: finite(settings.starScale, 1, 0.65, 1.30),
     offsetY: finite(settings.offsetY, 0, -0.2, 0.2),
     particleDensity: finite(settings.particleDensity, 0.8, 0.25, 1),
     animSpeed: finite(settings.animSpeed, 1, 0.3, 2),
-    autoRotateRate: finite(settings.autoRotateRate, 0.016, 0.0, 0.08),
-    volumeFlow: finite(settings.volumeFlow, 0.88, 0.25, 2),
+    autoRotateRate: finite(settings.autoRotateRate, 0.024, 0.0, 0.08),
+    volumeFlow: finite(settings.volumeFlow, 1.0, 0.25, 2),
     ribbonFlow: finite(settings.ribbonFlow, 1.0, 0.25, 2),
     particleFlow: finite(settings.particleFlow, 1.12, 0.25, 2),
     mouseMode: oneOf(settings.mouseMode, ['attract','repel','off'], 'attract'),
-    quality: oneOf(settings.quality, ['low','high','ultra'], 'high'),
-    fpsLimit: finite(settings.fps, 45, 1, 60),
+    quality: oneOf(settings.quality, ['low','high','ultra'], sharpHtmlPreview ? 'ultra' : 'high'),
+    fpsLimit: finite(settings.fps, sharpHtmlPreview ? 60 : 45, 1, 60),
     showIcons: settings.showIcons === true,
     showSummary: settings.showSummary === true,
     showDetails: settings.showDetails !== false,
@@ -1577,12 +1581,37 @@
   }
 
   let hoveredAgentId = null;
+  let canvasOrbitHover = false;
   canvas.addEventListener('pointermove', event => {
     hoveredAgentId = config.showDetails && !config.isDragging ? agentAtPointer(event)?.id ?? null : null;
-    canvas.style.cursor = hoveredAgentId ? 'pointer' : '';
+    const wasOrbitHover = canvasOrbitHover;
+    canvasOrbitHover = false;
+    if (config.showDetails && !config.isDragging && config.focusedId) {
+      const focused = agentById(config.focusedId);
+      if (focused) {
+        const mx = (event.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
+        const my = 1 - (event.clientY / Math.max(1, window.innerHeight)) * 2;
+        const visible = getVisibleAgents();
+        const baseScale = config.starScale * (CONSTELLATION_LAYOUTS[visible.length]?.scale ?? 1) * focused.curScaleBoost;
+        const part = window.STELLAR_EVENTS?.orbitHoverPartFromPointer(
+          mx - focused.curPosX, my - focused.curPosY, baseScale,
+          focused.curFiveHOrbKnown, focused.curWeeklyOrbKnown) || 0;
+        if (part) {
+          config.hoverPart = part;
+          canvasOrbitHover = true;
+        } else if (wasOrbitHover) {
+          config.hoverPart = 0;
+        }
+      }
+    } else if (wasOrbitHover) {
+      config.hoverPart = 0;
+    }
+    canvas.style.cursor = (canvasOrbitHover || hoveredAgentId) ? 'pointer' : '';
   });
   canvas.addEventListener('pointerleave', () => {
     hoveredAgentId = null;
+    if (canvasOrbitHover) config.hoverPart = 0;
+    canvasOrbitHover = false;
     canvas.style.cursor = '';
   });
 
@@ -1744,9 +1773,7 @@
           }
         }
       }
-      // Finish stageAngle: yaw the constellation (and light parallax) so focus feels like a stage turn.
-      const staged = window.STELLAR_EVENTS?.applyStageOffset(tgtX, tgtY, config.stageAngle) || {x:tgtX + config.stageAngle, y:tgtY};
-      tgtX = staged.x; tgtY = staged.y;
+      // stageAngle is applied as view yaw while drawing — keep layout/hit centers stable.
       a.posX = tgtX; a.posY = tgtY;
       a.curPosX = lerp(a.curPosX, tgtX, k * 0.9);
       a.curPosY = lerp(a.curPosY, tgtY, k * 0.9);
@@ -1830,7 +1857,8 @@
     for (const a of visible) {
       const sScale = baseScale * a.curScaleBoost;
       const rotX = clampPitch(config.rotX + a.localRotX);
-      const rotY = config.rotY + a.localRotY + a.phaseOffset * 0.4;
+      const stageYaw = window.STELLAR_EVENTS?.stageViewYaw(config.stageAngle) || 0;
+      const rotY = config.rotY + a.localRotY + a.phaseOffset * 0.4 + stageYaw;
       const highlighted = hoveredAgentId === a.id && config.showDetails && !config.isDragging;
       const dim = (a.curDim ?? 1.0) * (a.curActivityDim ?? 1.0) * (highlighted ? 1.16 : 1);
       const isF = config.focusedId === a.id; const hPart = isF ? config.curHoverPart : 0; const hAmt = isF ? config.curHoverAmt : 0;

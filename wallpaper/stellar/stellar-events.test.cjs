@@ -2,7 +2,7 @@ const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const {
   detectStarEvents, detectResetCrossing, markEvent, activityVisual,
-  demoResetTimes, applyStageOffset, EVENT_COOLDOWN_MS
+  demoResetTimes, stageViewYaw, orbitHoverPartFromPointer, EVENT_COOLDOWN_MS
 } = require('./stellar-events.js');
 
 test('first telemetry snapshot never ignites or rebirths', () => {
@@ -79,8 +79,14 @@ test('demo reset stamps stay away from nearReset flash', () => {
   assert.ok(weekProg > 0.2 && weekProg < 0.8, weekProg);
 });
 
-test('stage offset moves layout and keeps finite coordinates', () => {
-  const p = applyStageOffset(0.4, 0.1, -0.22);
-  assert.notEqual(p.x, 0.4);
-  assert.ok(Number.isFinite(p.x) && Number.isFinite(p.y));
+test('stage view yaw is additive and does not invent NaN', () => {
+  assert.equal(stageViewYaw(-0.22), -0.22);
+  assert.equal(stageViewYaw(undefined), 0);
+});
+
+test('orbit ring pick returns 5h/weekly parts near expected radii', () => {
+  assert.equal(orbitHoverPartFromPointer(0.19, 0, 1, 1, 1), 5);
+  assert.equal(orbitHoverPartFromPointer(0.30, 0, 1, 1, 1), 6);
+  assert.equal(orbitHoverPartFromPointer(0, 0, 1, 1, 1), 0);
+  assert.equal(orbitHoverPartFromPointer(0.19, 0, 1, 0, 1), 0);
 });
