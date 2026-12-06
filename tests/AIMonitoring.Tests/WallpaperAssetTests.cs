@@ -54,6 +54,7 @@ public sealed class WallpaperAssetTests
         Assert.Equal(200, context.Response.StatusCode);
         var body = await ReadBody(context);
         Assert.Contains("lively-adapter.js", body, StringComparison.Ordinal);
+        Assert.Contains("stellar-events.js", body, StringComparison.Ordinal);
         Assert.DoesNotContain("diagnostics.js", body, StringComparison.Ordinal);
     }
 }

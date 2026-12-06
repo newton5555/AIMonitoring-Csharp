@@ -1,0 +1,86 @@
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const {
+  detectStarEvents, detectResetCrossing, markEvent, activityVisual,
+  demoResetTimes, applyStageOffset, EVENT_COOLDOWN_MS
+} = require('./stellar-events.js');
+
+test('first telemetry snapshot never ignites or rebirths', () => {
+  const e = detectStarEvents(
+    {telemetrySeen:false, fiveHourRemainingPct:0, weeklyRemainingPct:0, activity:'idle'},
+    {fiveHourRemainingPct:80, weeklyRemainingPct:90, activity:'working'}
+  );
+  assert.equal(e.igniteKey, null);
+  assert.equal(e.rebirthKey, null);
+});
+
+test('quota recovery from zero fires once-keyed ignite/rebirth', () => {
+  const e = detectStarEvents(
+    {telemetrySeen:true, fiveHourRemainingPct:0, weeklyRemainingPct:0, activity:'idle',
+      fiveHourResetsAt:null, weeklyResetsAt:null, creditRemainingPercent:null},
+    {fiveHourRemainingPct:66, weeklyRemainingPct:78, activity:'idle',
+      fiveHourResetsAt:null, weeklyResetsAt:null, creditRemainingPercent:null}
+  );
+  assert.equal(e.igniteKey, 'five-recover');
+  assert.equal(e.rebirthKey, 'weekly-recover');
+});
+
+test('idle or waiting entering working ignites; unknown does not', () => {
+  assert.equal(detectStarEvents(
+    {telemetrySeen:true, activity:'waiting', fiveHourRemainingPct:50, weeklyRemainingPct:50},
+    {activity:'working', fiveHourRemainingPct:50, weeklyRemainingPct:50}
+  ).igniteKey, 'work-enter');
+  assert.equal(detectStarEvents(
+    {telemetrySeen:true, activity:'unknown', fiveHourRemainingPct:50, weeklyRemainingPct:50},
+    {activity:'working', fiveHourRemainingPct:50, weeklyRemainingPct:50}
+  ).igniteKey, null);
+});
+
+test('event guard debounces the same key inside the cooldown window', () => {
+  const now = 1_000_000;
+  const first = markEvent(null, 'five-recover', now);
+  assert.equal(first.fired, true);
+  const again = markEvent(first.guard, 'five-recover', now + 1000);
+  assert.equal(again.fired, false);
+  const later = markEvent(again.guard, 'five-recover', now + EVENT_COOLDOWN_MS + 1);
+  assert.equal(later.fired, true);
+});
+
+test('reset crossing only when stamp is due', () => {
+  const past = new Date(Date.now() - 1000).toISOString();
+  const future = new Date(Date.now() + 60_000).toISOString();
+  assert.equal(detectResetCrossing(past, Date.now(), 'five'), 'five-cross:' + past);
+  assert.equal(detectResetCrossing(future, Date.now(), 'weekly'), null);
+  assert.equal(detectResetCrossing(null, Date.now(), 'five'), null);
+});
+
+test('activity channels separate working idle waiting from dormant unknown', () => {
+  const working = activityVisual('working', 0.1, 0, 0, {});
+  const idle = activityVisual('idle', 0.1, 0, 0, {});
+  const waiting = activityVisual('waiting', 0.1, 1.0, 0, {});
+  const dormant = activityVisual('working', 0.9, 0, 0, {unknown:true});
+  assert.ok(working.rate >= 0.32);
+  assert.ok(working.flow > idle.flow);
+  assert.ok(idle.veil < working.veil);
+  assert.ok(waiting.flow < idle.flow);
+  assert.ok(waiting.dimPulse !== 1 || waiting.rate !== working.rate);
+  assert.equal(dormant.flow, 0.22);
+  assert.equal(dormant.rate, 0);
+});
+
+test('demo reset stamps stay away from nearReset flash', () => {
+  const now = Date.parse('2026-12-06T12:00:00+08:00');
+  const t = demoResetTimes(now, 2.3);
+  const fiveMin = (Date.parse(t.fiveHourResetsAt) - now) / 60000;
+  const weekH = (Date.parse(t.weeklyResetsAt) - now) / 3600000;
+  const fiveProg = 1 - fiveMin / 300;
+  const weekProg = 1 - weekH / 168;
+  assert.ok(fiveProg > 0.2 && fiveProg < 0.8, fiveProg);
+  assert.ok(weekProg > 0.2 && weekProg < 0.8, weekProg);
+});
+
+test('stage offset moves layout and keeps finite coordinates', () => {
+  const p = applyStageOffset(0.4, 0.1, -0.22);
+  assert.notEqual(p.x, 0.4);
+  assert.ok(Number.isFinite(p.x) && Number.isFinite(p.y));
+});

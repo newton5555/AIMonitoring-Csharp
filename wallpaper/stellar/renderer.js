@@ -73,6 +73,7 @@
       curFiveHOrbKnown: 1.0,
       curWeeklyOrbKnown: 1.0,
       igniteTimer: -1, rebirthTimer: -1, dailyDissipateTimer: -1,
+      _telemetrySeen: false, _eventGuard: null, curVeil: 1.0, curActivityDim: 1.0,
       phaseOffset: cfg.phaseOffset
     };
   }
@@ -142,6 +143,16 @@
   // Backend Bridge & Launch Contract (window.STELLAR_BRIDGE)
   // =========================================================================
   // Full normalized snapshots replace, never merge, telemetry. No fake quota recovery.
+  function fireMotionEvent(a, kind, key) {
+    const events = window.STELLAR_EVENTS;
+    if (!events || !key) return;
+    const marked = events.markEvent(a._eventGuard, key, Date.now());
+    a._eventGuard = marked.guard;
+    if (!marked.fired) return;
+    if (kind === 'ignite' && a.igniteTimer < 0) a.igniteTimer = 0;
+    if (kind === 'rebirth' && a.rebirthTimer < 0) a.rebirthTimer = 0;
+  }
+
   function applyBackendSnapshot(payload) {
     if (!payload || !payload.agents || Array.isArray(payload.agents)) return false;
     const generated = Date.parse(payload.generatedAt);
@@ -152,6 +163,15 @@
       const src = payload.agents[a.id] || {};
       const number = (v, max) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= max ? v : null;
       const stamp = v => typeof v === 'string' && Number.isFinite(Date.parse(v)) ? v : null;
+      const prev = {
+        telemetrySeen: a._telemetrySeen === true,
+        fiveHourRemainingPct: a.fiveHourRemainingPct,
+        weeklyRemainingPct: a.weeklyRemainingPct,
+        fiveHourResetsAt: a.fiveHourResetsAt,
+        weeklyResetsAt: a.weeklyResetsAt,
+        activity: a.activity,
+        creditRemainingPercent: a.creditQuota?.remainingPercent ?? null
+      };
       a.quotaFailure = ['cli-not-installed','cli-version-unsupported','headless-query-failed','authorization-required','authorization-expired','cli-query-capability-unavailable','cli-query-failed','no-listener','endpoint-unavailable','cache-stale','ambiguous'].includes(src.quotaFailure) ? src.quotaFailure : null;
       a.quotaPlan = typeof src.quotaPlan === 'string' ? src.quotaPlan.slice(0,100) : null;
       a.quotaSource = ['headless','current-cli','statusline','island-cache','desktop-global','desktop-cn'].includes(src.quotaSource) ? src.quotaSource : null;
@@ -197,8 +217,19 @@
       a.activity = oneOf(src.activity, ['idle','working','waiting','unknown'], 'unknown');
       a.fiveHourRemainingMin = a.fiveHourResetsAt ? Math.max(0,(Date.parse(a.fiveHourResetsAt)-Date.now())/60000) : null;
       a.weeklyRemainingHours = a.weeklyResetsAt ? Math.max(0,(Date.parse(a.weeklyResetsAt)-Date.now())/3600000) : null;
+      const next = {
+        fiveHourRemainingPct: a.fiveHourRemainingPct,
+        weeklyRemainingPct: a.weeklyRemainingPct,
+        fiveHourResetsAt: a.fiveHourResetsAt,
+        weeklyResetsAt: a.weeklyResetsAt,
+        activity: a.activity,
+        creditRemainingPercent: a.creditQuota?.remainingPercent ?? null
+      };
+      const ev = window.STELLAR_EVENTS?.detectStarEvents(prev, next) || {igniteKey:null, rebirthKey:null};
+      fireMotionEvent(a, 'ignite', ev.igniteKey);
+      fireMotionEvent(a, 'rebirth', ev.rebirthKey);
+      a._telemetrySeen = true;
     }
-    // Events are animation-only. P8 currently has no confirmed-reset event stream.
     renderSummaryRows(); updateAgentDetail();
     return true;
   }
@@ -256,12 +287,15 @@
       const localPack = location.protocol === 'file:' || document.body.dataset.localPack === 'true';
       if (!localPack || document.body.dataset.demo === 'true') return;
       window.STELLAR_BRIDGE.setConnectionBadge('demo');
+      const nowMs = Date.now();
+      const demoAt = iso => window.STELLAR_EVENTS.demoResetTimes(nowMs, iso);
+      const codexOrbit = demoAt(0.0), claudeOrbit = demoAt(2.3), agyOrbit = demoAt(4.6);
       applyBackendSnapshot({
-        generatedAt: new Date().toISOString(),
+        generatedAt: new Date(nowMs).toISOString(),
         agents: {
-          codex: {weeklyRemainingPct:78, fiveHourRemainingPct:66, todayTotalTokens:4200000, weeklyTotalTokens:25100000, yesterdayTokens:3800000, monthToDateTokens:78000000, yearToDateTokens:842000000, recentRateNorm:.68, activity:'working'},
-          claude: {weeklyRemainingPct:62, fiveHourRemainingPct:43, todayTotalTokens:2600000, weeklyTotalTokens:16400000, yesterdayTokens:2200000, monthToDateTokens:52000000, yearToDateTokens:628000000, recentRateNorm:.28, activity:'waiting'},
-          antigravity: {weeklyRemainingPct:91, fiveHourRemainingPct:82, todayTotalTokens:1700000, weeklyTotalTokens:10900000, yesterdayTokens:1300000, monthToDateTokens:36000000, yearToDateTokens:296000000, recentRateNorm:.42, activity:'working'}
+          codex: {weeklyRemainingPct:78, fiveHourRemainingPct:66, todayTotalTokens:4200000, weeklyTotalTokens:25100000, yesterdayTokens:3800000, monthToDateTokens:78000000, yearToDateTokens:842000000, recentRateNorm:.68, activity:'working', fiveHourResetsAt:codexOrbit.fiveHourResetsAt, weeklyResetsAt:codexOrbit.weeklyResetsAt},
+          claude: {weeklyRemainingPct:62, fiveHourRemainingPct:43, todayTotalTokens:2600000, weeklyTotalTokens:16400000, yesterdayTokens:2200000, monthToDateTokens:52000000, yearToDateTokens:628000000, recentRateNorm:.28, activity:'waiting', fiveHourResetsAt:claudeOrbit.fiveHourResetsAt, weeklyResetsAt:claudeOrbit.weeklyResetsAt},
+          antigravity: {weeklyRemainingPct:91, fiveHourRemainingPct:82, todayTotalTokens:1700000, weeklyTotalTokens:10900000, yesterdayTokens:1300000, monthToDateTokens:36000000, yearToDateTokens:296000000, recentRateNorm:.42, activity:'working', fiveHourResetsAt:agyOrbit.fiveHourResetsAt, weeklyResetsAt:agyOrbit.weeklyResetsAt}
         }
       });
     },
@@ -296,7 +330,7 @@
       config.lastGeneratedAt = -Infinity;
       for (const a of AGENTS) Object.assign(a, {weeklyRemainingPct:null, fiveHourRemainingPct:null, quotaAccountVerified:null, quotaPlan:null, quotaSource:null, quotaObservedAt:null, quotaFailure:null, historicalWeeklyRemainingPct:null, historicalFiveHourRemainingPct:null, historicalQuotaObservedAt:null, creditQuota:null, historicalCreditQuota:null, historicalCreditSource:null, creditQuotaStatus:null, creditQuotaObservedAt:null, weeklyTotalTokens:null, todayCredits:null, sevenDayCredits:null, yesterdayCredits:null, monthToDateCredits:null, yearToDateCredits:null, todayNonBillableCredits:null, sevenDayNonBillableCredits:null,
         todayTotalTokens:null, todayTokenScope:null, yesterdayTokens:null, monthToDateTokens:null, yearToDateTokens:null, accountRecentSevenTokens:null, accountLastReportedDate:null, recentRateNorm:null, activity:'unknown', fiveHourResetsAt:null,
-        weeklyResetsAt:null, fiveHourRemainingMin:null, weeklyRemainingHours:null});
+        weeklyResetsAt:null, fiveHourRemainingMin:null, weeklyRemainingHours:null, _telemetrySeen:false, _eventGuard:null});
       renderSummaryRows(); updateAgentDetail();
       renderConsumptionHistory(null, '连接本机后台后查看趋势');
     }
@@ -1605,6 +1639,8 @@
     if (expired) { window.STELLAR_BRIDGE.disconnect(); return; }
     for (const a of AGENTS) {
       if (a.fiveHourResetsAt && Date.parse(a.fiveHourResetsAt) <= now) {
+        const cross = window.STELLAR_EVENTS?.detectResetCrossing(a.fiveHourResetsAt, now, 'five');
+        if (a._telemetrySeen) fireMotionEvent(a, 'ignite', cross);
         if (a.id === 'antigravity' && a.quotaObservedAt) {
           a.historicalFiveHourRemainingPct = a.fiveHourRemainingPct;
           a.historicalQuotaObservedAt = a.quotaObservedAt;
@@ -1612,6 +1648,8 @@
         a.fiveHourResetsAt = null; a.fiveHourRemainingPct = null;
       }
       if (a.weeklyResetsAt && Date.parse(a.weeklyResetsAt) <= now) {
+        const cross = window.STELLAR_EVENTS?.detectResetCrossing(a.weeklyResetsAt, now, 'weekly');
+        if (a._telemetrySeen) fireMotionEvent(a, 'rebirth', cross);
         if (a.id === 'antigravity' && a.quotaObservedAt) {
           a.historicalWeeklyRemainingPct = a.weeklyRemainingPct;
           a.historicalQuotaObservedAt = a.quotaObservedAt;
@@ -1706,6 +1744,9 @@
           }
         }
       }
+      // Finish stageAngle: yaw the constellation (and light parallax) so focus feels like a stage turn.
+      const staged = window.STELLAR_EVENTS?.applyStageOffset(tgtX, tgtY, config.stageAngle) || {x:tgtX + config.stageAngle, y:tgtY};
+      tgtX = staged.x; tgtY = staged.y;
       a.posX = tgtX; a.posY = tgtY;
       a.curPosX = lerp(a.curPosX, tgtX, k * 0.9);
       a.curPosY = lerp(a.curPosY, tgtY, k * 0.9);
@@ -1726,11 +1767,19 @@
         ? (accountEnergy === null ? dormantWeekly : Math.max(0.08, accountEnergy / 100))
         : a.weeklyRemainingPct === null ? dormantWeekly : a.weeklyRemainingPct / 100, k);
       a.curFiveH   = lerp(a.curFiveH,   weeklyCollapsed ? 0.05 : (a.fiveHourRemainingPct === null ? dormantFiveH : (a.fiveHourRemainingPct / 100)), k);
-      a.curTokens  = lerp(a.curTokens, a.id === 'qoder' ? (a.todayCredits == null ? 0 : Math.min(1,Math.log1p(a.todayCredits)/Math.log1p(finite(settings.dailyCreditCeiling,500,1,1e9)))) : a.todayTotalTokens === null ? 0 : Math.min(1, Math.log1p(a.todayTotalTokens / 120000) / Math.log1p(finite(settings.dailyTokenCeiling, 30000000, 1000000, 1000000000000) / 120000)), k);
-      a.curWeekTokens = lerp(a.curWeekTokens, a.id === 'qoder' ? (a.sevenDayCredits == null ? 0 : Math.min(1,Math.log1p(a.sevenDayCredits)/Math.log1p(finite(settings.weeklyCreditCeiling,3500,1,1e9)))) : a.weeklyTotalTokens === null ? 0 : Math.min(1, Math.log1p(a.weeklyTotalTokens / 800000) / Math.log1p(finite(settings.weeklyTokenCeiling, 150000000, 1000000, 1000000000000) / 800000)), k);
-      a.curRate    = lerp(a.curRate,    (weeklyCollapsed || fiveHDormant) ? 0.0 : (a.recentRateNorm ?? 0), k);
+      const tokenNorm = a.id === 'qoder' ? (a.todayCredits == null ? 0 : Math.min(1,Math.log1p(a.todayCredits)/Math.log1p(finite(settings.dailyCreditCeiling,500,1,1e9)))) : a.todayTotalTokens === null ? 0 : Math.min(1, Math.log1p(a.todayTotalTokens / 120000) / Math.log1p(finite(settings.dailyTokenCeiling, 30000000, 1000000, 1000000000000) / 120000));
+      const weekTokNorm = a.id === 'qoder' ? (a.sevenDayCredits == null ? 0 : Math.min(1,Math.log1p(a.sevenDayCredits)/Math.log1p(finite(settings.weeklyCreditCeiling,3500,1,1e9)))) : a.weeklyTotalTokens === null ? 0 : Math.min(1, Math.log1p(a.weeklyTotalTokens / 800000) / Math.log1p(finite(settings.weeklyTokenCeiling, 150000000, 1000000, 1000000000000) / 800000));
+      const actLook = window.STELLAR_EVENTS?.activityVisual(a.activity, a.recentRateNorm, simTime, a.phaseOffset, {
+        unknown: isUnknown, collapsed: weeklyCollapsed || fiveHDormant
+      }) || {rate: a.recentRateNorm ?? 0, flow: 0.35, veil: 1, dimPulse: 1};
+      // Veil/corona channel follows activity; quota-driven token mass stays in weekTok / weekly size.
+      a.curTokens  = lerp(a.curTokens, tokenNorm * actLook.veil, k);
+      a.curWeekTokens = lerp(a.curWeekTokens, weekTokNorm, k);
+      a.curRate    = lerp(a.curRate, actLook.rate, k);
       a.curUnknown = lerp(a.curUnknown, isUnknown ? 1.0 : 0.0, k);
-      a.curFlowSpeed = lerp(a.curFlowSpeed, (weeklyCollapsed || fiveHDormant) ? 0.18 : isUnknown ? 0.22 : (a.activity === 'idle' ? 0.42 : (a.activity === 'burst' ? 1.85 : a.activity === 'working' ? 1.0 : 0.32)), k);
+      a.curFlowSpeed = lerp(a.curFlowSpeed, actLook.flow, k);
+      a.curVeil = lerp(a.curVeil ?? 1, actLook.veil, k);
+      a.curActivityDim = lerp(a.curActivityDim ?? 1, actLook.dimPulse, k);
 
       const fKnown = a.fiveHourRemainingMin !== null, wKnown = a.weeklyRemainingHours !== null;
       if (fKnown) a.curFiveHProg = lerp(a.curFiveHProg, Math.max(0, Math.min(0.999, 1.0 - a.fiveHourRemainingMin / 300)), k);
@@ -1783,7 +1832,7 @@
       const rotX = clampPitch(config.rotX + a.localRotX);
       const rotY = config.rotY + a.localRotY + a.phaseOffset * 0.4;
       const highlighted = hoveredAgentId === a.id && config.showDetails && !config.isDragging;
-      const dim = (a.curDim ?? 1.0) * (highlighted ? 1.16 : 1);
+      const dim = (a.curDim ?? 1.0) * (a.curActivityDim ?? 1.0) * (highlighted ? 1.16 : 1);
       const isF = config.focusedId === a.id; const hPart = isF ? config.curHoverPart : 0; const hAmt = isF ? config.curHoverAmt : 0;
       const igniteNorm  = a.igniteTimer >= 0 ? Math.min(1, a.igniteTimer / 2.2) : 0;
       const rebirthNorm = a.rebirthTimer >= 0 ? Math.min(1, a.rebirthTimer / 3.2) : 0;
