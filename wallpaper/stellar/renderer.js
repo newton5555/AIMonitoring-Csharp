@@ -104,7 +104,7 @@
   for (const a of AGENTS) {
     Object.assign(a, { weeklyRemainingPct:null, fiveHourRemainingPct:null, quotaAccountVerified:null, todayTotalTokens:null, weeklyTotalTokens:null, todayCredits:null, sevenDayCredits:null, yesterdayCredits:null, monthToDateCredits:null, yearToDateCredits:null, todayNonBillableCredits:null, sevenDayNonBillableCredits:null, curWeekTokens:0,
       yesterdayTokens:null, monthToDateTokens:null, yearToDateTokens:null, recentRateNorm:null, fiveHourRemainingMin:null, weeklyRemainingHours:null, activity:'unknown',
-      curWeekly:0.62, curFiveH:0.22, curTokens:0, curRate:0, curUnknown:1,
+      curWeekly:0.16, curFiveH:0.10, curTokens:0, curRate:0, curUnknown:1,
       curFiveHOrbKnown:0, curWeeklyOrbKnown:0, fiveHourResetsAt:null, weeklyResetsAt:null });
   }
 
@@ -114,9 +114,13 @@
     offsetY: finite(settings.offsetY, 0, -0.2, 0.2),
     particleDensity: finite(settings.particleDensity, 0.8, 0.25, 1),
     animSpeed: finite(settings.animSpeed, 1, 0.3, 2),
+    autoRotateRate: finite(settings.autoRotateRate, 0.016, 0.0, 0.08),
+    volumeFlow: finite(settings.volumeFlow, 0.88, 0.25, 2),
+    ribbonFlow: finite(settings.ribbonFlow, 1.0, 0.25, 2),
+    particleFlow: finite(settings.particleFlow, 1.12, 0.25, 2),
     mouseMode: oneOf(settings.mouseMode, ['attract','repel','off'], 'attract'),
     quality: oneOf(settings.quality, ['low','high','ultra'], 'high'),
-    fpsLimit: finite(settings.fps, 30, 1, 60),
+    fpsLimit: finite(settings.fps, 45, 1, 60),
     showIcons: settings.showIcons === true,
     showSummary: settings.showSummary === true,
     showDetails: settings.showDetails !== false,
@@ -230,10 +234,28 @@
   }
 
   window.STELLAR_BRIDGE = {
+    setConnectionBadge(mode, message) {
+      const badge = document.getElementById('connectionBadge');
+      if (!badge) return;
+      if (mode === 'demo') {
+        document.body.dataset.demo = 'true';
+        delete document.body.dataset.offline;
+        badge.hidden = false;
+        badge.textContent = message || '离线演示 · 示例数据';
+      } else if (mode === 'offline') {
+        document.body.dataset.offline = 'true';
+        badge.hidden = false;
+        badge.textContent = message || '未连接本机 Host · 额度未知';
+      } else {
+        delete document.body.dataset.demo;
+        delete document.body.dataset.offline;
+        badge.hidden = true;
+      }
+    },
     startOfflineDemo() {
       const localPack = location.protocol === 'file:' || document.body.dataset.localPack === 'true';
       if (!localPack || document.body.dataset.demo === 'true') return;
-      document.body.dataset.demo = 'true';
+      window.STELLAR_BRIDGE.setConnectionBadge('demo');
       applyBackendSnapshot({
         generatedAt: new Date().toISOString(),
         agents: {
@@ -256,7 +278,9 @@
     applySnapshot: applyBackendSnapshot,
     applyMonitoringFrame(frame) {
       const adapted = window.STELLAR_TELEMETRY?.adapt(frame, settings);
-      return adapted ? applyBackendSnapshot(adapted) : false;
+      if (!adapted) return false;
+      if (document.body.dataset.demo !== 'true') window.STELLAR_BRIDGE.setConnectionBadge(null);
+      return applyBackendSnapshot(adapted);
     },
     applyConsumptionHistory(provider, days) {
       if (provider === 'qoder' && Array.isArray(days)) {
@@ -266,6 +290,8 @@
       if (provider === config.focusedId) renderConsumptionHistory(days, '暂无可用日统计');
     },
     disconnect() {
+      if (document.body.dataset.demo !== 'true')
+        window.STELLAR_BRIDGE.setConnectionBadge('offline', '未连接本机 Host · 额度未知');
       config.lastTelemetryAt = 0;
       config.lastGeneratedAt = -Infinity;
       for (const a of AGENTS) Object.assign(a, {weeklyRemainingPct:null, fiveHourRemainingPct:null, quotaAccountVerified:null, quotaPlan:null, quotaSource:null, quotaObservedAt:null, quotaFailure:null, historicalWeeklyRemainingPct:null, historicalFiveHourRemainingPct:null, historicalQuotaObservedAt:null, creditQuota:null, historicalCreditQuota:null, historicalCreditSource:null, creditQuotaStatus:null, creditQuotaObservedAt:null, weeklyTotalTokens:null, todayCredits:null, sevenDayCredits:null, yesterdayCredits:null, monthToDateCredits:null, yearToDateCredits:null, todayNonBillableCredits:null, sevenDayNonBillableCredits:null,
@@ -310,7 +336,7 @@
     },
     applyGeneralProperties(props) {
       beginNativeUpdate({});
-      if (props.fps) { config.fpsLimit = finite(Number(props.fps.value),30,1,60); nativeProps.fps={value:config.fpsLimit}; }
+      if (props.fps) { config.fpsLimit = finite(Number(props.fps.value),45,1,60); nativeProps.fps={value:config.fpsLimit}; }
       syncConfigUI();
     },
     setPaused(isPaused) { config.paused = Boolean(isPaused); }
@@ -517,9 +543,9 @@
 
     dens = heart * 0.44 + veins * 0.58 + corona * 0.34 + veil * 0.28 + polar * 0.22;
 
-    vec3 cCore = mix(uColCore, vec3(0.84, 0.88, 0.94), uUnknown * 0.30);
-    vec3 cMid  = mix(uColMid,  vec3(0.42, 0.52, 0.66), uUnknown * 0.32);
-    vec3 cOut  = mix(uColOut,  vec3(0.18, 0.24, 0.34), uUnknown * 0.35);
+    vec3 cCore = mix(uColCore, vec3(0.62, 0.68, 0.78), uUnknown * 0.55);
+    vec3 cMid  = mix(uColMid,  vec3(0.28, 0.34, 0.44), uUnknown * 0.58);
+    vec3 cOut  = mix(uColOut,  vec3(0.10, 0.13, 0.20), uUnknown * 0.62);
 
     vec3 cHeart  = mix(cMid, cCore, clamp(heart * 0.92 + filaments * 0.45, 0.0, 1.0));
     vec3 cVeins  = mix(cOut, cMid, clamp(filaments * 0.95 + 0.15, 0.0, 1.0));
@@ -736,7 +762,7 @@
     vEnergy = mix(0.08 * pulse, activeEnergy, strandActive);
     float restAlpha = mix(0.055, 0.32 + 0.68 * fiveQuota, strandActive);
     float hoverAlpha = 0.88 * activeHover + 0.06 * ghostHover;
-    vAlpha = taper * clamp(1.32 - (camZ0 - 4.0) * 0.26, 0.16, 1.15) * (restAlpha + burst * 0.45 * mix(0.35, 1.0, strandActive) + hoverAlpha) * (0.16 + 0.84 * smoothstep(0.02, 0.25, uWeekly)) * (1.0 - 0.35 * uUnknown) * uDimFactor;
+    vAlpha = taper * clamp(1.32 - (camZ0 - 4.0) * 0.26, 0.16, 1.15) * (restAlpha + burst * 0.45 * mix(0.35, 1.0, strandActive) + hoverAlpha) * (0.16 + 0.84 * smoothstep(0.02, 0.25, uWeekly)) * (1.0 - 0.55 * uUnknown) * uDimFactor;
   }`;
 
   const RIBBON_FS = `#version 300 es
@@ -745,9 +771,9 @@
   uniform float uUnknown; uniform vec3 uColCore; uniform vec3 uColMid; uniform vec3 uColOut;
   void main() {
     float profile = exp(-vSide * vSide * 5.2);
-    vec3 cCore = mix(uColCore, vec3(0.84, 0.88, 0.94), uUnknown * 0.30);
-    vec3 cMid  = mix(uColMid,  vec3(0.42, 0.52, 0.66), uUnknown * 0.32);
-    vec3 cOut  = mix(uColOut,  vec3(0.18, 0.24, 0.34), uUnknown * 0.35);
+    vec3 cCore = mix(uColCore, vec3(0.62, 0.68, 0.78), uUnknown * 0.55);
+    vec3 cMid  = mix(uColMid,  vec3(0.28, 0.34, 0.44), uUnknown * 0.58);
+    vec3 cOut  = mix(uColOut,  vec3(0.10, 0.13, 0.20), uUnknown * 0.62);
     vec3 col = mix(mix(cOut, cMid, 0.50 + 0.50 * vEnergy), cCore, pow(vEnergy, 2.0) * 0.78);
     float a = profile * vAlpha * (0.16 + 0.68 * vEnergy) * 0.42;
     fragColor = vec4(col * a, a);
@@ -830,9 +856,9 @@
   void main() {
     vec2 c = gl_PointCoord - 0.5; float r2 = dot(c, c);
     if (r2 > 0.25) discard;
-    vec3 cCore = mix(uColCore, vec3(0.84, 0.88, 0.94), uUnknown * 0.30);
-    vec3 cMid  = mix(uColMid,  vec3(0.42, 0.52, 0.66), uUnknown * 0.32);
-    vec3 cOut  = mix(uColOut,  vec3(0.18, 0.24, 0.34), uUnknown * 0.35);
+    vec3 cCore = mix(uColCore, vec3(0.62, 0.68, 0.78), uUnknown * 0.55);
+    vec3 cMid  = mix(uColMid,  vec3(0.28, 0.34, 0.44), uUnknown * 0.58);
+    vec3 cOut  = mix(uColOut,  vec3(0.10, 0.13, 0.20), uUnknown * 0.62);
     vec3 col = mix(mix(cOut, cMid, clamp(vTemp * 1.25, 0.0, 1.0)), cCore, smoothstep(0.52, 1.0, vTemp) * 0.78);
     float a = exp(-r2 * mix(22.0, 10.0, vBokeh)) * vAlpha * 0.58;
     fragColor = vec4(col * a, a);
@@ -1136,6 +1162,20 @@
           </button></div>`).join('');
     }
     let detailParent = card;
+    const head = document.getElementById('summaryHead');
+    if (head) {
+      const qoderOnly = vis.length > 0 && vis.every(a => a.id === 'qoder');
+      const hasQoder = vis.some(a => a.id === 'qoder');
+      const labels = qoderOnly
+        ? ['账户剩余', '—', '今日 Credits']
+        : hasQoder
+          ? ['额度', '短时', '今日消耗']
+          : ['周剩余', '5h 剩余', '今日消耗'];
+      for (const [sel, label] of [['[data-col="weekly"]', labels[0]], ['[data-col="fiveh"]', labels[1]], ['[data-col="today"]', labels[2]]]) {
+        const el = head.querySelector(sel);
+        if (el && el.textContent !== label) el.textContent = label;
+      }
+    }
     vis.forEach((a, i) => {
       const group = box.children[i];
       const row = group.firstElementChild;
@@ -1174,15 +1214,19 @@
         const remaining = a.creditQuota?.remainingPercent ?? null;
         metrics[0].textContent = remaining === null ? '未知' : Math.round(remaining)+'%';
         metrics[1].textContent = '—';
-        metrics[0].setAttribute('aria-label', '账户剩余积分 ' + (remaining === null ? '未知' : Math.round(remaining)+'%'));
-        metrics[1].setAttribute('aria-label', '不适用 5h 额度');
         metrics[0].classList.toggle('quota-known', remaining !== null);
         metrics[0].classList.toggle('metric-unknown', remaining === null);
+        metrics[0].classList.toggle('quota-historical', false);
+        metrics[1].classList.toggle('quota-known', false);
+        metrics[1].classList.toggle('quota-historical', false);
+        metrics[1].classList.toggle('metric-unknown', true);
         metrics[0].style.setProperty('--remaining', (remaining ?? 0)+'%');
-        metrics[0].title = 'Qoder 账户剩余额度 (非周额度)';
-        metrics[0].setAttribute('aria-label','账户额度 '+metrics[0].textContent);
-        metrics[1].setAttribute('aria-label','5h 额度不适用');
-        metrics[2].setAttribute('aria-label','今日可计费 Credits '+t);
+        metrics[1].style.removeProperty('--remaining');
+        metrics[0].title = 'Qoder 账户剩余额度（非周额度）';
+        metrics[1].title = 'Qoder 无 5 小时额度';
+        metrics[0].setAttribute('aria-label', '账户剩余积分 ' + metrics[0].textContent);
+        metrics[1].setAttribute('aria-label', '5h 额度不适用');
+        metrics[2].setAttribute('aria-label', '今日可计费 Credits ' + t);
       }
     });
     if (detail.parentElement !== detailParent) detailParent.append(detail);
@@ -1584,7 +1628,7 @@
   // Main Render Loop (Adaptive 1–6 Star GPU Budget)
   // =========================================================================
   const isStaticCapture = false;
-  let renderedFrames = 0, lastFrameMs = 0, simTime = 16.0, fpsCount = 0, fpsTimer = 0;
+  let renderedFrames = 0, lastFrameMs = 0, simTime = 16.0, autoRotatePhase = 0.0, fpsCount = 0, fpsTimer = 0;
   const lerp = (a, b, k) => a + (b - a) * k;
 
   function frame(now) {
@@ -1595,13 +1639,17 @@
     const cw = canvas.clientWidth || window.innerWidth, ch = canvas.clientHeight || window.innerHeight;
     if (cw > 0 && ch > 0 && (cw !== lastClientW || ch !== lastClientH)) resize();
 
-    const minDelta = config.fpsLimit > 0 ? (1000 / config.fpsLimit) : 0;
+    // Low quality keeps a calmer draw budget even if the slider is high.
+    const drawFps = config.quality === 'low' ? Math.min(config.fpsLimit, 30) : config.fpsLimit;
+    const minDelta = drawFps > 0 ? (1000 / drawFps) : 0;
     const dtMs = now - lastFrameMs;
     if (renderedFrames > 2 && minDelta > 0 && dtMs < minDelta - 1.5) return;
     lastFrameMs = now;
 
     const dt = Math.min(dtMs / 1000, 0.05) || 0.016;
     simTime += dt * config.animSpeed;
+    // Scene spin uses its own rate so animSpeed only drives volume/ribbon/particle flow.
+    autoRotatePhase += dt * config.autoRotateRate;
 
     fpsCount++; fpsTimer += Math.max(0,dtMs/1000);
     if (fpsTimer >= 0.5) {
@@ -1611,14 +1659,16 @@
 
     const k = isStaticCapture ? 1.0 : (1.0 - Math.exp(-dt * 4.5));
     config.rotX = lerp(config.rotX, config.targetRotX, k);
-    config.rotY = lerp(config.rotY, config.targetRotY + simTime * 0.026, k);
-    config.mouseActive = lerp(config.mouseActive, config.mouseTargetActive, k);
+    config.rotY = lerp(config.rotY, config.targetRotY + autoRotatePhase, k);
+    const dragDeformMute = config.isDragging && config.dragMoved;
+    config.mouseActive = lerp(config.mouseActive, dragDeformMute ? 0.0 : config.mouseTargetActive, k);
 
     const visible = getVisibleAgents();
     const nVis = visible.length;
     const preset = CONSTELLATION_LAYOUTS[nVis] || CONSTELLATION_LAYOUTS[1];
     const baseScale = config.starScale * preset.scale;
-    const mouseSign = config.mouseMode === 'attract' ? 1.0 : (config.mouseMode === 'repel' ? -1.0 : 0.0);
+    const mouseSign = (dragDeformMute || config.mouseMode === 'off') ? 0.0
+      : (config.mouseMode === 'attract' ? 1.0 : (config.mouseMode === 'repel' ? -1.0 : 0.0));
 
     // Adaptive GPU budget so 6 stars at 4K remain silky smooth
     const q = QUALITY_PRESETS[config.quality] || QUALITY_PRESETS.high;
@@ -1670,15 +1720,17 @@
 
       const accountEnergy = a.creditQuota?.remainingPercent ?? null;
       // Zero paid credits is not evidence that all models are unavailable; keep the star alive.
+      // Unknown/empty stays dimmer than a real mid-quota star (no 0.62/0.46 "semi-live" fill).
+      const dormantWeekly = 0.14, dormantFiveH = 0.09;
       a.curWeekly  = lerp(a.curWeekly, a.id === 'qoder'
-        ? (accountEnergy === null ? 0.62 : Math.max(0.08, accountEnergy / 100))
-        : a.weeklyRemainingPct === null ? 0.62 : a.weeklyRemainingPct / 100, k);
-      a.curFiveH   = lerp(a.curFiveH,   weeklyCollapsed ? 0.05 : (a.fiveHourRemainingPct === null ? 0.46 : (a.fiveHourRemainingPct / 100)), k);
+        ? (accountEnergy === null ? dormantWeekly : Math.max(0.08, accountEnergy / 100))
+        : a.weeklyRemainingPct === null ? dormantWeekly : a.weeklyRemainingPct / 100, k);
+      a.curFiveH   = lerp(a.curFiveH,   weeklyCollapsed ? 0.05 : (a.fiveHourRemainingPct === null ? dormantFiveH : (a.fiveHourRemainingPct / 100)), k);
       a.curTokens  = lerp(a.curTokens, a.id === 'qoder' ? (a.todayCredits == null ? 0 : Math.min(1,Math.log1p(a.todayCredits)/Math.log1p(finite(settings.dailyCreditCeiling,500,1,1e9)))) : a.todayTotalTokens === null ? 0 : Math.min(1, Math.log1p(a.todayTotalTokens / 120000) / Math.log1p(finite(settings.dailyTokenCeiling, 30000000, 1000000, 1000000000000) / 120000)), k);
       a.curWeekTokens = lerp(a.curWeekTokens, a.id === 'qoder' ? (a.sevenDayCredits == null ? 0 : Math.min(1,Math.log1p(a.sevenDayCredits)/Math.log1p(finite(settings.weeklyCreditCeiling,3500,1,1e9)))) : a.weeklyTotalTokens === null ? 0 : Math.min(1, Math.log1p(a.weeklyTotalTokens / 800000) / Math.log1p(finite(settings.weeklyTokenCeiling, 150000000, 1000000, 1000000000000) / 800000)), k);
       a.curRate    = lerp(a.curRate,    (weeklyCollapsed || fiveHDormant) ? 0.0 : (a.recentRateNorm ?? 0), k);
       a.curUnknown = lerp(a.curUnknown, isUnknown ? 1.0 : 0.0, k);
-      a.curFlowSpeed = lerp(a.curFlowSpeed, (weeklyCollapsed || fiveHDormant) ? 0.20 : isUnknown ? 0.48 : (a.activity === 'idle' ? 0.45 : (a.activity === 'burst' ? 1.85 : a.activity === 'working' ? 1.0 : 0.35)), k);
+      a.curFlowSpeed = lerp(a.curFlowSpeed, (weeklyCollapsed || fiveHDormant) ? 0.18 : isUnknown ? 0.22 : (a.activity === 'idle' ? 0.42 : (a.activity === 'burst' ? 1.85 : a.activity === 'working' ? 1.0 : 0.32)), k);
 
       const fKnown = a.fiveHourRemainingMin !== null, wKnown = a.weeklyRemainingHours !== null;
       if (fKnown) a.curFiveHProg = lerp(a.curFiveHProg, Math.max(0, Math.min(0.999, 1.0 - a.fiveHourRemainingMin / 300)), k);
@@ -1749,7 +1801,7 @@
       gl.uniform1f(uStar.uFiveH, a.curFiveH);
       gl.uniform1f(uStar.uTokens, a.curTokens);
       gl.uniform1f(uStar.uRate, a.curRate);
-      gl.uniform1f(uStar.uFlowSpeed, a.curFlowSpeed);
+      gl.uniform1f(uStar.uFlowSpeed, a.curFlowSpeed * config.volumeFlow);
       gl.uniform1f(uStar.uUnknown, a.curUnknown);
       gl.uniform1f(uStar.uFiveHProg, a.curFiveHProg);
       gl.uniform1f(uStar.uWeeklyProg, a.curWeeklyProg);
@@ -1776,7 +1828,7 @@
       gl.uniform1f(uRib.uDimFactor, dim);
       gl.uniform1f(uRib.uWeekly, a.curWeekly);
       gl.uniform1f(uRib.uFiveH, a.curFiveH);
-      gl.uniform1f(uRib.uFlowSpeed, a.curFlowSpeed);
+      gl.uniform1f(uRib.uFlowSpeed, a.curFlowSpeed * config.ribbonFlow);
       gl.uniform1f(uRib.uUnknown, a.curUnknown); gl.uniform1i(uRib.uHoverPart, hPart); gl.uniform1f(uRib.uHoverAmt, hAmt);
       gl.uniform1f(uRib.uIgnite, igniteNorm);
       gl.uniform1f(uRib.uRebirth, rebirthNorm);
@@ -1801,7 +1853,7 @@
       gl.uniform1f(uPart.uTokens, a.curTokens);
       gl.uniform1f(uPart.uWeekTokens, a.curWeekTokens);
       gl.uniform1f(uPart.uRate, a.curRate);
-      gl.uniform1f(uPart.uFlowSpeed, a.curFlowSpeed);
+      gl.uniform1f(uPart.uFlowSpeed, a.curFlowSpeed * config.particleFlow);
       gl.uniform1f(uPart.uUnknown, a.curUnknown); gl.uniform1i(uPart.uHoverPart, hPart); gl.uniform1f(uPart.uHoverAmt, hAmt);
       gl.uniform1f(uPart.uDailyDissipate, dailyNorm);
       gl.uniform2f(uPart.uRot, rotX, rotY);

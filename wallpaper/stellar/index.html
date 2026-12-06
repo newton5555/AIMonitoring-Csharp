@@ -6,8 +6,8 @@
 <div class="hud-layer">
   <div class="agent-panels">
     <section class="agent-card" id="agentCard" aria-label="Agent 监控" hidden>
-      <p class="demo-badge" hidden>离线演示 · 示例数据</p>
-      <div class="summary-head"><span>Agent</span><span>周剩余</span><span>5h 剩余</span><span>今日消耗</span></div>
+      <p class="demo-badge" id="connectionBadge" hidden>离线演示 · 示例数据</p>
+      <div class="summary-head" id="summaryHead"><span>Agent</span><span data-col="weekly">周剩余</span><span data-col="fiveh">5h 剩余</span><span data-col="today">今日消耗</span></div>
       <div class="agent-rows" id="agentSummaryRows"></div>
       <section class="agent-detail" id="agentDetail" aria-label="Agent 详情" hidden>
         <dl class="agent-detail-grid" id="agentDetailGrid">
@@ -109,8 +109,8 @@
     </div>
     <h3>显示与性能</h3>
     <div class="ctrl">
-      <div class="ctrl-head"><span>帧率限制</span><span id="vFps">30 FPS</span></div>
-      <input type="range" id="cFps" min="1" max="60" value="30" aria-label="帧率限制">
+      <div class="ctrl-head"><span>帧率限制</span><span id="vFps">45 FPS</span></div>
+      <input type="range" id="cFps" min="1" max="60" value="45" aria-label="帧率限制">
     </div>
     <div class="toggle-row"><label><input type="checkbox" id="cSummary"> 显示监控摘要</label><label><input type="checkbox" id="cDetails"> 星体详情</label></div>
     <button class="mini-btn" id="btnResetSettings" type="button">恢复默认视觉参数</button>

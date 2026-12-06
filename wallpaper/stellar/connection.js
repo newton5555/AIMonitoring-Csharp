@@ -257,6 +257,9 @@
       if (error.message !== 'Unavailable') {
         reportPoll(error.name);
         status(error instanceof SyntaxError ? '在线 · 数据格式异常' : '连接中断 · 正在重试');
+        // HTTP Host page still loads assets, but telemetry is gone — make offline state obvious.
+        if (document.body.dataset.demo !== 'true')
+          window.STELLAR_BRIDGE?.setConnectionBadge?.('offline', '未连接本机 Host · 额度未知');
       }
       // No fabricated quota or reset. Renderer independently expires stale frames.
       delay = Math.min(10000, delay + 1000);

@@ -141,7 +141,10 @@
 .toggle-row label {display:flex;align-items:center;gap:5px;cursor:pointer;}
 .toggle-row input {accent-color:var(--codex);}
 #btnResetSettings {padding:7px;}
-@media(max-width:600px){.drawer{left:12px;top:12px}}
+@media(max-width:600px){
+  .drawer{left:12px;right:12px;top:12px;width:auto;max-width:none;}
+  body.settings-open .agent-panels{visibility:hidden;pointer-events:none;}
+}
 
 .quota-source-note{color:var(--muted);font-size:10.5px;margin:0 0 8px;}.quota-source-note:empty{display:none;}
 
@@ -165,7 +168,7 @@
   display: flex; flex-direction: column; gap: 12px;
 }
 .agent-card, .consumption-card {
-  --panel-label: #9caec7;
+  --panel-label: #b7c8df;
   --panel-rule: rgba(164, 190, 229, .13);
   pointer-events: auto; border: 1px solid var(--panel-rule); border-radius: 14px;
   background: linear-gradient(155deg, rgba(16,25,43,.96), rgba(8,13,25,.93) 76%);
@@ -184,7 +187,7 @@
 .consumption-periods > div + div { padding-left: 10px; border-left: 1px solid var(--panel-rule); }
 .consumption-periods dt { color: var(--panel-label); font-size: 10px; }
 .consumption-periods dd { margin-top: 2px; overflow-wrap: anywhere; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.consumption-periods dd.metric-unknown { color: var(--panel-label); font-size: 12px; font-weight: 400; }
+.consumption-periods dd.metric-unknown { color: #c2d1e4; font-size: 12.5px; font-weight: 500; }
 .consumption-trend { margin-top: 11px; padding-top: 8px; border-top: 1px solid var(--panel-rule); }
 .consumption-trend h3 { margin-bottom: 5px; color: #e7effd; font-size: 11px; font-weight: 550; }
 .consumption-trend-status { color: var(--panel-label); font-size: 10.5px; }
@@ -199,7 +202,13 @@
 .consumption-chart li:hover i, .consumption-chart li:last-child i { opacity: .95; }
 .consumption-chart .day-zero i { background: var(--panel-label); opacity: .4; }
 .consumption-chart .day-unknown i { height: 1px; background: none; border-bottom: 1px dashed var(--panel-label); }
-body[data-demo="true"] .demo-badge { display: block; color: var(--panel-label); font-size: 10px; padding: 5px 9px 0; }
+.demo-badge {
+  display: none; color: #d7e4f7; font-size: 10.5px; font-weight: 500;
+  padding: 6px 9px 2px; letter-spacing: 0.02em;
+}
+body[data-demo="true"] .demo-badge,
+body[data-offline="true"] .demo-badge { display: block; }
+body[data-offline="true"] .demo-badge { color: #f0d9a8; }
 .summary-head, .agent-line {
   display: grid;
   grid-template-columns: minmax(96px,1.65fr) repeat(2,minmax(0,.78fr)) minmax(0,1.25fr);
@@ -207,7 +216,7 @@ body[data-demo="true"] .demo-badge { display: block; color: var(--panel-label); 
   align-items: center;
   text-align: right; padding-inline: 9px;
 }
-.summary-head { padding-block: 9px 8px; border-bottom: 1px solid var(--panel-rule); font-size: 10.5px; color: var(--panel-label); }
+.summary-head { padding-block: 9px 8px; border-bottom: 1px solid var(--panel-rule); font-size: 10.5px; color: #c5d4e8; font-weight: 500; }
 .summary-head span:first-child { text-align: left; }
 .agent-card .agent-rows { gap: 0; padding-top: 3px; }
 .agent-row { display: flex; flex-direction: column; flex: 0 0 auto; }
@@ -236,7 +245,7 @@ body[data-demo="true"] .demo-badge { display: block; color: var(--panel-label); 
 .agent-line .dot { background: var(--agent-color); box-shadow: 0 0 6px var(--agent-tint); }
 .agent-line:disabled { cursor: default; }
 .agent-line strong { position: relative; margin: 0; font-size: 13px; font-weight: 550; font-variant-numeric: tabular-nums; }
-.agent-line strong.metric-unknown { color: var(--panel-label); font-size: 11px; font-weight: 400; }
+.agent-line strong.metric-unknown { color: #c2d1e4; font-size: 11.5px; font-weight: 500; }
 .agent-line strong.quota-known { padding-bottom: 4px; }
 .agent-line strong.quota-known::after {
   content: ''; position: absolute; right: 0; bottom: 0; width: 22px; height: 2px; border-radius: 2px;
@@ -273,6 +282,7 @@ body[data-demo="true"] .demo-badge { display: block; color: var(--panel-label); 
 .agent-detail .quota-refresh-status { margin: 4px 0 0; }
 @media (max-width: 600px) {
   .agent-panels { --center-adjustment: 6px; inset: 12px 12px 24px auto; width: min(376px, calc(100vw - 24px)); }
+  body.settings-open .agent-panels { visibility: hidden; pointer-events: none; }
 }
 @media (min-height: 680px) {
   .agent-card { max-height: calc(50% - 104px); }

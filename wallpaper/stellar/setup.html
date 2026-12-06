@@ -27,11 +27,13 @@
       <button type="button" data-digit="0">0</button>
       <button type="button" data-backspace>退格</button>
     </div>
-    <button>连接并打开壁纸</button>
+    <button type="submit" class="primary-cta">连接并打开壁纸</button>
   </form>
   <p id="status" role="status">配对码两分钟内有效，仅授权读取壁纸监控数据。</p>
-  <a href="/wallpaper/">打开壁纸</a>
-  <button id="disconnect" type="button">断开授权</button>
+  <div class="footer-actions">
+    <button id="disconnect" type="button" class="secondary-cta">断开授权</button>
+    <a href="/wallpaper/" class="quiet-link">仅打开壁纸</a>
+  </div>
 </main>
 <script src="setup.js"></script>
 </body>
