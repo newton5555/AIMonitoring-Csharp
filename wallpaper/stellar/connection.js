@@ -121,7 +121,15 @@
     probe();
     return;
   }
-  if (!onHostPage) return;
+  if (!onHostPage) {
+    // Local http static preview (Live Server etc.) — still fill the instance UI.
+    if (location.hostname === '127.0.0.1' || location.hostname === 'localhost') {
+      window.STELLAR_BRIDGE?.startOfflineDemo();
+    }
+    return;
+  }
+  // Host page: show labeled fake data until a real telemetry snapshot arrives.
+  window.STELLAR_BRIDGE?.startOfflineDemo();
   let historySelection;
   let qoderEdition;
   async function readConsumptionHistory() {
@@ -228,7 +236,10 @@
       if (!response.ok) {
         if (response.status === 401) window.STELLAR_BRIDGE?.disconnect();
         if (response.status === 401) status('在线 · 需要授权', true);
-        else if (response.status === 503) status('在线 · 正在等待首帧数据');
+        else if (response.status === 503) {
+          status('在线 · 正在等待首帧数据');
+          window.STELLAR_BRIDGE?.startOfflineDemo();
+        }
         else status('连接异常 · HTTP ' + response.status);
         throw Error('Unavailable');
       }
@@ -257,11 +268,10 @@
       if (error.message !== 'Unavailable') {
         reportPoll(error.name);
         status(error instanceof SyntaxError ? '在线 · 数据格式异常' : '连接中断 · 正在重试');
-        // HTTP Host page still loads assets, but telemetry is gone — make offline state obvious.
-        if (document.body.dataset.demo !== 'true')
-          window.STELLAR_BRIDGE?.setConnectionBadge?.('offline', '未连接本机 Host · 额度未知');
       }
-      // No fabricated quota or reset. Renderer independently expires stale frames.
+      // Keep the labeled instance demo visible while Host telemetry is unavailable.
+      // Do not invent live account recovery — startOfflineDemo is explicitly badge-marked.
+      window.STELLAR_BRIDGE?.startOfflineDemo();
       delay = Math.min(10000, delay + 1000);
     } finally {
       clearTimeout(timer);

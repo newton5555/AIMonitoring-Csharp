@@ -25,6 +25,7 @@ public sealed class WallpaperEndpoint(LocalApiAccess access, SnapshotPublisher p
             ["/wallpaper/wallpaper-config.js"] = ("wallpaper-config.js", "text/javascript; charset=utf-8"),
             ["/wallpaper/telemetry-adapter.js"] = ("telemetry-adapter.js", "text/javascript; charset=utf-8"),
             ["/wallpaper/stellar-events.js"] = ("stellar-events.js", "text/javascript; charset=utf-8"),
+            ["/wallpaper/stellar-demo-data.js"] = ("stellar-demo-data.js", "text/javascript; charset=utf-8"),
             ["/wallpaper/renderer.js"] = ("renderer.js", "text/javascript; charset=utf-8"),
             ["/wallpaper/connection.js"] = ("connection.js", "text/javascript; charset=utf-8"),
             ["/wallpaper/lively-adapter.js"] = ("lively-adapter.js", "text/javascript; charset=utf-8"),

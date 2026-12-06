@@ -287,21 +287,28 @@
         badge.hidden = true;
       }
     },
-    startOfflineDemo() {
-      const localPack = location.protocol === 'file:' || document.body.dataset.localPack === 'true';
-      if (!localPack || document.body.dataset.demo === 'true') return;
-      window.STELLAR_BRIDGE.setConnectionBadge('demo');
+    shouldUseInstanceDemo() {
+      return window.STELLAR_DEMO_DATA?.shouldUseInstanceDemo(location, document.body.dataset) === true;
+    },
+    startOfflineDemo(opts = {}) {
+      const force = opts.force === true;
+      if (!window.STELLAR_BRIDGE.shouldUseInstanceDemo()) return;
+      if (document.body.dataset.demo === 'true' && !force) return;
       const nowMs = Date.now();
-      const demoAt = iso => window.STELLAR_EVENTS.demoResetTimes(nowMs, iso);
-      const codexOrbit = demoAt(0.0), claudeOrbit = demoAt(2.3), agyOrbit = demoAt(4.6);
-      applyBackendSnapshot({
-        generatedAt: new Date(nowMs).toISOString(),
-        agents: {
-          codex: {weeklyRemainingPct:78, fiveHourRemainingPct:66, todayTotalTokens:4200000, weeklyTotalTokens:25100000, yesterdayTokens:3800000, monthToDateTokens:78000000, yearToDateTokens:842000000, recentRateNorm:.68, activity:'working', fiveHourResetsAt:codexOrbit.fiveHourResetsAt, weeklyResetsAt:codexOrbit.weeklyResetsAt},
-          claude: {weeklyRemainingPct:62, fiveHourRemainingPct:43, todayTotalTokens:2600000, weeklyTotalTokens:16400000, yesterdayTokens:2200000, monthToDateTokens:52000000, yearToDateTokens:628000000, recentRateNorm:.28, activity:'waiting', fiveHourResetsAt:claudeOrbit.fiveHourResetsAt, weeklyResetsAt:claudeOrbit.weeklyResetsAt},
-          antigravity: {weeklyRemainingPct:91, fiveHourRemainingPct:82, todayTotalTokens:1700000, weeklyTotalTokens:10900000, yesterdayTokens:1300000, monthToDateTokens:36000000, yearToDateTokens:296000000, recentRateNorm:.42, activity:'working', fiveHourResetsAt:agyOrbit.fiveHourResetsAt, weeklyResetsAt:agyOrbit.weeklyResetsAt}
-        }
-      });
+      const snap = window.STELLAR_DEMO_DATA.buildInstanceDemoSnapshot(nowMs, phase =>
+        window.STELLAR_EVENTS.demoResetTimes(nowMs, phase));
+      // Show Qoder in the free slot for a complete instance preview.
+      if (Array.isArray(snap.agentSlots)) {
+        config.agentSlots = window.STELLAR_TELEMETRY.normalizeAgentSlots(snap.agentSlots);
+        refreshAgentSlots();
+      }
+      if (force) {
+        config.lastGeneratedAt = -Infinity;
+        config.lastTelemetryAt = 0;
+        for (const a of AGENTS) { a._telemetrySeen = false; a._eventGuard = null; }
+      }
+      window.STELLAR_BRIDGE.setConnectionBadge('demo', '离线演示 · 示例数据（非本机实时）');
+      applyBackendSnapshot({ generatedAt: snap.generatedAt, agents: snap.agents });
     },
     isManagedWallpaper: () => managedWallpaper,
     wallpaperFragment() {
@@ -317,7 +324,12 @@
     applyMonitoringFrame(frame) {
       const adapted = window.STELLAR_TELEMETRY?.adapt(frame, settings);
       if (!adapted) return false;
-      if (document.body.dataset.demo !== 'true') window.STELLAR_BRIDGE.setConnectionBadge(null);
+      // Live Host telemetry always replaces the labeled instance demo fill.
+      if (document.body.dataset.demo === 'true') {
+        config.lastGeneratedAt = -Infinity;
+        for (const a of AGENTS) { a._telemetrySeen = false; a._eventGuard = null; }
+      }
+      window.STELLAR_BRIDGE.setConnectionBadge(null);
       return applyBackendSnapshot(adapted);
     },
     applyConsumptionHistory(provider, days) {
@@ -328,8 +340,8 @@
       if (provider === config.focusedId) renderConsumptionHistory(days, '暂无可用日统计');
     },
     disconnect() {
-      if (document.body.dataset.demo !== 'true')
-        window.STELLAR_BRIDGE.setConnectionBadge('offline', '未连接本机 Host · 额度未知');
+      // Already on the labeled instance demo — avoid clearing/refilling on every poll tick.
+      if (document.body.dataset.demo === 'true' && config.lastTelemetryAt) return;
       config.lastTelemetryAt = 0;
       config.lastGeneratedAt = -Infinity;
       for (const a of AGENTS) Object.assign(a, {weeklyRemainingPct:null, fiveHourRemainingPct:null, quotaAccountVerified:null, quotaPlan:null, quotaSource:null, quotaObservedAt:null, quotaFailure:null, historicalWeeklyRemainingPct:null, historicalFiveHourRemainingPct:null, historicalQuotaObservedAt:null, creditQuota:null, historicalCreditQuota:null, historicalCreditSource:null, creditQuotaStatus:null, creditQuotaObservedAt:null, weeklyTotalTokens:null, todayCredits:null, sevenDayCredits:null, yesterdayCredits:null, monthToDateCredits:null, yearToDateCredits:null, todayNonBillableCredits:null, sevenDayNonBillableCredits:null,
@@ -337,6 +349,12 @@
         weeklyResetsAt:null, fiveHourRemainingMin:null, weeklyRemainingHours:null, _telemetrySeen:false, _eventGuard:null});
       renderSummaryRows(); updateAgentDetail();
       renderConsumptionHistory(null, '连接本机后台后查看趋势');
+      // Instance/preview paths fall back to a clearly labeled fake fill, not an empty unknown sky.
+      if (window.STELLAR_BRIDGE.shouldUseInstanceDemo()) {
+        window.STELLAR_BRIDGE.startOfflineDemo({ force: true });
+      } else {
+        window.STELLAR_BRIDGE.setConnectionBadge('offline', '未连接本机 Host · 额度未知');
+      }
     }
   };
 

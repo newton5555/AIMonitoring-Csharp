@@ -6,7 +6,7 @@ const path = require('node:path');
 const script = fs.readFileSync(path.join(__dirname,'connection.js'),'utf8');
 const settle = () => new Promise(resolve=>setImmediate(resolve));
 
-function start({managed=true, enabled=true, file=false, lively=false, httpsRemote=false, available=true, markerWidth=7, markerHeight=3, panelResult=true, panelStatus=200, quotaResult='offline', quotaStatus=200}={}) {
+function start({managed=true, enabled=true, file=false, lively=false, httpsRemote=false, staticPreview=false, available=true, markerWidth=7, markerHeight=3, panelResult=true, panelStatus=200, quotaResult='offline', quotaStatus=200}={}) {
   const calls=[], applied=[], timers=[], consumptionHistory=[];
   const events={};
   let disconnected=0, navigated=null, frames=0, demos=0;
@@ -30,7 +30,7 @@ function start({managed=true, enabled=true, file=false, lively=false, httpsRemot
   const protocol = lively || httpsRemote ? 'https:' : file ? 'file:' : 'http:';
   const hostname = lively ? '3qgnusf1.localhost' : httpsRemote ? 'example.com' : file ? '' : '127.0.0.1';
   const origin = lively ? 'https://3qgnusf1.localhost' : httpsRemote ? 'https://example.com' : file ? 'null' : 'http://127.0.0.1:18765';
-  const pathname = lively || httpsRemote ? '/index.html' : '/wallpaper/';
+  const pathname = lively || httpsRemote || staticPreview ? '/index.html' : '/wallpaper/';
   const context={
     URLSearchParams, AbortController, Date, Error, SyntaxError,
     location:{protocol,hostname,origin,pathname,hash:'',
@@ -124,7 +124,7 @@ test('native connected wallpaper reads transient flag and toggles both ways',asy
   const x=start();await settle();
   assert.deepEqual(x.applied,[true]);
   assert.equal(x.frames(),1);
-  assert.equal(x.demos(),0);
+  assert.equal(x.demos(),1);
   assert.equal(x.calls.find(c=>c.url==='/wallpaper/ui-state').options.headers['X-Stellar-Client'],'1');
   x.panel(false);await x.tick(1200);assert.equal(x.applied.at(-1),false);
 });
@@ -193,4 +193,15 @@ test('ordinary https pages are not treated as a local wallpaper pack',async()=>{
   const x=start({httpsRemote:true,available:true});await settle();
   assert.equal(x.demos(),0);
   assert.equal(x.navigated(),null);
+});
+
+test('Host page fills instance demo before live telemetry',async()=>{
+  const x=start({available:false});await settle();
+  assert.equal(x.demos(),1);
+});
+
+test('localhost static preview fills instance demo without Host routes',async()=>{
+  const x=start({managed:false, staticPreview:true});await settle();
+  assert.equal(x.demos(),1);
+  assert.equal(x.calls.length,0);
 });
