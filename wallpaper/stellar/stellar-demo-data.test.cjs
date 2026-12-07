@@ -30,3 +30,19 @@ test('instance demo context allows file, localhost and localPack but not remote 
   assert.equal(shouldUseInstanceDemo({protocol:'https:', hostname:'example.com'}, {}), false);
   assert.equal(shouldUseInstanceDemo({protocol:'https:', hostname:'example.com'}, {localPack:'true'}), true);
 });
+
+test('classic browser scripts can load events and demo data in one realm', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const vm = require('node:vm');
+  const dir = __dirname;
+  const ctx = { window: {}, console };
+  ctx.window = ctx;
+  ctx.globalThis = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(path.join(dir, 'stellar-events.js'), 'utf8'), ctx, { filename: 'stellar-events.js' });
+  vm.runInContext(fs.readFileSync(path.join(dir, 'stellar-demo-data.js'), 'utf8'), ctx, { filename: 'stellar-demo-data.js' });
+  assert.equal(typeof ctx.STELLAR_EVENTS.demoResetTimes, 'function');
+  assert.equal(typeof ctx.STELLAR_DEMO_DATA.buildInstanceDemoSnapshot, 'function');
+  assert.equal(ctx.STELLAR_DEMO_DATA.shouldUseInstanceDemo({protocol:'http:', hostname:'127.0.0.1'}, {}), true);
+});
