@@ -28,7 +28,7 @@
 
     return {
       generatedAt: new Date(now).toISOString(),
-      agentSlots: ['codex', 'claude', 'antigravity', 'qoder'],
+      agentSlots: ['codex', 'none', 'none', 'none'],
       agents: {
         codex: {
           weeklyRemainingPct: 78,

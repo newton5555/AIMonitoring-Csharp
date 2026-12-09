@@ -35,12 +35,16 @@
   function defaultManualState(demoSnap) {
     const agents = {};
     const src = demoSnap?.agents || {};
+    const slots = Array.isArray(demoSnap?.agentSlots)
+      ? demoSnap.agentSlots
+      : ['codex', 'none', 'none', 'none'];
+    const enabled = new Set(slots.filter(id => id && id !== 'none'));
     for (const id of AGENTS) {
       const a = src[id] || {};
       if (id === 'qoder') {
         const included = a.creditQuota?.included || { total: 2000, used: 560 };
         agents[id] = {
-          enabled: true,
+          enabled: enabled.has(id),
           activity: a.activity || 'idle',
           todayCredits: a.todayCredits ?? 42.5,
           includedTotal: included.total ?? 2000,
@@ -49,7 +53,7 @@
         };
       } else {
         agents[id] = {
-          enabled: true,
+          enabled: enabled.has(id),
           activity: a.activity || 'working',
           weeklyRemainingPct: a.weeklyRemainingPct ?? 70,
           fiveHourRemainingPct: a.fiveHourRemainingPct ?? 50,
@@ -61,7 +65,7 @@
     }
     return {
       mode: 'follow',
-      agentSlots: demoSnap?.agentSlots || ['codex', 'claude', 'antigravity', 'qoder'],
+      agentSlots: slots,
       agents
     };
   }
@@ -201,7 +205,7 @@
     const enabled = new Set((state.agentSlots || []).filter(id => id && id !== 'none'));
     for (const id of AGENTS) {
       const slot = rootEl.querySelector(`[data-slot="${id}"]`);
-      if (slot) slot.checked = enabled.has(id) || state.agents?.[id]?.enabled === true;
+      if (slot) slot.checked = enabled.has(id);
       const block = rootEl.querySelector(`[data-agent="${id}"]`);
       const a = state.agents?.[id];
       if (!block || !a) continue;

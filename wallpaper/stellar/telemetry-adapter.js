@@ -216,7 +216,7 @@
   // Tight star-cluster presets: shared center mass, local depth, not a wide constellation.
   // Packed cluster cores: members sit inside one shared mass, not a wide diamond.
   const constellationLayouts = Object.freeze({
-    1: { scale:0.86, pts:[[0.00,0.01]] },
+    1: { scale:1.05, pts:[[0.00,0.01]] },
     2: { scale:0.72, pts:[[-0.07,0.03],[0.08,-0.01]] },
     3: { scale:0.66, pts:[[-0.08,0.05],[0.08,0.04],[0.00,-0.07]] },
     4: { scale:0.62, pts:[[-0.07,0.055],[0.065,0.06],[-0.05,-0.055],[0.075,-0.04]] },

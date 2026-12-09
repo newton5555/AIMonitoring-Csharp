@@ -51,7 +51,7 @@
   },
   "slot2": {
     "type": "dropdown",
-    "value": 2,
+    "value": 0,
     "text": "槽位 2",
     "items": [
       "不显示",
@@ -63,7 +63,7 @@
   },
   "slot3": {
     "type": "dropdown",
-    "value": 3,
+    "value": 0,
     "text": "槽位 3",
     "items": [
       "不显示",
@@ -96,7 +96,7 @@
     "step": 5,
     "text": "恒星大小 (%)",
     "help": "Lively 滑块使用整数百分比，适配层会换算为 Wallpaper Engine 的 0.65–1.30。",
-    "value": 100
+    "value": 105
   },
   "offsety": {
     "type": "slider",

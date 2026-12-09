@@ -6,7 +6,7 @@ const {demoResetTimes} = require('./stellar-events.js');
 test('instance demo snapshot fills four agents with mid-window resets and Qoder credits', () => {
   const now = Date.parse('2026-12-06T12:00:00+08:00');
   const snap = buildInstanceDemoSnapshot(now, phase => demoResetTimes(now, phase));
-  assert.deepEqual(snap.agentSlots, ['codex','claude','antigravity','qoder']);
+  assert.deepEqual(snap.agentSlots, ['codex','none','none','none']);
   assert.equal(snap.agents.codex.activity, 'working');
   assert.equal(snap.agents.claude.activity, 'waiting');
   assert.equal(snap.agents.antigravity.activity, 'working');

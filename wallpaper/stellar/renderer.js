@@ -115,7 +115,7 @@
       new URLSearchParams(location.hash.slice(1)).get('we') !== '1');
   const config = {
     agentSlots: window.STELLAR_TELEMETRY.normalizeAgentSlots(settings.agentSlots, settings.visibleCount),
-    starScale: finite(settings.starScale, 0.92, 0.55, 1.30),
+    starScale: finite(settings.starScale, 1.05, 0.55, 1.30),
     offsetY: finite(settings.offsetY, 0, -0.2, 0.2),
     particleDensity: finite(settings.particleDensity, 0.8, 0.25, 1),
     animSpeed: finite(settings.animSpeed, 1, 0.3, 2),
@@ -516,61 +516,46 @@
     float r = length(uv);
     float energy = clamp(uClusterEnergy, 0.0, 1.35);
 
-    // Dark wallpaper plate — keep the room black, let the cluster carry light.
-    vec3 col = mix(vec3(0.004, 0.006, 0.014), vec3(0.0010, 0.0014, 0.0035), clamp(r * 0.95, 0.0, 1.0));
+    // Deep space plate — even field, subject carries the light.
+    vec3 col = mix(vec3(0.0035, 0.0045, 0.012), vec3(0.0008, 0.0010, 0.0028), clamp(r * 0.75, 0.0, 1.0));
 
-    vec3 np = vec3(uv * 2.8, uTime * 0.009);
-    float n1 = fbm3(np) * 0.5 + 0.5;
-    float n2 = gyroid(np * 1.8 + vec3(n1 * 1.15)) * 0.5 + 0.5;
-    float n3 = fbm3(np * 0.7 + vec3(2.4, -1.6, 0.9)) * 0.5 + 0.5;
-    float filament = smoothstep(0.34, 0.9, n1 * 0.4 + n2 * 0.35 + n3 * 0.25);
+    // Very soft ambient tint so the plate is not pure black.
+    vec3 tint = mix(uNebLeft, uNebRight, smoothstep(-0.7, 0.7, uv.x));
+    col += tint * exp(-r * r * 1.8) * 0.045 * (0.45 + 0.35 * energy);
+    col += uNebBottom * exp(-r * r * 4.5) * 0.03 * energy;
 
-    float cluster = exp(-r * r * 4.4) * (0.35 + 0.65 * n1);
-    float halo = exp(-r * r * 1.55);
-    vec3 topNeb = mix(uNebLeft, uNebRight, smoothstep(-0.5, 0.5, uv.x));
-    vec3 dust = mix(uNebBottom * 0.85, topNeb, 0.55 + 0.2 * n3);
-
-    // Soft colored dust only — never a white wash.
-    col += dust * cluster * (0.22 + 0.38 * filament) * (0.35 + 0.45 * energy);
-    col += topNeb * halo * n2 * 0.08 * (0.35 + 0.40 * energy);
-    col += mix(uNebBottom, topNeb, 0.5) * exp(-r * 8.5) * 0.07 * energy;
-
-    // Sparse far field.
-    for (int i = 0; i < 2; i++) {
-      float scale = (i == 0) ? 130.0 : 240.0;
-      vec2 gv = fract(uv * scale) - 0.5;
-      vec2 id = floor(uv * scale);
-      float h = hash21(id + float(i) * 97.0);
-      if (h > 0.9952) {
-        vec2 offs = vec2(hash21(id * 1.3), hash21(id * 2.1)) - 0.5;
-        float d = length(gv - offs * 0.72);
-        float twinkle = 0.70 + 0.30 * sin(uTime * (0.8 + fract(h * 31.0) * 1.6) + h * 60.0);
-        col += vec3(0.78, 0.86, 1.0) * smoothstep(0.07, 0.0, d) * twinkle * (i == 0 ? 0.34 : 0.18);
-      }
+    // Far-field galaxies: a few soft ellipses.
+    for (int g = 0; g < 5; g++) {
+      float fi = float(g);
+      vec2 gid = vec2(hash21(vec2(fi + 11.1, 3.7)), hash21(vec2(fi * 5.3, 9.1))) * 2.0 - 1.0;
+      gid *= 1.15;
+      float ang = hash21(vec2(fi, 17.0)) * 6.28318;
+      mat2 Rg = mat2(cos(ang), -sin(ang), sin(ang), cos(ang));
+      vec2 q = Rg * (uv - gid);
+      q.y *= mix(2.2, 4.0, hash21(vec2(fi, 2.2)));
+      float gr = length(q);
+      float gBody = exp(-gr * gr * mix(55.0, 120.0, hash21(vec2(fi, 4.4))));
+      vec3 gCol = mix(mix(uNebLeft, uNebRight, hash21(vec2(fi, 8.8))), vec3(0.55, 0.62, 0.85), 0.35);
+      col += gCol * gBody * 0.085;
     }
 
-    // Dense cluster starfield: many sizes, packed toward the shared center.
-    for (int layer = 0; layer < 5; layer++) {
-      float scale = (layer == 0) ? 42.0 : (layer == 1) ? 72.0 : (layer == 2) ? 118.0 : (layer == 3) ? 180.0 : 270.0;
-      float bright = (layer == 0) ? 1.05 : (layer == 1) ? 0.72 : (layer == 2) ? 0.46 : (layer == 3) ? 0.28 : 0.16;
-      float size = (layer == 0) ? 0.12 : (layer == 1) ? 0.095 : (layer == 2) ? 0.075 : (layer == 3) ? 0.06 : 0.045;
+    // Fine stars across the whole plate.
+    for (int layer = 0; layer < 4; layer++) {
+      float scale = (layer == 0) ? 55.0 : (layer == 1) ? 95.0 : (layer == 2) ? 160.0 : 260.0;
+      float bright = (layer == 0) ? 0.72 : (layer == 1) ? 0.42 : (layer == 2) ? 0.24 : 0.14;
+      float size = (layer == 0) ? 0.10 : (layer == 1) ? 0.075 : (layer == 2) ? 0.055 : 0.04;
       vec2 gv = fract(uv * scale) - 0.5;
       vec2 id = floor(uv * scale);
       float h = hash21(id + 19.0 + float(layer) * 131.0);
-      float localR = length((id + 0.5) / scale);
-      float dens = exp(-localR * localR * 5.2);
-      // Lower threshold in the core => many more stars.
-      float thresh = mix(0.998, 0.82, pow(dens, 0.85) * (0.55 + 0.45 * energy));
+      float thresh = 0.985 - float(layer) * 0.004;
       if (h > thresh) {
         vec2 offs = vec2(hash21(id * 1.7), hash21(id * 3.1)) - 0.5;
         float d = length(gv - offs * 0.55);
-        float tw = 0.58 + 0.42 * sin(uTime * (0.65 + fract(h * 19.0) * 2.2) + h * 40.0);
-        float tintPick = fract(h * 7.13);
-        vec3 tint = tintPick < 0.33 ? uNebLeft : (tintPick < 0.66 ? uNebRight : uNebBottom);
-        vec3 starCol = mix(vec3(0.90, 0.94, 1.0), normalize(tint + 0.15) , 0.28 + 0.40 * dens);
+        float tw = 0.62 + 0.38 * sin(uTime * (0.55 + fract(h * 19.0) * 1.8) + h * 40.0);
+        vec3 starCol = mix(vec3(0.86, 0.90, 1.0), tint, 0.18);
         float core = smoothstep(size, 0.0, d);
-        float bloom = smoothstep(size * 2.8, 0.0, d) * 0.42;
-        col += starCol * (core * bright + bloom * bright * 0.7) * tw * (0.45 + 0.85 * dens) * (0.55 + 0.55 * energy);
+        float bloom = smoothstep(size * 2.6, 0.0, d) * 0.35;
+        col += starCol * (core * bright + bloom * bright * 0.65) * tw;
       }
     }
 
@@ -1030,6 +1015,148 @@
     fragColor = vec4(col * a, a);
   }`;
 
+  // Single-agent wallpaper: one quasar (tilted spiral disk + AGN core + bipolar jets).
+  const QUASAR_FS = `#version 300 es
+  precision highp float;
+  precision highp int;
+  in vec2 vUv;
+  out vec4 fragColor;
+  uniform vec2 uRes;
+  uniform float uTime;
+  uniform float uWeekly;
+  uniform float uFiveH;
+  uniform float uTokens;
+  uniform float uRate;
+  uniform float uFlowSpeed;
+  uniform float uUnknown;
+  uniform float uDimFactor;
+  uniform float uIgnite;
+  uniform float uRebirth;
+  uniform float uScale;
+  uniform vec3 uColCore;
+  uniform vec3 uColMid;
+  uniform vec3 uColOut;
+  ${GLSL_COMMON}
+  float hash21(vec2 p) {
+    p = fract(p * vec2(234.34, 435.345)); p += dot(p, p + 34.23); return fract(p.x * p.y);
+  }
+  void main() {
+    vec2 uv = (gl_FragCoord.xy - 0.5 * uRes) / min(uRes.x, uRes.y);
+    uv.y -= 0.02;
+
+    float weekly = clamp(uWeekly, 0.0, 1.0);
+    float fiveH = clamp(uFiveH, 0.0, 1.0);
+    float tokens = clamp(uTokens, 0.0, 1.0);
+    float rate = clamp(uRate, 0.0, 1.0);
+    float alive = smoothstep(0.03, 0.18, weekly);
+    float energy = mix(0.38, 1.0, pow(weekly, 0.85)) * mix(0.72, 1.0, fiveH);
+    float t = uTime * max(uFlowSpeed, 0.10);
+
+    float scale = mix(1.18, 1.48, clamp((uScale - 0.55) / 0.75, 0.0, 1.0));
+
+    // Disk major axis lower-left → upper-right.
+    float diskAng = 0.62;
+    vec2 p = rot2(-diskAng) * uv;
+
+    // Fatter ellipse so spiral arms read (closer to face-on than edge-on).
+    float incline = 0.58;
+    vec2 pe = vec2(p.x / scale, p.y / (scale * incline));
+    float diskR = max(length(pe), 1e-4);
+    float ang = atan(pe.y, pe.x);
+
+    // Log-spiral arms with clear contrast.
+    float twist = 0.95;
+    float armPhase = ang / 6.2831853 * 2.0 - log(diskR + 0.08) * twist - t * 0.045;
+    float armBand = abs(fract(armPhase) - 0.5);
+    float armBand2 = abs(fract(armPhase + 0.5) - 0.5);
+    float arm = smoothstep(0.22, 0.02, armBand);
+    float armB = smoothstep(0.22, 0.02, armBand2);
+    float arms = max(arm, armB * 0.9);
+
+    float mist = fbm3(vec3(pe * 2.6, t * 0.035)) * 0.5 + 0.5;
+    float dustN = fbm3(vec3(pe * 3.4 + 2.0, t * 0.02)) * 0.5 + 0.5;
+    float knotN = fbm3(vec3(cos(ang) * diskR * 3.0, sin(ang) * diskR * 3.0, 1.7)) * 0.5 + 0.5;
+
+    float diskMask = smoothstep(1.28, 0.18, diskR) * exp(-max(diskR - 1.0, 0.0) * 3.2);
+    float plane = exp(-pow(abs(p.y) / max(scale * incline * 1.15, 0.001), 2.0) * 2.2);
+    float diskBase = diskMask * plane;
+    float armGlow = arms * (0.55 + 0.45 * mist);
+    float knots = pow(armGlow * knotN, 1.8) * smoothstep(0.95, 0.15, diskR);
+    float dust = smoothstep(0.40, 0.82, dustN) * (0.35 + 0.65 * armGlow) * diskBase;
+    float dustLane2 = smoothstep(0.62, 0.92, mist) * diskBase * smoothstep(0.95, 0.25, diskR);
+
+    float diskAmt = diskBase * (0.10 + 0.48 * armGlow + 0.85 * knots);
+    diskAmt *= (0.50 + 0.50 * weekly) * (0.70 + 0.30 * tokens) * alive;
+
+    // Tight nucleus.
+    float coreDist = length(uv) / max(scale, 0.001);
+    float core = exp(-coreDist * coreDist * 180.0);
+    float coreHalo = exp(-coreDist * coreDist * 36.0);
+
+    // Filamentary bipolar jets (mostly vertical).
+    vec2 jetAxis = normalize(vec2(sin(diskAng) * 0.16, 1.0));
+    float along = dot(uv, jetAxis);
+    float across = length(uv - jetAxis * along);
+    float jetReach = 1.48 * scale;
+    float jetLen = smoothstep(jetReach, 0.04 * scale, abs(along));
+    float jetWidth = (0.007 + 0.018 * abs(along / max(scale, 0.001))) * scale;
+    float jetCore = exp(-pow(across / max(jetWidth, 0.0007), 2.0) * 3.6);
+    float rib = 0.5 + 0.5 * sin(along * 42.0 - t * 2.2);
+    float jetFil = 0.45 + 0.55 * gyroid(vec3(along * 11.0, across * 48.0, t * 0.4));
+    jetFil = pow(clamp(jetFil * (0.55 + 0.45 * rib), 0.0, 1.0), 1.35);
+    float jetGate = smoothstep(0.055 * scale, 0.18 * scale, abs(along));
+    float jets = jetCore * jetLen * (0.35 + 0.65 * jetFil) * jetGate
+               * (0.20 + 0.95 * rate) * (0.60 + 0.40 * fiveH) * alive;
+
+    vec3 cCore = vec3(1.0, 0.96, 0.86);
+    vec3 cHot = mix(vec3(1.0, 0.84, 0.42), uColMid, 0.15);
+    vec3 cArm = mix(uColMid, uColOut, 0.18);
+    vec3 cPink = vec3(0.95, 0.40, 0.78);
+    vec3 cViolet = vec3(0.62, 0.42, 0.95);
+    vec3 cBlue = mix(vec3(0.28, 0.55, 1.0), uColOut, 0.12);
+    vec3 cJet = vec3(0.35, 0.76, 1.0);
+
+    vec3 col = vec3(0.0);
+
+    // Disk fill (dim) + bright spiral arms + colored knots.
+    vec3 diskCol = mix(cArm * 0.55, cBlue, arm * 0.55);
+    diskCol = mix(diskCol, cViolet, armB * 0.35);
+    diskCol = mix(diskCol, cPink, knots * 0.82);
+    diskCol = mix(diskCol, cViolet, armB * knots * 0.35);
+    diskCol = mix(diskCol, cHot, smoothstep(0.45, 0.05, diskR) * 0.8);
+    col += diskCol * diskAmt * (0.70 + 0.30 * energy) * uDimFactor;
+
+    // Dust lanes carve darkness into the arms (brownish lanes like the reference).
+    vec3 dustCol = vec3(0.12, 0.08, 0.07);
+    col = mix(col, dustCol * (0.15 + 0.2 * weekly), max(dust, dustLane2 * 0.55) * 0.78);
+
+    // Inner accretion ring.
+    float ring = exp(-pow((diskR - 0.16) * 8.5, 2.0)) * plane * weekly;
+    col += cHot * ring * 0.28 * energy * uDimFactor;
+
+    // Nucleus — local overexposure.
+    float corePow = (0.45 + 0.90 * weekly) * energy;
+    col += cCore * core * corePow * 1.35 * uDimFactor;
+    col += cHot * coreHalo * corePow * 0.28 * uDimFactor;
+
+    // Jets.
+    col += cJet * jets * 1.25 * uDimFactor;
+    col += vec3(0.55, 0.82, 1.0) * jets * jetCore * (0.25 + 0.35 * rib) * uDimFactor;
+
+    if (uIgnite > 0.0) {
+      float sw = exp(-pow((coreDist - (0.025 + uIgnite * 0.4)) * 28.0, 2.0)) * exp(-uIgnite * 2.6);
+      col += mix(uColMid, cCore, 0.45) * sw * 0.45 * uDimFactor;
+    }
+    if (uRebirth > 0.28) {
+      float rt = (uRebirth - 0.28) / 0.72;
+      float sw = exp(-pow((coreDist - (0.025 + rt * 0.5)) * 22.0, 2.0)) * exp(-rt * 2.2);
+      col += cCore * sw * 0.5 * uDimFactor;
+    }
+
+    col = mix(col, col * vec3(0.55, 0.58, 0.66), uUnknown * 0.55);
+    fragColor = vec4(max(col, 0.0), 1.0);
+  }`;
+
   const BRIGHT_FS = `#version 300 es
   precision highp float; precision highp int; in vec2 vUv; out vec4 fragColor; uniform sampler2D uTex;
   void main() {
@@ -1068,9 +1195,10 @@
   function compile(t, s) { const sh = gl.createShader(t); gl.shaderSource(sh, s); gl.compileShader(sh); if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh)); return sh; }
   function link(v, f) { const p = gl.createProgram(); gl.attachShader(p, compile(gl.VERTEX_SHADER, v)); gl.attachShader(p, compile(gl.FRAGMENT_SHADER, f)); gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p)); return p; }
 
-  let progBg, progStar, progRib, progPart, progBright, progBlur, progComp;
+  let progBg, progStar, progQuasar, progRib, progPart, progBright, progBlur, progComp;
   try {
     progBg = link(FULLSCREEN_VS, BG_FS); progStar = link(FULLSCREEN_VS, STAR_FS);
+    progQuasar = link(FULLSCREEN_VS, QUASAR_FS);
     progRib = link(RIBBON_VS, RIBBON_FS); progPart = link(PARTICLE_VS, PARTICLE_FS);
     progBright = link(FULLSCREEN_VS, BRIGHT_FS); progBlur = link(FULLSCREEN_VS, BLUR_FS); progComp = link(FULLSCREEN_VS, COMPOSITE_FS);
   } catch (err) {
@@ -1082,6 +1210,7 @@
   const getU = (p, ns) => Object.fromEntries(ns.map(n => [n, gl.getUniformLocation(p, n)]));
   const uBg = getU(progBg, ['uRes','uTime','uNebLeft','uNebRight','uNebBottom','uClusterEnergy','uPreDither']);
   const uStar = getU(progStar, ['uRes','uTime','uStarOffset','uStarScale','uDimFactor','uWeekly','uFiveH','uTokens','uRate','uFlowSpeed','uUnknown','uFiveHProg','uWeeklyProg','uFiveHKnown','uWeeklyKnown','uHoverPart','uHoverAmt','uPrismatic','uIgnite','uRebirth','uRot','uMouse','uMouseActive','uMouseSign','uColCore','uColMid','uColOut','uSteps']);
+  const uQuasar = getU(progQuasar, ['uRes','uTime','uWeekly','uFiveH','uTokens','uRate','uFlowSpeed','uUnknown','uDimFactor','uIgnite','uRebirth','uScale','uColCore','uColMid','uColOut']);
   const uRib = getU(progRib, ['uRes','uTime','uStarOffset','uStarScale','uDimFactor','uWeekly','uFiveH','uFlowSpeed','uUnknown','uHoverPart','uHoverAmt','uIgnite','uRebirth','uRot','uMouse','uMouseActive','uMouseSign','uColCore','uColMid','uColOut']);
   const uPart = getU(progPart, ['uRes','uTime','uStarOffset','uStarScale','uDimFactor','uWeekly','uFiveH','uTokens','uWeekTokens','uRate','uFlowSpeed','uUnknown','uHoverPart','uHoverAmt','uDailyDissipate','uRot','uMouse','uMouseActive','uMouseSign','uDpr','uColCore','uColMid','uColOut']);
   const uBright = getU(progBright, ['uTex']), uBlur = getU(progBlur, ['uTex','uDir']), uComp = getU(progComp, ['uScene','uBloom','uBloomStrength']);
@@ -1968,12 +2097,43 @@
     gl.bindVertexArray(emptyVao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
-    // PASS 1B + 2 + 3: Per-Star Additive Constellation
+    // PASS 1B: single visible agent → one quasar; 2+ agents keep the star path.
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE);
     let maxIgnite = 0;
 
+    if (nVis === 1) {
+      const a = visible[0];
+      const sScale = baseScale * a.curScaleBoost;
+      const highlighted = hoveredAgentId === a.id && config.showDetails && !config.isDragging;
+      const dim = (a.curDim ?? 1.0) * (a.curActivityDim ?? 1.0) * (highlighted ? 1.12 : 1);
+      const igniteNorm  = a.igniteTimer >= 0 ? Math.min(1, a.igniteTimer / 2.2) : 0;
+      const rebirthNorm = a.rebirthTimer >= 0 ? Math.min(1, a.rebirthTimer / 3.2) : 0;
+      maxIgnite = Math.max(maxIgnite, igniteNorm > 0 ? Math.sin(igniteNorm * 3.14) : 0);
+      const tStar = simTime + a.phaseOffset;
+
+      gl.useProgram(progQuasar);
+      gl.uniform2f(uQuasar.uRes, fboScene.w, fboScene.h);
+      gl.uniform1f(uQuasar.uTime, tStar);
+      gl.uniform1f(uQuasar.uWeekly, a.curWeekly);
+      gl.uniform1f(uQuasar.uFiveH, a.curFiveH);
+      gl.uniform1f(uQuasar.uTokens, a.curTokens);
+      gl.uniform1f(uQuasar.uRate, a.curRate);
+      gl.uniform1f(uQuasar.uFlowSpeed, a.curFlowSpeed * config.volumeFlow);
+      gl.uniform1f(uQuasar.uUnknown, a.curUnknown);
+      gl.uniform1f(uQuasar.uDimFactor, dim);
+      gl.uniform1f(uQuasar.uIgnite, igniteNorm);
+      gl.uniform1f(uQuasar.uRebirth, rebirthNorm);
+      gl.uniform1f(uQuasar.uScale, sScale);
+      gl.uniform3fv(uQuasar.uColCore, a.palette.core);
+      gl.uniform3fv(uQuasar.uColMid, a.palette.mid);
+      gl.uniform3fv(uQuasar.uColOut, a.palette.outer);
+      gl.bindVertexArray(emptyVao);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+
     for (const a of visible) {
+      if (nVis === 1) break;
       const sScale = baseScale * a.curScaleBoost;
       const rotX = clampPitch(config.rotX + a.localRotX);
       const stageYaw = window.STELLAR_EVENTS?.stageViewYaw(config.stageAngle) || 0;
@@ -2098,7 +2258,7 @@
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, fboBloomA.tex);
     gl.uniform1i(uComp.uBloom, 1);
-    gl.uniform1f(uComp.uBloomStrength, 0.40 + 0.18 * maxIgnite);
+    gl.uniform1f(uComp.uBloomStrength, (nVis === 1 ? 0.18 : 0.40) + 0.18 * maxIgnite);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
