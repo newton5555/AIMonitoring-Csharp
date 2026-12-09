@@ -2,11 +2,92 @@
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>STELLAR</title><link rel="stylesheet" href="style.css"></head><body>
 <canvas id="gl"></canvas>
 <div class="brand-anchors" id="brandAnchors"></div>
+<div class="star-tags" id="starTags" aria-hidden="true"></div>
 
-<div class="hud-layer">
+<p class="mode-badge" id="connectionBadge" hidden>离线演示 · 示例数据</p>
+
+<button type="button" class="data-panel-toggle" id="dataPanelToggle" aria-controls="dataPanel" aria-expanded="false" title="打开数据控制板">数据</button>
+<aside class="data-panel" id="dataPanel" aria-label="数据控制板">
+  <header class="data-panel-head">
+    <div>
+      <h2>数据控制板</h2>
+      <p>手动预览星团额度表达，不会写回本机 Host。</p>
+    </div>
+    <button type="button" class="mini-btn" id="dataPanelClose" aria-label="收起数据控制板">收起</button>
+  </header>
+
+  <div class="data-mode-row" role="radiogroup" aria-label="数据来源">
+    <label><input type="radio" name="dataMode" value="follow" checked> 跟随数据</label>
+    <label><input type="radio" name="dataMode" value="manual"> 手动设置</label>
+  </div>
+  <p class="data-mode-hint">手动模式下，后来的 Host 实时帧不会覆盖你刚设的数。</p>
+
+  <h3>星团槽位</h3>
+  <div class="data-slots">
+    <label><input type="checkbox" data-slot="codex" checked> Codex</label>
+    <label><input type="checkbox" data-slot="claude" checked> Claude</label>
+    <label><input type="checkbox" data-slot="antigravity" checked> Antigravity</label>
+    <label><input type="checkbox" data-slot="qoder" checked> Qoder</label>
+  </div>
+
+  <section class="data-agent" data-agent="codex">
+    <h3><span class="dot" style="background:#52e5ff"></span>Codex</h3>
+    <div class="data-grid">
+      <label>周剩余 %<input data-field="weeklyRemainingPct" type="range" min="0" max="100" value="78"><output data-out="weeklyRemainingPct">78</output></label>
+      <label>5h 剩余 %<input data-field="fiveHourRemainingPct" type="range" min="0" max="100" value="66"><output data-out="fiveHourRemainingPct">66</output></label>
+      <label>今日 Token<input data-field="todayTotalTokens" type="number" min="0" step="100000" value="4200000"></label>
+      <label>5h 重置剩余 h<input data-field="fiveHourRemainingHours" type="number" min="0" max="5" step="0.1" value="2.2"></label>
+      <label>周重置剩余 h<input data-field="weeklyRemainingHours" type="number" min="0" max="168" step="1" value="80"></label>
+      <label>活动<select data-field="activity"><option value="working">working</option><option value="waiting">waiting</option><option value="idle">idle</option><option value="unknown">unknown</option></select></label>
+    </div>
+  </section>
+
+  <section class="data-agent" data-agent="claude">
+    <h3><span class="dot" style="background:#ffb85c"></span>Claude Code</h3>
+    <div class="data-grid">
+      <label>周剩余 %<input data-field="weeklyRemainingPct" type="range" min="0" max="100" value="62"><output data-out="weeklyRemainingPct">62</output></label>
+      <label>5h 剩余 %<input data-field="fiveHourRemainingPct" type="range" min="0" max="100" value="43"><output data-out="fiveHourRemainingPct">43</output></label>
+      <label>今日 Token<input data-field="todayTotalTokens" type="number" min="0" step="100000" value="2600000"></label>
+      <label>5h 重置剩余 h<input data-field="fiveHourRemainingHours" type="number" min="0" max="5" step="0.1" value="2.4"></label>
+      <label>周重置剩余 h<input data-field="weeklyRemainingHours" type="number" min="0" max="168" step="1" value="88"></label>
+      <label>活动<select data-field="activity"><option value="working">working</option><option value="waiting" selected>waiting</option><option value="idle">idle</option><option value="unknown">unknown</option></select></label>
+    </div>
+  </section>
+
+  <section class="data-agent" data-agent="antigravity">
+    <h3><span class="dot" style="background:#a7a4ff"></span>Antigravity</h3>
+    <div class="data-grid">
+      <label>周剩余 %<input data-field="weeklyRemainingPct" type="range" min="0" max="100" value="91"><output data-out="weeklyRemainingPct">91</output></label>
+      <label>5h 剩余 %<input data-field="fiveHourRemainingPct" type="range" min="0" max="100" value="82"><output data-out="fiveHourRemainingPct">82</output></label>
+      <label>今日 Token<input data-field="todayTotalTokens" type="number" min="0" step="100000" value="1700000"></label>
+      <label>5h 重置剩余 h<input data-field="fiveHourRemainingHours" type="number" min="0" max="5" step="0.1" value="2.6"></label>
+      <label>周重置剩余 h<input data-field="weeklyRemainingHours" type="number" min="0" max="168" step="1" value="95"></label>
+      <label>活动<select data-field="activity"><option value="working" selected>working</option><option value="waiting">waiting</option><option value="idle">idle</option><option value="unknown">unknown</option></select></label>
+    </div>
+  </section>
+
+  <section class="data-agent" data-agent="qoder">
+    <h3><span class="dot" style="background:#2adb5c"></span>Qoder</h3>
+    <p class="data-note">Qoder 无 5h / 周重置轨道。</p>
+    <div class="data-grid">
+      <label>今日积分<input data-field="todayCredits" type="number" min="0" step="0.5" value="42.5"></label>
+      <label>套餐总量<input data-field="includedTotal" type="number" min="0" step="50" value="2000"></label>
+      <label>套餐已用<input data-field="includedUsed" type="number" min="0" step="10" value="560"></label>
+      <label>总体已用 %<input data-field="overallUsedPercent" type="range" min="0" max="100" value="28"><output data-out="overallUsedPercent">28</output></label>
+      <label>活动<select data-field="activity"><option value="working">working</option><option value="waiting">waiting</option><option value="idle" selected>idle</option><option value="unknown">unknown</option></select></label>
+    </div>
+  </section>
+
+  <div class="data-actions">
+    <button type="button" class="mini-btn primary" id="dataRestoreDemo">恢复演示数据</button>
+    <button type="button" class="mini-btn" id="dataFollowLive">切回跟随数据</button>
+  </div>
+</aside>
+
+<!-- Legacy HUD kept for renderer compatibility; cluster redesign hides it permanently. -->
+<div class="hud-layer legacy-hud" hidden>
   <div class="agent-panels">
     <section class="agent-card" id="agentCard" aria-label="Agent 监控" hidden>
-      <p class="demo-badge" id="connectionBadge" hidden>离线演示 · 示例数据</p>
       <div class="summary-head" id="summaryHead"><span>Agent</span><span data-col="weekly">周剩余</span><span data-col="fiveh">5h 剩余</span><span data-col="today">今日消耗</span></div>
       <div class="agent-rows" id="agentSummaryRows"></div>
       <section class="agent-detail" id="agentDetail" aria-label="Agent 详情" hidden>
@@ -26,7 +107,7 @@
             <p id="quotaSourceNote" class="quota-source-note"></p>
           </div>
           <div class="agent-detail-actions">
-            <button class="agent-refresh" data-quota-refresh type="button" title="查询 Antigravity 实时额度，登录失效时可能打开登录页" aria-label="查询 Antigravity 实时额度" hidden><span aria-hidden="true">↻</span>刷新额度</button>
+            <button class="agent-refresh" data-quota-refresh type="button" title="查询 Antigravity 实时额度" aria-label="查询 Antigravity 实时额度" hidden><span aria-hidden="true">↻</span>刷新额度</button>
             <button class="agent-detail-close" id="agentDetailClose" type="button" aria-label="收起 Agent 详情" title="收起详情"></button>
           </div>
         </footer>
@@ -51,12 +132,13 @@
     </section>
   </div>
 </div>
+
   <div class="drawer" id="drawer">
     <div class="drawer-heading">
       <h2>壁纸设置</h2>
       <button class="drawer-close mini-btn" id="drawerClose" type="button" aria-label="收起壁纸设置">收起</button>
     </div>
-    <p class="browser-preview-hint">浏览器预览设置独立保存，不影响 Wallpaper Engine。</p>
+    <p class="browser-preview-hint">浏览器预览设置独立保存，不影响 Wallpaper Engine。额度请用右下角「数据」控制板。</p>
     <div class="settings-status">
       <span>本机后台</span>
       <p class="host-reading" data-host-reading role="status">正在检测…</p>
@@ -64,7 +146,7 @@
     <a href="http://127.0.0.1:18765/wallpaper/setup" class="chip-btn" data-host-pair hidden>打开本机配对页</a>
     <h3>Agent 槽位</h3>
     <div class="agent-slots"><label><span>槽位 1</span><select id="agentSlot1" aria-label="Agent 槽位 1"><option value="none">不显示</option><option value="codex">Codex</option><option value="claude">Claude Code</option><option value="antigravity">Antigravity</option><option value="qoder">Qoder</option></select></label><label><span>槽位 2</span><select id="agentSlot2" aria-label="Agent 槽位 2"><option value="none">不显示</option><option value="codex">Codex</option><option value="claude">Claude Code</option><option value="antigravity">Antigravity</option><option value="qoder">Qoder</option></select></label><label><span>槽位 3</span><select id="agentSlot3" aria-label="Agent 槽位 3"><option value="none">不显示</option><option value="codex">Codex</option><option value="claude">Claude Code</option><option value="antigravity">Antigravity</option><option value="qoder">Qoder</option></select></label><label><span>槽位 4</span><select id="agentSlot4" aria-label="Agent 槽位 4"><option value="none">不显示</option><option value="codex">Codex</option><option value="claude">Claude Code</option><option value="antigravity">Antigravity</option><option value="qoder">Qoder</option></select></label></div>
-    <p class="slot-hint">每个槽位独立选择，可不显示。已显示的 Agent 自动排列；点击空白处返回全局。</p>
+    <p class="slot-hint">每个槽位独立选择，可不显示。已显示的 Agent 自动聚成星团；点击空白处返回全局。</p>
     <h3>构图与缩放</h3>
     <div class="ctrl">
       <div class="ctrl-head"><span>恒星全局缩放</span><span id="vScale">100%</span></div>
@@ -112,7 +194,10 @@
       <div class="ctrl-head"><span>帧率限制</span><span id="vFps">45 FPS</span></div>
       <input type="range" id="cFps" min="1" max="60" value="45" aria-label="帧率限制">
     </div>
-    <div class="toggle-row"><label><input type="checkbox" id="cSummary"> 显示监控摘要</label><label><input type="checkbox" id="cDetails"> 星体详情</label></div>
+    <div class="toggle-row legacy-summary-toggles" hidden>
+      <label><input type="checkbox" id="cSummary"> 显示监控摘要</label>
+      <label><input type="checkbox" id="cDetails" checked> 星体详情</label>
+    </div>
     <button class="mini-btn" id="btnResetSettings" type="button">恢复默认视觉参数</button>
     <div class="fps-note">
       <span id="fpsReadout">FPS: --</span>
@@ -129,5 +214,5 @@
 </div>
 
 
-<script src="wallpaper-config.js"></script><script src="telemetry-adapter.js"></script><script src="stellar-events.js"></script><script src="stellar-demo-data.js"></script><script src="renderer.js"></script><script src="lively-adapter.js"></script><script src="connection.js"></script>
+<script src="wallpaper-config.js"></script><script src="telemetry-adapter.js"></script><script src="stellar-events.js"></script><script src="stellar-demo-data.js"></script><script src="stellar-data-panel.js"></script><script src="renderer.js"></script><script src="lively-adapter.js"></script><script src="connection.js"></script>
 </body></html>

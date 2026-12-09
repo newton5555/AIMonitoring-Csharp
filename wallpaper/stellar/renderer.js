@@ -127,8 +127,8 @@
     quality: oneOf(settings.quality, ['low','high','ultra'], sharpHtmlPreview ? 'ultra' : 'high'),
     fpsLimit: finite(settings.fps, sharpHtmlPreview ? 60 : 45, 1, 60),
     showIcons: settings.showIcons === true,
-    showSummary: settings.showSummary === true,
-    showDetails: settings.showDetails !== false,
+    showSummary: false,
+    showDetails: true,
     lastTelemetryAt: 0,
     lastGeneratedAt: -Infinity,
     paused: false,
@@ -272,18 +272,33 @@
     setConnectionBadge(mode, message) {
       const badge = document.getElementById('connectionBadge');
       if (!badge) return;
-      if (mode === 'demo') {
+      if (document.body.dataset.manual === 'true' && mode !== 'manual') {
+        // Manual preview owns the badge until the user leaves manual mode.
+        badge.hidden = false;
+        badge.textContent = '手动设置 · 预览数据（非本机实时）';
+        return;
+      }
+      if (mode === 'manual') {
+        document.body.dataset.manual = 'true';
+        delete document.body.dataset.demo;
+        delete document.body.dataset.offline;
+        badge.hidden = false;
+        badge.textContent = message || '手动设置 · 预览数据（非本机实时）';
+      } else if (mode === 'demo') {
         document.body.dataset.demo = 'true';
         delete document.body.dataset.offline;
+        delete document.body.dataset.manual;
         badge.hidden = false;
         badge.textContent = message || '离线演示 · 示例数据';
       } else if (mode === 'offline') {
         document.body.dataset.offline = 'true';
+        delete document.body.dataset.manual;
         badge.hidden = false;
         badge.textContent = message || '未连接本机 Host · 额度未知';
       } else {
         delete document.body.dataset.demo;
         delete document.body.dataset.offline;
+        delete document.body.dataset.manual;
         badge.hidden = true;
       }
     },
@@ -293,6 +308,7 @@
     startOfflineDemo(opts = {}) {
       const force = opts.force === true;
       if (!window.STELLAR_BRIDGE.shouldUseInstanceDemo()) return;
+      if (document.body.dataset.manual === 'true' && opts.fromManual !== true) return;
       if (document.body.dataset.demo === 'true' && !force) return;
       const nowMs = Date.now();
       const snap = window.STELLAR_DEMO_DATA.buildInstanceDemoSnapshot(nowMs, phase =>
@@ -320,8 +336,49 @@
       setDrawer(visible === true);
     },
 
+    setDataMode(mode) {
+      if (mode === 'manual') {
+        document.body.dataset.manual = 'true';
+        window.STELLAR_BRIDGE.setConnectionBadge('manual');
+      } else {
+        delete document.body.dataset.manual;
+      }
+    },
+    getDemoSnapshot() {
+      const nowMs = Date.now();
+      return window.STELLAR_DEMO_DATA?.buildInstanceDemoSnapshot(nowMs, phase =>
+        window.STELLAR_EVENTS.demoResetTimes(nowMs, phase)) || null;
+    },
+    applyManualSnapshot(snap, opts = {}) {
+      if (!snap || !snap.agents) return false;
+      if (Array.isArray(snap.agentSlots)) {
+        config.agentSlots = window.STELLAR_TELEMETRY.normalizeAgentSlots(snap.agentSlots);
+        refreshAgentSlots();
+      }
+      config.lastGeneratedAt = -Infinity;
+      config.lastTelemetryAt = 0;
+      for (const a of AGENTS) { a._telemetrySeen = false; a._eventGuard = null; }
+      document.body.dataset.manual = 'true';
+      delete document.body.dataset.demo;
+      delete document.body.dataset.offline;
+      window.STELLAR_BRIDGE.setConnectionBadge('manual');
+      return applyBackendSnapshot({ generatedAt: snap.generatedAt, agents: snap.agents });
+    },
+    resumeFollowData() {
+      delete document.body.dataset.manual;
+      config.lastGeneratedAt = -Infinity;
+      config.lastTelemetryAt = 0;
+      for (const a of AGENTS) { a._telemetrySeen = false; a._eventGuard = null; }
+      if (window.STELLAR_BRIDGE.shouldUseInstanceDemo()) {
+        window.STELLAR_BRIDGE.startOfflineDemo({ force: true, fromManual: true });
+      } else {
+        window.STELLAR_BRIDGE.setConnectionBadge('offline', '未连接本机 Host · 额度未知');
+      }
+    },
+
     applySnapshot: applyBackendSnapshot,
     applyMonitoringFrame(frame) {
+      if (document.body.dataset.manual === 'true') return false;
       const adapted = window.STELLAR_TELEMETRY?.adapt(frame, settings);
       if (!adapted) return false;
       // Live Host telemetry always replaces the labeled instance demo fill.
@@ -340,6 +397,8 @@
       if (provider === config.focusedId) renderConsumptionHistory(days, '暂无可用日统计');
     },
     disconnect() {
+      // Manual preview owns the sky until the user leaves that mode.
+      if (document.body.dataset.manual === 'true') return;
       // Already on the labeled instance demo — avoid clearing/refilling on every poll tick.
       if (document.body.dataset.demo === 'true' && config.lastTelemetryAt) return;
       config.lastTelemetryAt = 0;
@@ -1200,16 +1259,62 @@
     return ({ idle:'Idle', working:'Working', waiting:'Waiting', burst:'Burst' })[a.activity] || 'Unknown';
   }
 
+  function formatTagMetrics(a) {
+    if (a.id === 'qoder') {
+      const remaining = a.creditQuota?.remainingPercent;
+      const today = a.todayCredits == null ? '未知' : creditFmt(a.todayCredits);
+      const rem = remaining == null ? '未知' : Math.round(remaining) + '%';
+      return `剩余 ${rem} · 今日 ${today}`;
+    }
+    const w = a.weeklyRemainingPct == null ? '未知' : Math.round(a.weeklyRemainingPct) + '%';
+    const f = a.fiveHourRemainingPct == null ? '未知' : Math.round(a.fiveHourRemainingPct) + '%';
+    return `周 ${w} · 5h ${f}`;
+  }
+
+  function renderStarTags() {
+    const host = document.getElementById('starTags');
+    if (!host) return;
+    const vis = getVisibleAgents();
+    const ids = vis.map(a => a.id).join(',');
+    if (host.dataset.slots !== ids) {
+      host.dataset.slots = ids;
+      host.innerHTML = vis.map(a => `<div class="star-tag" data-star="${a.id}" style="--agent-color:${a.dotHex}">
+        <span class="tag-name">${a.shortName}</span>
+        <span class="tag-metrics"></span>
+        <span class="tag-activity"></span>
+      </div>`).join('');
+    }
+    for (const a of vis) {
+      const el = host.querySelector(`[data-star="${a.id}"]`);
+      if (!el) continue;
+      const metrics = el.querySelector('.tag-metrics');
+      const activity = el.querySelector('.tag-activity');
+      const nextMetrics = formatTagMetrics(a);
+      const nextActivity = ({working:'working',waiting:'waiting',idle:'idle'})[a.activity] || 'unknown';
+      if (metrics.textContent !== nextMetrics) metrics.textContent = nextMetrics;
+      if (activity.textContent !== nextActivity) activity.textContent = nextActivity;
+      el.classList.toggle('is-focused', config.focusedId === a.id);
+      el.classList.toggle('is-dim', !!(config.focusedId && config.focusedId !== a.id));
+    }
+    for (const el of host.querySelectorAll('.star-tag')) {
+      if (!vis.some(a => a.id === el.dataset.star)) el.remove();
+    }
+  }
+
   function renderSummaryRows() {
     const vis = getVisibleAgents();
     const box = document.getElementById('agentSummaryRows');
     const card = document.getElementById('agentCard');
     const detail = document.getElementById('agentDetail');
-    card.hidden = vis.length === 0 || (!config.showSummary && !config.focusedId);
-    document.getElementById('consumptionCard').hidden = !config.focusedId;
+    // Cluster redesign: never surface the old left summary / consumption cards.
+    if (card) card.hidden = true;
+    const consumption = document.getElementById('consumptionCard');
+    if (consumption) consumption.hidden = true;
+    renderStarTags();
+    if (!box || !detail) return;
     const slots = vis.map(a => a.id).join(',');
     if (box.dataset.slots !== slots) {
-      if (box.contains(detail)) card.append(detail);
+      if (box.contains(detail)) card?.append(detail);
       box.dataset.slots = slots;
       box.innerHTML = vis.map(a => `<div class="agent-row" style="--agent-color:${a.dotHex};--agent-tint:${a.dotHex}19">
           <button type="button" class="agent-line" data-open="${a.id}" aria-controls="agentDetail">
@@ -1217,76 +1322,7 @@
             <strong data-part="1"></strong><strong data-part="2"></strong><strong data-part="3"></strong>
           </button></div>`).join('');
     }
-    let detailParent = card;
-    const head = document.getElementById('summaryHead');
-    if (head) {
-      const qoderOnly = vis.length > 0 && vis.every(a => a.id === 'qoder');
-      const hasQoder = vis.some(a => a.id === 'qoder');
-      const labels = qoderOnly
-        ? ['账户剩余', '—', '今日 Credits']
-        : hasQoder
-          ? ['额度', '短时', '今日消耗']
-          : ['周剩余', '5h 剩余', '今日消耗'];
-      for (const [sel, label] of [['[data-col="weekly"]', labels[0]], ['[data-col="fiveh"]', labels[1]], ['[data-col="today"]', labels[2]]]) {
-        const el = head.querySelector(sel);
-        if (el && el.textContent !== label) el.textContent = label;
-      }
-    }
-    vis.forEach((a, i) => {
-      const group = box.children[i];
-      const row = group.firstElementChild;
-      const selected = config.focusedId === a.id;
-      group.classList.toggle('has-detail', selected);
-      if (selected) detailParent = group;
-      row.classList.toggle('focused', selected);
-      row.setAttribute('aria-expanded', String(selected));
-      row.disabled = !config.showDetails;
-      const wp = a.weeklyRemainingPct ?? a.historicalWeeklyRemainingPct ?? null;
-      const fp = a.fiveHourRemainingPct ?? a.historicalFiveHourRemainingPct ?? null;
-      const w = wp === null ? '未知' : Math.round(wp) + '%';
-      const f = fp === null ? '未知' : Math.round(fp) + '%';
-      const t = a.id === 'qoder' ? creditFmt(a.todayCredits) : fmtTokens(a.todayTotalTokens);
-      const metrics = row.querySelectorAll('[data-part]');
-      for (const [index, value, label] of [[0,w,'周剩余'],[1,f,'5h 剩余'],[2,t,'今日 Token']]) {
-        if (metrics[index].textContent !== value) metrics[index].textContent = value;
-        metrics[index].setAttribute('aria-label', `${label} ${value}`);
-        metrics[index].classList.toggle('metric-unknown', value === '未知');
-      }
-      for (const [index, percent] of [[0,a.weeklyRemainingPct],[1,a.fiveHourRemainingPct]]) {
-        metrics[index].classList.toggle('quota-known', percent !== null);
-        metrics[index].style.setProperty('--remaining', `${percent ?? 0}%`);
-        const historical = a.id === 'antigravity' && percent === null &&
-          (index === 0 ? a.historicalWeeklyRemainingPct : a.historicalFiveHourRemainingPct) != null;
-        metrics[index].classList.toggle('quota-historical', historical);
-        if (a.id !== 'qoder') metrics[index].title = historical && a.historicalQuotaObservedAt
-          ? '历史额度（非实时） · ' + new Date(a.historicalQuotaObservedAt).toLocaleString()
-          : a.quotaObservedAt ? '更新于 ' + new Date(a.quotaObservedAt).toLocaleString() : '';
-        if (historical) metrics[index].setAttribute('aria-label', metrics[index].getAttribute('aria-label') + '，历史额度，非实时');
-      }
-      const tokenScope = a.todayTokenScope === 'account' ? '账户今日 Token' : '本机今日 Token';
-      if (a.id === 'qoder') metrics[2].setAttribute('aria-label', '今日可计费积分 ' + t);
-      metrics[2].title = a.id === 'qoder' ? '本机今日积分' : `${tokenScope} · ${exactTokens(a.todayTotalTokens)}`;
-      if (a.id === 'qoder') {
-        const remaining = a.creditQuota?.remainingPercent ?? null;
-        metrics[0].textContent = remaining === null ? '未知' : Math.round(remaining)+'%';
-        metrics[1].textContent = '—';
-        metrics[0].classList.toggle('quota-known', remaining !== null);
-        metrics[0].classList.toggle('metric-unknown', remaining === null);
-        metrics[0].classList.toggle('quota-historical', false);
-        metrics[1].classList.toggle('quota-known', false);
-        metrics[1].classList.toggle('quota-historical', false);
-        metrics[1].classList.toggle('metric-unknown', true);
-        metrics[0].style.setProperty('--remaining', (remaining ?? 0)+'%');
-        metrics[1].style.removeProperty('--remaining');
-        metrics[0].title = 'Qoder 账户剩余额度（非周额度）';
-        metrics[1].title = 'Qoder 无 5 小时额度';
-        metrics[0].setAttribute('aria-label', '账户剩余积分 ' + metrics[0].textContent);
-        metrics[1].setAttribute('aria-label', '5h 额度不适用');
-        metrics[2].setAttribute('aria-label', '今日可计费 Credits ' + t);
-      }
-    });
-    if (detail.parentElement !== detailParent) detailParent.append(detail);
-    detail.hidden = detailParent === card;
+    if (detail) detail.hidden = true;
   }
 
   function focusAgent(id) {
@@ -1765,7 +1801,8 @@
     config.curHoverAmt = lerp(config.curHoverAmt, config.hoverPart > 0 ? 1.0 : 0.0, k * 1.4);
     if (config.curHoverAmt < 0.01 && config.hoverPart === 0) config.curHoverPart = 0;
     const drawerOpen = document.body.classList.contains('settings-open');
-    const drawerShiftX = drawerOpen ? 0.18 : 0.0;
+    const dataOpen = document.body.classList.contains('data-panel-open');
+    const drawerShiftX = drawerOpen ? 0.14 : (dataOpen ? -0.10 : 0.0);
     const focusIdx = config.focusedId ? visible.findIndex(x => x.id === config.focusedId) : -1;
     config.targetStageAngle = focusIdx < 0 ? 0.0 : ((focusIdx - (nVis - 1) * 0.5) * -0.22);
     config.stageAngle = lerp(config.stageAngle, config.targetStageAngle, k * 0.85);
@@ -1849,6 +1886,16 @@
       }
     }
 
+    const tagHost = document.getElementById('starTags');
+    if (tagHost) {
+      for (const a of visible) {
+        const tag = tagHost.querySelector(`[data-star="${a.id}"]`);
+        if (!tag) continue;
+        tag.style.left = ((a.curPosX * 0.5 + 0.5) * 100) + '%';
+        tag.style.top = ((0.5 - a.curPosY * 0.5) * 100) + '%';
+      }
+    }
+
     // PASS 1A: Background
     gl.bindFramebuffer(gl.FRAMEBUFFER, fboScene.fbo);
     gl.viewport(0, 0, fboScene.w, fboScene.h);
@@ -1859,10 +1906,11 @@
     const quietNebula = [0.08, 0.12, 0.22];
     const lPal = visible[0]?.palette.outer ?? quietNebula;
     const rPal = visible[Math.min(1, nVis - 1)]?.palette.outer ?? quietNebula;
-    gl.uniform3f(uBg.uNebLeft, lPal[0] * 0.6, lPal[1] * 0.6, lPal[2] * 0.6);
-    gl.uniform3f(uBg.uNebRight, rPal[0] * 0.6, rPal[1] * 0.6, rPal[2] * 0.6);
+    // Shared cluster dust: blend neighbor palettes toward the core a bit harder.
+    gl.uniform3f(uBg.uNebLeft, lPal[0] * 0.78, lPal[1] * 0.78, lPal[2] * 0.78);
+    gl.uniform3f(uBg.uNebRight, rPal[0] * 0.78, rPal[1] * 0.78, rPal[2] * 0.78);
     const bPal = nVis >= 3 ? (visible[2]?.palette.outer ?? quietNebula) : [ (lPal[0]+rPal[0])*0.5, (lPal[1]+rPal[1])*0.5, (lPal[2]+rPal[2])*0.5 ];
-    gl.uniform3f(uBg.uNebBottom, bPal[0] * 0.55, bPal[1] * 0.55, bPal[2] * 0.55);
+    gl.uniform3f(uBg.uNebBottom, bPal[0] * 0.72, bPal[1] * 0.72, bPal[2] * 0.72);
     gl.uniform1f(uBg.uPreDither, useHalfFloatFBO ? 0.0 : 1.0);
     gl.bindVertexArray(emptyVao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -1999,6 +2047,20 @@
     gl.uniform1i(uComp.uBloom, 1);
     gl.uniform1f(uComp.uBloomStrength, 0.40 + 0.18 * maxIgnite);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  // Data control panel: preview-only manual overrides, separate from visual drawer.
+  if (window.STELLAR_DATA_PANEL?.initDataPanel) {
+    window.STELLAR_DATA_PANEL.initDataPanel(window.STELLAR_BRIDGE);
+    const panel = document.getElementById('dataPanel');
+    panel?.querySelectorAll('input[type="range"][data-field]').forEach(input => {
+      const sync = () => {
+        const out = input.parentElement?.querySelector(`output[data-out="${input.dataset.field}"]`);
+        if (out) out.textContent = input.value;
+      };
+      input.addEventListener('input', sync);
+      sync();
+    });
   }
 
   requestAnimationFrame(frame);

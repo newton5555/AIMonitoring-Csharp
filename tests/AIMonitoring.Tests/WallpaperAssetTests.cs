@@ -56,6 +56,7 @@ public sealed class WallpaperAssetTests
         Assert.Contains("lively-adapter.js", body, StringComparison.Ordinal);
         Assert.Contains("stellar-events.js", body, StringComparison.Ordinal);
         Assert.Contains("stellar-demo-data.js", body, StringComparison.Ordinal);
+        Assert.Contains("stellar-data-panel.js", body, StringComparison.Ordinal);
         Assert.DoesNotContain("diagnostics.js", body, StringComparison.Ordinal);
     }
 }

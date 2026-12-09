@@ -213,19 +213,21 @@
     return unit === 'credits' ? days.map(day => ({date:day.date,totalCredits:credit(day.totalCredits)})) :
       days.map(day => ({date:day.date,totalTokens:nonnegative(day.totalTokens)}));
   }
+  // Tight star-cluster presets: shared center mass, local depth, not a wide constellation.
   const constellationLayouts = Object.freeze({
-    1: { scale:1.00, pts:[[0.00,0.04]] },
-    2: { scale:0.86, pts:[[-0.44,0.04],[0.44,0.00]] },
-    3: { scale:0.70, pts:[[-0.48,0.22],[0.48,0.19],[0.00,-0.34]] },
-    4: { scale:0.58, pts:[[-0.72,0.08],[-0.24,-0.30],[0.24,0.30],[0.72,-0.08]] },
-    5: { scale:0.50, pts:[[0,-0.52],[0.66,-0.16],[0.41,0.42],[-0.41,0.42],[-0.66,-0.16]] },
-    6: { scale:0.44, pts:[[0,-0.55],[0.66,-0.28],[0.66,0.28],[0,0.55],[-0.66,0.28],[-0.66,-0.28]] }
+    1: { scale:1.06, pts:[[0.00,0.02]] },
+    2: { scale:0.90, pts:[[-0.22,0.08],[0.24,-0.02]] },
+    3: { scale:0.82, pts:[[-0.24,0.16],[0.26,0.12],[0.00,-0.22]] },
+    4: { scale:0.70, pts:[[-0.26,0.18],[0.22,0.20],[-0.16,-0.20],[0.30,-0.14]] },
+    5: { scale:0.62, pts:[[0.00,0.24],[0.26,0.08],[0.16,-0.22],[-0.18,-0.20],[-0.26,0.10]] },
+    6: { scale:0.56, pts:[[-0.08,0.26],[0.22,0.16],[0.26,-0.08],[0.06,-0.26],[-0.24,-0.14],[-0.26,0.08]] }
   });
   function focusedSatellite(count, otherIndex, drawerOpen) {
     if (!Number.isInteger(count) || count < 4 || count > 6 || otherIndex < 0 || otherIndex >= count-1) return null;
-    // Same coordinate space as the actual star render and mouse hit test.
+    // Keep satellites clear of the focused core while staying near the cluster.
     const angle = 2*Math.PI*otherIndex/(count-1) + Math.PI/2;
-    return [Math.cos(angle)*(drawerOpen?0.58:0.72)+(drawerOpen?0.18:0), Math.sin(angle)*0.64];
+    const radius = drawerOpen ? 0.46 : 0.54;
+    return [Math.cos(angle)*radius+(drawerOpen?0.14:0), Math.sin(angle)*0.48];
   }
   const api = Object.freeze({constellationLayouts,focusedSatellite,adapt,adaptRecentDays,formatTokens,exactTokens,formatCredits,normalizeCreditAccountQuota,providerIds,maxAgentSlots,activeSlotCount,normalizeAgentSlots,changeAgentSlot});
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

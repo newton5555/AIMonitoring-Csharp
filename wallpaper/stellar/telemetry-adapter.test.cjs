@@ -132,11 +132,15 @@ test('Credit history preserves decimal, zero and unknown without inventing token
   assert.deepEqual(adaptRecentDays(days,'credits'),days);
   assert.equal(adaptRecentDays(days)[2].totalTokens,null);
 });
-test('constellation uses wave for four and ring for five/six; satellites never share a position',()=>{
+test('cluster layouts stay packed and focused satellites never share a position',()=>{
   const {constellationLayouts,focusedSatellite,normalizeAgentSlots}=require('./telemetry-adapter.js');
-  assert.deepEqual(constellationLayouts[4].pts,[[-.72,.08],[-.24,-.30],[.24,.30],[.72,-.08]]);
-  for(const n of [4,5,6]) {
+  assert.deepEqual(constellationLayouts[4].pts,[[-0.26,0.18],[0.22,0.20],[-0.16,-0.20],[0.30,-0.14]]);
+  for(const n of [1,2,3,4,5,6]) {
     assert.equal(constellationLayouts[n].pts.length,n);
+    // Cluster radius should stay near the shared center, not a wide constellation.
+    assert.ok(constellationLayouts[n].pts.every(([x,y])=>Math.hypot(x,y)<0.55));
+  }
+  for(const n of [4,5,6]) {
     for(const drawer of [false,true]){
       const pts=Array.from({length:n-1},(_,i)=>focusedSatellite(n,i,drawer));
       assert.equal(new Set(pts.map(p=>p.join(','))).size,n-1);
