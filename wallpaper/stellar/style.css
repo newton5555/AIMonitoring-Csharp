@@ -28,6 +28,8 @@
     position: fixed; inset: 0; pointer-events: none; z-index: 5;
     transition: opacity 0.4s ease;
   }
+  /* Wallpaper default: emblems stay off the plate unless explicitly enabled. */
+  body:not([data-show-icons="true"]) .brand-anchors { opacity: 0 !important; }
   .star-emblem {
     position: absolute; width: 34px; height: 34px; padding: 3px;
     transform: translate(-50%, -50%);
@@ -355,72 +357,70 @@ body[data-wallpaper-engine='true'] .browser-preview-hint { display: none; }
 /* Last recorded AGY quota, not a live capacity indication. */
 .agent-line strong.quota-historical { opacity: .58; }
 
-/* ===== Cluster redesign: light tags + data panel ===== */
+/* ===== Wallpaper cluster: immersive plate + quiet tools ===== */
 .legacy-hud { display: none !important; }
 
-.mode-badge {
-  position: fixed; top: 18px; left: 50%; transform: translateX(-50%);
-  z-index: 28; pointer-events: none;
-  padding: 6px 14px; border-radius: 999px;
-  border: 1px solid rgba(170, 210, 255, 0.22);
-  background: rgba(6, 10, 20, 0.62);
-  color: #d7e4f7; font-size: 11px; font-weight: 500;
-  letter-spacing: 0.04em; backdrop-filter: blur(10px);
-  box-shadow: 0 8px 28px rgba(0,0,0,0.28);
-}
-body[data-manual="true"] .mode-badge { color: #ffd7a0; border-color: rgba(255, 190, 120, 0.35); }
-body[data-offline="true"] .mode-badge { color: #f0d9a8; }
-.mode-badge[hidden] { display: none !important; }
+/* Connection capsule stays off the wallpaper plate; status text is kept for the data panel. */
+.mode-badge { display: none !important; }
 
 .star-tags {
   position: fixed; inset: 0; pointer-events: none; z-index: 8;
 }
 .star-tag {
-  position: absolute; transform: translate(-50%, calc(-50% - 42px));
-  min-width: 88px; max-width: 140px;
-  padding: 5px 8px 6px;
-  border-radius: 10px;
-  border: 1px solid color-mix(in srgb, var(--agent-color) 35%, transparent);
-  background: rgba(4, 8, 16, 0.42);
-  color: rgba(236, 244, 255, 0.9);
+  position: absolute; transform: translate(-50%, calc(-50% - 28px));
+  min-width: 0; max-width: 160px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: rgba(236, 244, 255, 0.88);
   text-align: center;
-  backdrop-filter: blur(6px);
-  box-shadow: 0 0 18px color-mix(in srgb, var(--agent-color) 18%, transparent);
-  opacity: 0.88;
-  transition: opacity 0.25s ease, transform 0.25s ease;
+  box-shadow: none;
+  backdrop-filter: none;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.22s ease, transform 0.22s ease;
+  text-shadow: 0 0 12px rgba(2, 6, 18, 0.95), 0 1px 2px rgba(0,0,0,0.8);
+}
+.star-tag.is-hot {
+  opacity: 0.92;
+  transform: translate(-50%, calc(-50% - 34px));
 }
 .star-tag.is-focused {
-  opacity: 1;
-  transform: translate(-50%, calc(-50% - 56px)) scale(1.04);
-  background: rgba(6, 12, 22, 0.58);
+  opacity: 0.96;
+  transform: translate(-50%, calc(-50% - 38px));
 }
-.star-tag.is-dim { opacity: 0.28; }
+.star-tag.is-dim { opacity: 0; }
 .star-tag .tag-name {
-  display: block; font-size: 11px; font-weight: 650; letter-spacing: 0.04em;
-  color: color-mix(in srgb, var(--agent-color) 70%, white);
+  display: block; font-size: 11px; font-weight: 600; letter-spacing: 0.08em;
+  color: color-mix(in srgb, var(--agent-color) 55%, white);
 }
 .star-tag .tag-metrics {
   display: block; margin-top: 2px;
-  font-size: 10px; color: rgba(210, 224, 245, 0.78);
+  font-size: 10px; color: rgba(210, 224, 245, 0.72);
   font-variant-numeric: tabular-nums; white-space: nowrap;
 }
 .star-tag .tag-activity {
   display: block; margin-top: 1px;
-  font-size: 9px; color: rgba(180, 198, 224, 0.55); letter-spacing: 0.06em;
+  font-size: 9px; color: rgba(180, 198, 224, 0.45); letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 
 .data-panel-toggle {
-  position: fixed; right: 18px; bottom: 18px; z-index: 40;
-  width: 52px; height: 52px; border-radius: 50%;
-  border: 1px solid rgba(150, 210, 255, 0.28);
-  background: radial-gradient(circle at 30% 30%, rgba(90, 190, 255, 0.28), rgba(8, 14, 28, 0.92));
-  color: #eaf4ff; font-size: 12px; font-weight: 700; letter-spacing: 0.08em;
-  cursor: pointer; box-shadow: 0 10px 30px rgba(0,0,0,0.35), 0 0 24px rgba(80,180,255,0.18);
+  position: fixed; right: 16px; bottom: 16px; z-index: 40;
+  width: 40px; height: 40px; border-radius: 50%;
+  border: 1px solid rgba(150, 210, 255, 0.16);
+  background: rgba(8, 14, 28, 0.55);
+  color: rgba(220, 232, 248, 0.78); font-size: 11px; font-weight: 650; letter-spacing: 0.06em;
+  cursor: pointer; opacity: 0.42;
+  box-shadow: 0 6px 18px rgba(0,0,0,0.22);
+  transition: opacity 0.2s ease, border-color 0.2s ease, background 0.2s ease;
 }
 .data-panel-toggle:hover, .data-panel-toggle[aria-expanded="true"] {
-  border-color: rgba(130, 220, 255, 0.55);
-  box-shadow: 0 12px 34px rgba(0,0,0,0.4), 0 0 28px rgba(90,200,255,0.28);
+  opacity: 0.95;
+  border-color: rgba(130, 220, 255, 0.45);
+  background: rgba(10, 18, 34, 0.82);
+  box-shadow: 0 10px 28px rgba(0,0,0,0.35), 0 0 18px rgba(80,180,255,0.14);
 }
 
 .data-panel {
@@ -443,6 +443,9 @@ body[data-offline="true"] .mode-badge { color: #f0d9a8; }
 .data-mode-row { display: flex; gap: 14px; font-size: 12px; }
 .data-mode-row label { display: inline-flex; align-items: center; gap: 6px; color: var(--text); cursor: pointer; }
 .data-mode-hint, .data-note { color: var(--muted); font-size: 10.5px; line-height: 1.4; }
+.data-panel-status { color: #d7e4f7; font-size: 11px; line-height: 1.4; padding: 6px 8px; border-radius: 8px; background: rgba(255,255,255,0.03); border: 1px solid rgba(150,190,240,0.12); }
+body[data-manual="true"] .data-panel-status { color: #ffd7a0; border-color: rgba(255,190,120,0.28); }
+body[data-offline="true"] .data-panel-status { color: #f0d9a8; }
 .data-slots { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; }
 .data-slots label { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text); }
 .data-panel h3 { margin-top: 4px; font-size: 12px; color: #d9e6fb; font-weight: 650; display: inline-flex; align-items: center; gap: 7px; }
@@ -470,5 +473,6 @@ body.data-panel-open .data-panel-toggle { opacity: 0.55; }
 
 @media (max-width: 720px) {
   .data-panel { inset: 10px; width: auto; }
-  .star-tag { transform: translate(-50%, calc(-50% - 34px)) scale(0.92); }
+  .star-tag { transform: translate(-50%, calc(-50% - 24px)) scale(0.94); }
+  .star-tag.is-hot, .star-tag.is-focused { transform: translate(-50%, calc(-50% - 30px)) scale(0.94); }
 }

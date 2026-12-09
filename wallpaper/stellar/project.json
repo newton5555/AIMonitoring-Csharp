@@ -23,14 +23,14 @@
         "order": 102,
         "text": "显示 | 监控摘要",
         "type": "bool",
-        "value": true
+        "value": false
       },
       "showicons": {
         "index": 3,
         "order": 103,
-        "text": "显示 | Agent 图标",
+        "text": "显示 Agent 图标",
         "type": "bool",
-        "value": true
+        "value": false
       },
       "showdetails": {
         "index": 4,

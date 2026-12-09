@@ -214,13 +214,14 @@
       days.map(day => ({date:day.date,totalTokens:nonnegative(day.totalTokens)}));
   }
   // Tight star-cluster presets: shared center mass, local depth, not a wide constellation.
+  // Packed cluster cores: members sit inside one shared mass, not a wide diamond.
   const constellationLayouts = Object.freeze({
-    1: { scale:1.06, pts:[[0.00,0.02]] },
-    2: { scale:0.90, pts:[[-0.22,0.08],[0.24,-0.02]] },
-    3: { scale:0.82, pts:[[-0.24,0.16],[0.26,0.12],[0.00,-0.22]] },
-    4: { scale:0.70, pts:[[-0.26,0.18],[0.22,0.20],[-0.16,-0.20],[0.30,-0.14]] },
-    5: { scale:0.62, pts:[[0.00,0.24],[0.26,0.08],[0.16,-0.22],[-0.18,-0.20],[-0.26,0.10]] },
-    6: { scale:0.56, pts:[[-0.08,0.26],[0.22,0.16],[0.26,-0.08],[0.06,-0.26],[-0.24,-0.14],[-0.26,0.08]] }
+    1: { scale:0.86, pts:[[0.00,0.01]] },
+    2: { scale:0.72, pts:[[-0.07,0.03],[0.08,-0.01]] },
+    3: { scale:0.66, pts:[[-0.08,0.05],[0.08,0.04],[0.00,-0.07]] },
+    4: { scale:0.62, pts:[[-0.07,0.055],[0.065,0.06],[-0.05,-0.055],[0.075,-0.04]] },
+    5: { scale:0.58, pts:[[0.00,0.07],[0.075,0.02],[0.05,-0.06],[-0.055,-0.055],[-0.075,0.025]] },
+    6: { scale:0.54, pts:[[-0.02,0.075],[0.065,0.045],[0.075,-0.02],[0.02,-0.07],[-0.07,-0.04],[-0.075,0.02]] }
   });
   function focusedSatellite(count, otherIndex, drawerOpen) {
     if (!Number.isInteger(count) || count < 4 || count > 6 || otherIndex < 0 || otherIndex >= count-1) return null;

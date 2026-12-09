@@ -20,13 +20,13 @@
   },
   "showsummary": {
     "type": "checkbox",
-    "value": true,
+    "value": false,
     "text": "显示监控摘要"
   },
   "showicons": {
     "type": "checkbox",
-    "value": true,
-    "text": "显示 Agent 图标"
+    "value": false,
+    "text": "显示 Agent 图标（壁纸默认可关）"
   },
   "showdetails": {
     "type": "checkbox",
@@ -41,25 +41,49 @@
     "type": "dropdown",
     "value": 1,
     "text": "槽位 1",
-    "items": ["不显示", "Codex", "Claude Code", "Antigravity", "Qoder"]
+    "items": [
+      "不显示",
+      "Codex",
+      "Claude Code",
+      "Antigravity",
+      "Qoder"
+    ]
   },
   "slot2": {
     "type": "dropdown",
     "value": 2,
     "text": "槽位 2",
-    "items": ["不显示", "Codex", "Claude Code", "Antigravity", "Qoder"]
+    "items": [
+      "不显示",
+      "Codex",
+      "Claude Code",
+      "Antigravity",
+      "Qoder"
+    ]
   },
   "slot3": {
     "type": "dropdown",
     "value": 3,
     "text": "槽位 3",
-    "items": ["不显示", "Codex", "Claude Code", "Antigravity", "Qoder"]
+    "items": [
+      "不显示",
+      "Codex",
+      "Claude Code",
+      "Antigravity",
+      "Qoder"
+    ]
   },
   "slot4": {
     "type": "dropdown",
     "value": 0,
     "text": "槽位 4",
-    "items": ["不显示", "Codex", "Claude Code", "Antigravity", "Qoder"]
+    "items": [
+      "不显示",
+      "Codex",
+      "Claude Code",
+      "Antigravity",
+      "Qoder"
+    ]
   },
   "labelCompose": {
     "type": "label",
@@ -103,7 +127,11 @@
     "type": "dropdown",
     "value": 0,
     "text": "鼠标引力",
-    "items": ["吸引", "排斥", "关闭"]
+    "items": [
+      "吸引",
+      "排斥",
+      "关闭"
+    ]
   },
   "labelPerf": {
     "type": "label",
@@ -113,7 +141,11 @@
     "type": "dropdown",
     "value": 1,
     "text": "渲染画质",
-    "items": ["性能 (1080p)", "均衡 (1440p)", "极清 (4K)"]
+    "items": [
+      "性能 (1080p)",
+      "均衡 (1440p)",
+      "极清 (4K)"
+    ]
   },
   "fps": {
     "type": "slider",

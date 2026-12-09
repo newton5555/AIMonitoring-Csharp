@@ -115,7 +115,7 @@
       new URLSearchParams(location.hash.slice(1)).get('we') !== '1');
   const config = {
     agentSlots: window.STELLAR_TELEMETRY.normalizeAgentSlots(settings.agentSlots, settings.visibleCount),
-    starScale: finite(settings.starScale, 1, 0.65, 1.30),
+    starScale: finite(settings.starScale, 0.92, 0.55, 1.30),
     offsetY: finite(settings.offsetY, 0, -0.2, 0.2),
     particleDensity: finite(settings.particleDensity, 0.8, 0.25, 1),
     animSpeed: finite(settings.animSpeed, 1, 0.3, 2),
@@ -271,35 +271,43 @@
   window.STELLAR_BRIDGE = {
     setConnectionBadge(mode, message) {
       const badge = document.getElementById('connectionBadge');
+      const panelStatus = document.getElementById('dataPanelStatus');
+      const syncStatus = (text) => { if (panelStatus) panelStatus.textContent = text; };
       if (!badge) return;
       if (document.body.dataset.manual === 'true' && mode !== 'manual') {
         // Manual preview owns the badge until the user leaves manual mode.
-        badge.hidden = false;
+        badge.hidden = true;
         badge.textContent = '手动设置 · 预览数据（非本机实时）';
+        syncStatus(badge.textContent);
         return;
       }
       if (mode === 'manual') {
         document.body.dataset.manual = 'true';
         delete document.body.dataset.demo;
         delete document.body.dataset.offline;
-        badge.hidden = false;
+        badge.hidden = true;
         badge.textContent = message || '手动设置 · 预览数据（非本机实时）';
+        syncStatus(badge.textContent);
       } else if (mode === 'demo') {
         document.body.dataset.demo = 'true';
         delete document.body.dataset.offline;
         delete document.body.dataset.manual;
-        badge.hidden = false;
+        badge.hidden = true;
         badge.textContent = message || '离线演示 · 示例数据';
+        syncStatus(badge.textContent);
       } else if (mode === 'offline') {
         document.body.dataset.offline = 'true';
         delete document.body.dataset.manual;
-        badge.hidden = false;
+        badge.hidden = true;
         badge.textContent = message || '未连接本机 Host · 额度未知';
+        syncStatus(badge.textContent);
       } else {
         delete document.body.dataset.demo;
         delete document.body.dataset.offline;
         delete document.body.dataset.manual;
         badge.hidden = true;
+        badge.textContent = message || '已连接本机 Host';
+        syncStatus(badge.textContent);
       }
     },
     shouldUseInstanceDemo() {
@@ -497,6 +505,7 @@
   uniform vec3 uNebLeft;
   uniform vec3 uNebRight;
   uniform vec3 uNebBottom;
+  uniform float uClusterEnergy;
   uniform float uPreDither;
   ${GLSL_COMMON}
   float hash21(vec2 p) {
@@ -504,25 +513,67 @@
   }
   void main() {
     vec2 uv = (gl_FragCoord.xy - 0.5 * uRes) / min(uRes.x, uRes.y);
-    vec3 col = mix(vec3(0.004, 0.006, 0.013), vec3(0.001, 0.002, 0.004), clamp(length(uv) * 0.85, 0.0, 1.0));
-    vec3 np = vec3(uv * 1.85, uTime * 0.008);
+    float r = length(uv);
+    float energy = clamp(uClusterEnergy, 0.0, 1.35);
+
+    // Dark wallpaper plate — keep the room black, let the cluster carry light.
+    vec3 col = mix(vec3(0.004, 0.006, 0.014), vec3(0.0010, 0.0014, 0.0035), clamp(r * 0.95, 0.0, 1.0));
+
+    vec3 np = vec3(uv * 2.8, uTime * 0.009);
     float n1 = fbm3(np) * 0.5 + 0.5;
-    float n2 = gyroid(np * 1.5 + vec3(n1 * 1.3)) * 0.5 + 0.5;
-    float nebMask = smoothstep(0.46, 0.94, n1 * 0.65 + n2 * 0.35) * 0.13;
-    vec3 topNeb = mix(uNebLeft, uNebRight, smoothstep(-0.7, 0.7, uv.x));
-    col += mix(uNebBottom, topNeb, smoothstep(-0.55, 0.25, uv.y)) * nebMask * 0.36;
+    float n2 = gyroid(np * 1.8 + vec3(n1 * 1.15)) * 0.5 + 0.5;
+    float n3 = fbm3(np * 0.7 + vec3(2.4, -1.6, 0.9)) * 0.5 + 0.5;
+    float filament = smoothstep(0.34, 0.9, n1 * 0.4 + n2 * 0.35 + n3 * 0.25);
+
+    float cluster = exp(-r * r * 4.4) * (0.35 + 0.65 * n1);
+    float halo = exp(-r * r * 1.55);
+    vec3 topNeb = mix(uNebLeft, uNebRight, smoothstep(-0.5, 0.5, uv.x));
+    vec3 dust = mix(uNebBottom * 0.85, topNeb, 0.55 + 0.2 * n3);
+
+    // Soft colored dust only — never a white wash.
+    col += dust * cluster * (0.22 + 0.38 * filament) * (0.35 + 0.45 * energy);
+    col += topNeb * halo * n2 * 0.08 * (0.35 + 0.40 * energy);
+    col += mix(uNebBottom, topNeb, 0.5) * exp(-r * 8.5) * 0.07 * energy;
+
+    // Sparse far field.
     for (int i = 0; i < 2; i++) {
-      float scale = (i == 0) ? 140.0 : 250.0;
+      float scale = (i == 0) ? 130.0 : 240.0;
       vec2 gv = fract(uv * scale) - 0.5;
       vec2 id = floor(uv * scale);
       float h = hash21(id + float(i) * 97.0);
-      if (h > 0.9935) {
+      if (h > 0.9952) {
         vec2 offs = vec2(hash21(id * 1.3), hash21(id * 2.1)) - 0.5;
         float d = length(gv - offs * 0.72);
-        float twinkle = 0.68 + 0.32 * sin(uTime * (0.9 + fract(h * 31.0) * 1.7) + h * 60.0);
-        col += vec3(0.84, 0.90, 1.0) * smoothstep(0.08, 0.0, d) * twinkle * (i == 0 ? 0.42 : 0.22);
+        float twinkle = 0.70 + 0.30 * sin(uTime * (0.8 + fract(h * 31.0) * 1.6) + h * 60.0);
+        col += vec3(0.78, 0.86, 1.0) * smoothstep(0.07, 0.0, d) * twinkle * (i == 0 ? 0.34 : 0.18);
       }
     }
+
+    // Dense cluster starfield: many sizes, packed toward the shared center.
+    for (int layer = 0; layer < 5; layer++) {
+      float scale = (layer == 0) ? 42.0 : (layer == 1) ? 72.0 : (layer == 2) ? 118.0 : (layer == 3) ? 180.0 : 270.0;
+      float bright = (layer == 0) ? 1.05 : (layer == 1) ? 0.72 : (layer == 2) ? 0.46 : (layer == 3) ? 0.28 : 0.16;
+      float size = (layer == 0) ? 0.12 : (layer == 1) ? 0.095 : (layer == 2) ? 0.075 : (layer == 3) ? 0.06 : 0.045;
+      vec2 gv = fract(uv * scale) - 0.5;
+      vec2 id = floor(uv * scale);
+      float h = hash21(id + 19.0 + float(layer) * 131.0);
+      float localR = length((id + 0.5) / scale);
+      float dens = exp(-localR * localR * 5.2);
+      // Lower threshold in the core => many more stars.
+      float thresh = mix(0.998, 0.82, pow(dens, 0.85) * (0.55 + 0.45 * energy));
+      if (h > thresh) {
+        vec2 offs = vec2(hash21(id * 1.7), hash21(id * 3.1)) - 0.5;
+        float d = length(gv - offs * 0.55);
+        float tw = 0.58 + 0.42 * sin(uTime * (0.65 + fract(h * 19.0) * 2.2) + h * 40.0);
+        float tintPick = fract(h * 7.13);
+        vec3 tint = tintPick < 0.33 ? uNebLeft : (tintPick < 0.66 ? uNebRight : uNebBottom);
+        vec3 starCol = mix(vec3(0.90, 0.94, 1.0), normalize(tint + 0.15) , 0.28 + 0.40 * dens);
+        float core = smoothstep(size, 0.0, d);
+        float bloom = smoothstep(size * 2.8, 0.0, d) * 0.42;
+        col += starCol * (core * bright + bloom * bright * 0.7) * tw * (0.45 + 0.85 * dens) * (0.55 + 0.55 * energy);
+      }
+    }
+
     if (uPreDither > 0.5) {
       float d1 = hash21(gl_FragCoord.xy);
       float d2 = hash21(gl_FragCoord.xy + vec2(17.3, 31.7));
@@ -693,14 +744,14 @@
                              : vec2(localNdc.x * 0.5, (localNdc.y / aspect) * 0.5);
 
     float distCenter = length(uv);
-    if (distCenter > 0.76) discard;
+    if (distCenter > 0.52) discard;
 
     vec3 ro = vec3(0.0, 0.0, 5.5);
     vec3 rd = normalize(vec3(uv, -1.78));
     ro.yz = rot2(uRot.x) * ro.yz; rd.yz = rot2(uRot.x) * rd.yz;
     ro.xz = rot2(uRot.y) * ro.xz; rd.xz = rot2(uRot.y) * rd.xz;
 
-    float radius = mix(0.18, 0.72, pow(clamp(uWeekly, 0.0, 1.0), 0.65)) * ((uHoverPart == 1) ? (1.0 + 0.07 * uHoverAmt * (0.85 + 0.15 * sin(uTime * 5.0))) : 1.0);
+    float radius = mix(0.075, 0.30, pow(clamp(uWeekly, 0.0, 1.0), 0.68)) * ((uHoverPart == 1) ? (1.0 + 0.08 * uHoverAmt * (0.85 + 0.15 * sin(uTime * 5.0))) : 1.0);
     if (uRebirth > 0.0) {
       radius *= (1.0 - 0.28 * exp(-pow((uRebirth - 0.22) * 5.0, 2.0)) + 0.16 * exp(-pow((uRebirth - 0.55) * 3.5, 2.0)));
     }
@@ -745,12 +796,12 @@
       col += uColCore * sw * 0.85;
     }
 
-    float edgeMask = smoothstep(0.75, 0.16, distCenter); edgeMask *= edgeMask;
+    float edgeMask = smoothstep(0.50, 0.10, distCenter); edgeMask *= edgeMask;
     float angGlow = gyroid(vec3(uv * 3.5, uTime * 0.08)) * 0.12 + 0.88;
-    col += mix(uColOut, uColMid, 0.28) * exp(-distCenter * 4.8) * (0.045 + 0.085 * uFiveH) * (0.3 + 0.7 * uWeekly) * angGlow * edgeMask * uDimFactor;
+    col += mix(uColOut, uColMid, 0.28) * exp(-distCenter * 7.5) * (0.020 + 0.040 * uFiveH) * (0.3 + 0.7 * uWeekly) * angGlow * edgeMask * uDimFactor;
 
     for (int s = 0; s < 2; s++) {
-      float orbR = (s == 0) ? (radius * 1.54 + 0.24) : (radius * 2.02 + 0.40);
+      float orbR = (s == 0) ? (radius * 1.85 + 0.06) : (radius * 2.45 + 0.10);
       float tiltX = (s == 0) ? 0.28 : -0.22, tiltZ = (s == 0) ? 0.16 : -0.18;
       float known = (s == 0) ? uFiveHKnown : uWeeklyKnown;
       float prog  = (s == 0) ? uFiveHProg  : uWeeklyProg;
@@ -765,7 +816,7 @@
         for (int j = 0; j < 24; j++) {
           float guideSoft;
           float guideCore = rayPointGlow(orbitPoint(orbR, float(j) / 24.0, tiltX, tiltZ), ro, rd, 95.0, 30.0, guideSoft);
-          col += mix(uColMid, uColCore, 0.45) * (guideCore * 0.07 + guideSoft * 0.02) * orbitHi * known * uDimFactor;
+          col += mix(uColMid, uColCore, 0.45) * (guideCore * 0.025 + guideSoft * 0.008) * orbitHi * known * uDimFactor;
         }
       }
       float evtFlash = (s == 0 && uIgnite > 0.0) ? exp(-uIgnite * 4.0) : (s == 1 && uRebirth > 0.0) ? exp(-uRebirth * 3.0) : 0.0;
@@ -778,13 +829,13 @@
       float sCore = rayPointGlow(orbitPoint(orbR, activeProg, tiltX, tiltZ), ro, rd, 130.0, 26.0, sSoft);
       vec3 satCol = mix(uColMid, vec3(1.0), s == 0 ? 0.36 : 0.28);
       float runningBoost = 1.0 + 0.35 * orbitHi;
-      col += satCol * (sCore * 0.50 + sSoft * 0.055) * (0.84 + 0.24 * uFiveH + 0.22 * nearReset + 0.30 * evtFlash) * known * uDimFactor * runningBoost;
+      col += satCol * (sCore * 0.16 + sSoft * 0.018) * (0.55 + 0.20 * uFiveH + 0.35 * nearReset + 0.30 * evtFlash) * known * uDimFactor * runningBoost;
 
       for (int w = 1; w <= 6; w++) {
         float wSoft;
         float wCore = rayPointGlow(orbitPoint(orbR, activeProg - float(w) * 0.017, tiltX, tiltZ), ro, rd, 175.0, 52.0, wSoft);
         float fade = pow(1.0 - float(w) / 7.0, 2.0) * mix(0.2, 0.52, known);
-        col += mix(uColOut, satCol, 0.65) * (wCore * 0.16 + wSoft * 0.022) * fade * known * uDimFactor * runningBoost;
+        col += mix(uColOut, satCol, 0.65) * (wCore * 0.05 + wSoft * 0.008) * fade * known * uDimFactor * runningBoost;
       }
 
       if (nearReset > 0.02 || evtFlash > 0.05) {
@@ -799,7 +850,7 @@
       // Draw the six-point 3D reset star last. Do not move its orbit anchor.
       float arm = 0.020; // tiny six-point pin; hover changes luminance only
       col += resetStar(resetCenter, arm, uv, resetCol) * known
-           * (0.92 + 0.30 * nearReset + 0.26 * nodeVis)
+           * (0.28 + 0.22 * nearReset + 0.10 * nodeVis)
            * uDimFactor * (1.0 + 0.38 * orbitHi);
     }
     fragColor = vec4(col, 1.0);
@@ -850,7 +901,7 @@
   }
   void main() {
     float t = aParam.x, side = aParam.y, sid = aParam.z, seed = aParam.w;
-    float radius = mix(0.18, 0.72, pow(clamp(uWeekly, 0.0, 1.0), 0.65));
+    float radius = mix(0.075, 0.30, pow(clamp(uWeekly, 0.0, 1.0), 0.68));
     float animT = uTime * uFlowSpeed;
     float camZ0, camZ1;
     vec2 ndc0 = project3D(evalStrandPos(t, sid, seed, radius, animT), camZ0);
@@ -905,7 +956,7 @@
   ${GLSL_COMMON}
   void main() {
     float a0 = aSeed.x, a1 = aSeed.y, rSeed = aSeed.z, kind = aSeed.w;
-    float radius = mix(0.18, 0.72, pow(clamp(uWeekly, 0.0, 1.0), 0.65));
+    float radius = mix(0.075, 0.30, pow(clamp(uWeekly, 0.0, 1.0), 0.68));
     float animT = uTime * uFlowSpeed;
     float alive = smoothstep(0.02, 0.25, uWeekly);
     bool isJet = (kind >= 0.78);
@@ -926,8 +977,8 @@
       vis = smoothstep(fract(kind * 29.31) - 0.14, fract(kind * 29.31) + 0.08, 0.06 + 0.96 * effTok) * step(0.00001, effTok);
       if (uDailyDissipate > 0.01) vis *= dissFade;
       float phi = a1 + animT * (0.095 + 0.075 * (1.0 - rSeed));
-      float shellBase = mix(0.42, 0.72, pow(clamp(uWeekly, 0.0, 1.0), 0.55));
-      float ringR = shellBase * (1.08 + pow(rSeed, 1.15) * (0.64 + 0.24 * effTok) + uDailyDissipate * (1.1 + 0.8 * rSeed));
+      float shellBase = mix(0.55, 1.05, pow(clamp(uWeekly, 0.0, 1.0), 0.55));
+      float ringR = shellBase * (1.15 + pow(rSeed, 1.15) * (0.85 + 0.30 * effTok) + uDailyDissipate * (1.1 + 0.8 * rSeed));
       p = vec3(cos(phi) * ringR, cos(a0) * 0.16 * shellBase, sin(phi) * ringR);
       p.yz = rot2(-0.36) * p.yz; p.xy = rot2(0.14) * p.xy;
       p += smoothCurl(p * 1.0, animT * 0.28) * 0.08;
@@ -936,8 +987,8 @@
       // Outer Ring: Weekly Tokens
       vis = smoothstep(fract((kind - 0.40) * 31.17) - 0.14, fract((kind - 0.40) * 31.17) + 0.08, 0.06 + 0.96 * uWeekTokens) * step(0.00001, uWeekTokens);
       float phi = a1 - animT * (0.032 + 0.030 * (1.0 - rSeed));
-      float shellBase = mix(0.42, 0.72, pow(clamp(uWeekly, 0.0, 1.0), 0.55));
-      float ringR = shellBase * (1.92 + pow(rSeed, 1.25) * (1.08 + 0.38 * uWeekTokens));
+      float shellBase = mix(0.55, 1.05, pow(clamp(uWeekly, 0.0, 1.0), 0.55));
+      float ringR = shellBase * (2.15 + pow(rSeed, 1.25) * (1.35 + 0.42 * uWeekTokens));
       p = vec3(cos(phi) * ringR, cos(a0) * (kind > 0.62 ? 0.46 : 0.18) * shellBase, sin(phi) * ringR);
       p.yz = rot2(0.28) * p.yz; p.xy = rot2(-0.12) * p.xy;
       p += smoothCurl(p * 0.65, animT * 0.16) * 0.13;
@@ -1029,7 +1080,7 @@
   }
 
   const getU = (p, ns) => Object.fromEntries(ns.map(n => [n, gl.getUniformLocation(p, n)]));
-  const uBg = getU(progBg, ['uRes','uTime','uNebLeft','uNebRight','uNebBottom','uPreDither']);
+  const uBg = getU(progBg, ['uRes','uTime','uNebLeft','uNebRight','uNebBottom','uClusterEnergy','uPreDither']);
   const uStar = getU(progStar, ['uRes','uTime','uStarOffset','uStarScale','uDimFactor','uWeekly','uFiveH','uTokens','uRate','uFlowSpeed','uUnknown','uFiveHProg','uWeeklyProg','uFiveHKnown','uWeeklyKnown','uHoverPart','uHoverAmt','uPrismatic','uIgnite','uRebirth','uRot','uMouse','uMouseActive','uMouseSign','uColCore','uColMid','uColOut','uSteps']);
   const uRib = getU(progRib, ['uRes','uTime','uStarOffset','uStarScale','uDimFactor','uWeekly','uFiveH','uFlowSpeed','uUnknown','uHoverPart','uHoverAmt','uIgnite','uRebirth','uRot','uMouse','uMouseActive','uMouseSign','uColCore','uColMid','uColOut']);
   const uPart = getU(progPart, ['uRes','uTime','uStarOffset','uStarScale','uDimFactor','uWeekly','uFiveH','uTokens','uWeekTokens','uRate','uFlowSpeed','uUnknown','uHoverPart','uHoverAmt','uDailyDissipate','uRot','uMouse','uMouseActive','uMouseSign','uDpr','uColCore','uColMid','uColOut']);
@@ -1293,8 +1344,11 @@
       const nextActivity = ({working:'working',waiting:'waiting',idle:'idle'})[a.activity] || 'unknown';
       if (metrics.textContent !== nextMetrics) metrics.textContent = nextMetrics;
       if (activity.textContent !== nextActivity) activity.textContent = nextActivity;
+      const hot = hoveredAgentId === a.id || config.focusedId === a.id;
       el.classList.toggle('is-focused', config.focusedId === a.id);
+      el.classList.toggle('is-hot', hot);
       el.classList.toggle('is-dim', !!(config.focusedId && config.focusedId !== a.id));
+      el.setAttribute('aria-hidden', hot ? 'false' : 'true');
     }
     for (const el of host.querySelectorAll('.star-tag')) {
       if (!vis.some(a => a.id === el.dataset.star)) el.remove();
@@ -1591,7 +1645,7 @@
   for(let i=0;i<slotKeys.length;i++) byId('agentSlot'+(i+1)).addEventListener('change',e=>updateVisual(()=>setAgentSlot(i,e.target.value)));
   document.querySelectorAll('#mouseSeg [data-val]').forEach(b=>b.addEventListener('click',()=>updateVisual(()=>{config.mouseMode=b.dataset.val;})));
   document.querySelectorAll('#qualSeg [data-val]').forEach(b=>b.addEventListener('click',()=>updateVisual(()=>setQuality(b.dataset.val))));
-  document.querySelectorAll('#iconSeg [data-val]').forEach(b=>b.addEventListener('click',()=>updateVisual(()=>{config.showIcons=b.dataset.val==='1';})));
+  document.querySelectorAll('#iconSeg [data-val]').forEach(b=>b.addEventListener('click',()=>updateVisual(()=>{config.showIcons=b.dataset.val==='1'; document.body.dataset.showIcons=config.showIcons?'true':'false';})));
   byId('cSummary').addEventListener('change',e=>updateVisual(()=>setSummary(e.target.checked)));
   byId('cDetails').addEventListener('change',e=>updateVisual(()=>setDetails(e.target.checked)));
   byId('btnResetCam').addEventListener('click',resetCamera);
@@ -1795,7 +1849,7 @@
     const q = QUALITY_PRESETS[config.quality] || QUALITY_PRESETS.high;
     const starSteps = Math.max(16, Math.round(q.steps * (nVis <= 2 ? 1.0 : 0.78)));
     const starStrands = Math.max(18, Math.round(q.strands / Math.pow(Math.max(1,nVis), 0.35)));
-    const starParticles = Math.max(450, Math.round((q.particles * config.particleDensity) / Math.pow(Math.max(1,nVis), 0.45)));
+    const starParticles = Math.max(700, Math.round((q.particles * config.particleDensity * 1.15) / Math.pow(Math.max(1,nVis), 0.38)));
 
     if (config.hoverPart > 0) config.curHoverPart = config.hoverPart;
     config.curHoverAmt = lerp(config.curHoverAmt, config.hoverPart > 0 ? 1.0 : 0.0, k * 1.4);
@@ -1812,21 +1866,9 @@
       const pt = preset.pts[idx] || [0, 0];
       let tgtX = pt[0] + drawerShiftX * 0.65, tgtY = pt[1] + config.offsetY, tgtScale = drawerOpen ? 0.92 : 1.0, tgtDim = 1.0;
       if (focusIdx >= 0) {
-        if (idx === focusIdx) { tgtX = drawerShiftX; tgtY = 0.02 + config.offsetY - arcLift; tgtScale = nVis >= 4 ? (drawerOpen ? 1.30 : 1.50) : (drawerOpen ? 1.12 : 1.22); tgtDim = 1.10; }
-        else {
-          const others = visible.filter((_, j) => j !== focusIdx);
-          const oIdx = others.indexOf(a);
-          const side = nVis === 3 ? (oIdx === 0 ? -1.0 : 1.0) : (idx < focusIdx ? -1.0 : 1.0);
-          const flankX = drawerOpen ? (side < 0 ? -0.34 : 0.72) : (side * 0.66);
-          if (nVis >= 4) {
-            const position = window.STELLAR_TELEMETRY.focusedSatellite(nVis, oIdx, drawerOpen);
-            tgtX = position[0];
-            tgtY = position[1] + config.offsetY;
-            tgtScale = 0.47; tgtDim = 0.38;
-          } else {
-            tgtX = flankX; tgtY = (drawerOpen && side < 0 ? 0.24 : 0.17) + config.offsetY + arcLift * 0.8; tgtScale = 0.54; tgtDim = 0.38;
-          }
-        }
+        // Wallpaper cluster: keep shared mass; only lift the focused member.
+        if (idx === focusIdx) { tgtScale = drawerOpen || dataOpen ? 1.16 : 1.22; tgtDim = 1.18; }
+        else { tgtScale = 0.86; tgtDim = 0.52; }
       }
       // stageAngle is applied as view yaw while drawing — keep layout/hit centers stable.
       a.posX = tgtX; a.posY = tgtY;
@@ -1874,6 +1916,7 @@
       if (a.dailyDissipateTimer >= 0) { a.dailyDissipateTimer += dt; if (a.dailyDissipateTimer >= 3.5) a.dailyDissipateTimer = -1; }
     });
 
+    document.body.dataset.showIcons = config.showIcons ? 'true' : 'false';
     for (const a of AGENTS) {
       const el = emblemEls[a.id];
       if (visible.includes(a) && config.showIcons) {
@@ -1893,6 +1936,10 @@
         if (!tag) continue;
         tag.style.left = ((a.curPosX * 0.5 + 0.5) * 100) + '%';
         tag.style.top = ((0.5 - a.curPosY * 0.5) * 100) + '%';
+        const hot = hoveredAgentId === a.id || config.focusedId === a.id;
+        tag.classList.toggle('is-hot', hot);
+        tag.classList.toggle('is-focused', config.focusedId === a.id);
+        tag.setAttribute('aria-hidden', hot ? 'false' : 'true');
       }
     }
 
@@ -1903,14 +1950,20 @@
     gl.useProgram(progBg);
     gl.uniform2f(uBg.uRes, fboScene.w, fboScene.h);
     gl.uniform1f(uBg.uTime, simTime);
-    const quietNebula = [0.08, 0.12, 0.22];
-    const lPal = visible[0]?.palette.outer ?? quietNebula;
-    const rPal = visible[Math.min(1, nVis - 1)]?.palette.outer ?? quietNebula;
-    // Shared cluster dust: blend neighbor palettes toward the core a bit harder.
-    gl.uniform3f(uBg.uNebLeft, lPal[0] * 0.78, lPal[1] * 0.78, lPal[2] * 0.78);
-    gl.uniform3f(uBg.uNebRight, rPal[0] * 0.78, rPal[1] * 0.78, rPal[2] * 0.78);
-    const bPal = nVis >= 3 ? (visible[2]?.palette.outer ?? quietNebula) : [ (lPal[0]+rPal[0])*0.5, (lPal[1]+rPal[1])*0.5, (lPal[2]+rPal[2])*0.5 ];
-    gl.uniform3f(uBg.uNebBottom, bPal[0] * 0.72, bPal[1] * 0.72, bPal[2] * 0.72);
+    const quietNebula = [0.10, 0.14, 0.26];
+    const lPal = visible[0]?.palette.mid ?? visible[0]?.palette.outer ?? quietNebula;
+    const rPal = visible[Math.min(1, nVis - 1)]?.palette.mid ?? visible[Math.min(1, nVis - 1)]?.palette.outer ?? quietNebula;
+    const bPal = nVis >= 3
+      ? (visible[2]?.palette.mid ?? visible[2]?.palette.outer ?? quietNebula)
+      : [ (lPal[0]+rPal[0])*0.5, (lPal[1]+rPal[1])*0.5, (lPal[2]+rPal[2])*0.5 ];
+    // Wallpaper dust: push mid hues so the shared cluster reads as one body.
+    gl.uniform3f(uBg.uNebLeft, lPal[0] * 0.55, lPal[1] * 0.55, lPal[2] * 0.55);
+    gl.uniform3f(uBg.uNebRight, rPal[0] * 0.55, rPal[1] * 0.55, rPal[2] * 0.55);
+    gl.uniform3f(uBg.uNebBottom, bPal[0] * 0.48, bPal[1] * 0.48, bPal[2] * 0.48);
+    const clusterEnergy = nVis
+      ? visible.reduce((sum, a) => sum + Math.max(a.curWeekly || 0, 0.12) * (0.65 + 0.35 * (a.curFiveH || 0)), 0) / nVis
+      : 0.35;
+    gl.uniform1f(uBg.uClusterEnergy, clusterEnergy);
     gl.uniform1f(uBg.uPreDither, useHalfFloatFBO ? 0.0 : 1.0);
     gl.bindVertexArray(emptyVao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);

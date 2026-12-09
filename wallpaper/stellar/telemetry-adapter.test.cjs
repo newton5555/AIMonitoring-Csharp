@@ -134,11 +134,11 @@ test('Credit history preserves decimal, zero and unknown without inventing token
 });
 test('cluster layouts stay packed and focused satellites never share a position',()=>{
   const {constellationLayouts,focusedSatellite,normalizeAgentSlots}=require('./telemetry-adapter.js');
-  assert.deepEqual(constellationLayouts[4].pts,[[-0.26,0.18],[0.22,0.20],[-0.16,-0.20],[0.30,-0.14]]);
+  assert.deepEqual(constellationLayouts[4].pts,[[-0.07,0.055],[0.065,0.06],[-0.05,-0.055],[0.075,-0.04]]);
   for(const n of [1,2,3,4,5,6]) {
     assert.equal(constellationLayouts[n].pts.length,n);
     // Cluster radius should stay near the shared center, not a wide constellation.
-    assert.ok(constellationLayouts[n].pts.every(([x,y])=>Math.hypot(x,y)<0.55));
+    assert.ok(constellationLayouts[n].pts.every(([x,y])=>Math.hypot(x,y)<0.22));
   }
   for(const n of [4,5,6]) {
     for(const drawer of [false,true]){
