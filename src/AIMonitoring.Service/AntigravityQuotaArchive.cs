@@ -8,13 +8,17 @@ namespace AIMonitoring.Service;
 public sealed record AntigravitySavedQuota(int Version, string SourceId, DateTimeOffset ObservedAt,
     ImmutableArray<QuotaWindow> Windows);
 
+public sealed record SavedQuotaWindow(string SourceId, DateTimeOffset ObservedAt, QuotaWindow Window);
+
+/// <summary>Unbound samples, indexed by source and window. Never combine them into a live balance.</summary>
 public sealed class AntigravityQuotaArchive
 {
     private const int MaxBytes = 16384;
     private readonly string? _path;
     private readonly object _gate = new();
     private readonly ILogger<AntigravityQuotaArchive>? _logger;
-    private AntigravitySavedQuota? _latest;
+    private ImmutableArray<SavedQuotaWindow> _windows = [];
+    private sealed record DiskArchive(int Version, ImmutableArray<SavedQuotaWindow> Samples);
     public AntigravityQuotaArchive(string? path, TimeProvider clock, ILogger<AntigravityQuotaArchive>? logger = null)
     {
         _path = path;
@@ -29,15 +33,38 @@ public sealed class AntigravityQuotaArchive
             if (stream.Length is < 1 or > MaxBytes) return;
             var bytes = new byte[(int)stream.Length];
             stream.ReadExactly(bytes);
-            var stored = JsonSerializer.Deserialize<AntigravitySavedQuota>(bytes);
-            if (stored is { Version: 1 } && IsSource(stored.SourceId))
-                _latest = Normalize(stored.SourceId, stored.ObservedAt, stored.Windows, clock.GetUtcNow());
+            using var document = JsonDocument.Parse(bytes);
+            if (document.RootElement.ValueKind != JsonValueKind.Object ||
+                !document.RootElement.TryGetProperty("Version", out var version) ||
+                version.ValueKind != JsonValueKind.Number || !version.TryGetInt32(out var schema)) return;
+            var now = clock.GetUtcNow();
+            if (schema == 1 && JsonSerializer.Deserialize<AntigravitySavedQuota>(bytes) is { } legacy)
+                Add(legacy.SourceId, legacy.ObservedAt, legacy.Windows, now);
+            else if (schema == 2 && JsonSerializer.Deserialize<DiskArchive>(bytes) is { Samples.IsDefaultOrEmpty: false } stored &&
+                stored.Samples.Length <= 8)
+                foreach (var sample in stored.Samples)
+                    if (sample is { Window: not null })
+                        Add(sample.SourceId, sample.ObservedAt, [sample.Window], now);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or NotSupportedException)
         { _logger?.LogWarning("AGY quota archive load failed: {Type}", ex.GetType().Name); }
     }
 
-    public AntigravitySavedQuota? Latest { get { lock (_gate) return _latest; } }
+    public ImmutableArray<SavedQuotaWindow> Windows { get { lock (_gate) return _windows; } }
+
+    // Compatibility projection for clients which don't read the individual observations.
+    public AntigravitySavedQuota? Latest
+    {
+        get
+        {
+            var samples = Windows;
+            if (samples.IsDefaultOrEmpty) return null;
+            var latest = samples.OrderByDescending(s => s.ObservedAt).First();
+            return new(1, latest.SourceId, latest.ObservedAt, samples
+                .Where(s => s.SourceId == latest.SourceId && s.ObservedAt == latest.ObservedAt)
+                .OrderByDescending(s => s.Window.Duration).Select(s => s.Window).ToImmutableArray());
+        }
+    }
 
     public void Remember(SourceSnapshot snapshot, DateTimeOffset now)
     {
@@ -45,13 +72,9 @@ public sealed class AntigravityQuotaArchive
             snapshot.Key.Provider != "antigravity" || !IsSource(snapshot.Key.Subject) ||
             snapshot.LastSuccess is not SubscriptionObservation quota ||
             now - quota.ObservedAt > TimeSpan.FromMinutes(10)) return;
-        var value = Normalize(snapshot.Key.Subject, quota.ObservedAt, quota.Quotas, now);
-        if (value is null) return;
         lock (_gate)
         {
-            if (_latest is { } previous && previous.ObservedAt >= value.ObservedAt) return;
-            _latest = value;
-            if (_path is null) return;
+            if (!Add(snapshot.Key.Subject, quota.ObservedAt, quota.Quotas, now) || _path is null) return;
             string? temp = null;
             try
             {
@@ -61,7 +84,7 @@ public sealed class AntigravityQuotaArchive
                 temp = _path + "." + Guid.NewGuid().ToString("N") + ".tmp";
                 using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
-                    JsonSerializer.Serialize(stream, value);
+                    JsonSerializer.Serialize(stream, new DiskArchive(2, _windows));
                     stream.Flush(flushToDisk: true);
                 }
                 File.Move(temp, _path, overwrite: true);
@@ -77,7 +100,22 @@ public sealed class AntigravityQuotaArchive
         }
     }
 
-    private static bool IsSource(string source) => source is "headless" or "statusline" or "current-cli" or "island-cache";
+    private bool Add(string source, DateTimeOffset at, ImmutableArray<QuotaWindow> windows, DateTimeOffset now)
+    {
+        if (!IsSource(source) || Normalize(source, at, windows, now) is not { } observation) return false;
+        var changed = false;
+        foreach (var window in observation.Windows)
+        {
+            var prior = _windows.FirstOrDefault(s => s.SourceId == source && s.Window.Duration == window.Duration);
+            if (prior is not null && prior.ObservedAt >= at) continue;
+            if (prior is not null) _windows = _windows.Remove(prior);
+            _windows = _windows.Add(new(source, at, window));
+            changed = true;
+        }
+        return changed;
+    }
+
+    internal static bool IsSource(string source) => source is "headless" or "statusline" or "current-cli" or "island-cache";
     private static AntigravitySavedQuota? Normalize(string source, DateTimeOffset at,
         ImmutableArray<QuotaWindow> windows, DateTimeOffset now)
     {

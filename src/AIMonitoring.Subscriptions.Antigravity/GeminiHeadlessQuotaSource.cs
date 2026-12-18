@@ -11,6 +11,9 @@ public sealed class GeminiHeadlessNotInstalledException() : InvalidOperationExce
 public sealed class GeminiHeadlessUnsupportedVersionException() : InvalidOperationException("AGY CLI must support read-only print-mode slash commands (1.1.11+).");
 public sealed class GeminiHeadlessQueryException() : InvalidOperationException("AGY read-only usage command failed or returned an invalid response.");
 
+public sealed class GeminiHeadlessTimeoutException() : IOException("AGY quota command timed out.");
+public sealed class GeminiHeadlessFormatException() : IOException("AGY quota output format unsupported.");
+
 /// <summary>Official read-only AGY /usage command. Reuses the CLI login without reading credentials,
 /// changing settings, starting an agent turn or installing a statusline.
 /// An explicit executable wins; automatic discovery prefers the standard per-user installation.</summary>
@@ -44,13 +47,16 @@ public sealed class GeminiHeadlessQuotaSource(string? executable, TimeProvider? 
             if (!SupportsReadOnlyUsage(version)) throw new GeminiHeadlessUnsupportedVersionException();
             var json = await RunAsync(path, workingDirectory, ["--print", "/usage", "--output-format", "json",
                 "--print-timeout", "15s", "--settings", SessionSettings], budget.Token).ConfigureAwait(false);
+            if (HasStructuredAuthorizationError(json)) throw new GeminiQuotaAuthorizationRequiredException();
             using var doc = JsonDocument.Parse(json);
             return Parse(doc.RootElement, (clock ?? TimeProvider.System).GetUtcNow())
-                ?? throw new GeminiHeadlessQueryException();
+                ?? throw new GeminiHeadlessFormatException();
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new GeminiHeadlessQueryException(); }
-        catch (Exception ex) when (ex is JsonException or IOException or System.ComponentModel.Win32Exception)
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new GeminiHeadlessTimeoutException(); }
+        catch (JsonException) { throw new GeminiHeadlessFormatException(); }
+        catch (IOException ex) when (ex is not (GeminiHeadlessTimeoutException or GeminiHeadlessFormatException))
         { throw new GeminiHeadlessQueryException(); }
+        catch (System.ComponentModel.Win32Exception) { throw new GeminiHeadlessQueryException(); }
         finally
         {
             if (workingDirectory is not null)
@@ -143,8 +149,13 @@ public sealed class GeminiHeadlessQuotaSource(string? executable, TimeProvider? 
             var output = DrainAsync(process.StandardOutput, ct);
             var error = DrainAsync(process.StandardError, ct);
             await Task.WhenAll(output, error, process.WaitForExitAsync(ct)).ConfigureAwait(false);
-            if (process.ExitCode != 0 || output.Result is null || error.Result is null)
+            if (output.Result is null || error.Result is null) throw new GeminiHeadlessFormatException();
+            if (process.ExitCode != 0)
+            {
+                if (args.Contains("/usage", StringComparer.Ordinal) && HasStructuredAuthorizationError(output.Result))
+                    throw new GeminiQuotaAuthorizationRequiredException();
                 throw new GeminiHeadlessQueryException();
+            }
             return output.Result;
         }
         finally
@@ -153,6 +164,21 @@ public sealed class GeminiHeadlessQuotaSource(string? executable, TimeProvider? 
             try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
             catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException) { }
         }
+    }
+
+    internal static bool HasStructuredAuthorizationError(string output)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(output);
+            var root = document.RootElement;
+            // Only recognize an explicit machine-readable authentication/eligibility error.
+            // Do not infer this from generic failures or scan arbitrary logs for keywords.
+            return IsString(root, "status", "ERROR") && TryObject(root, "error", out var error) &&
+                (IsString(error, "code", "UNAUTHENTICATED") || IsString(error, "code", "AUTHENTICATION_REQUIRED")
+                 || IsString(error, "code", "ELIGIBILITY_VERIFICATION_REQUIRED"));
+        }
+        catch (JsonException) { return false; }
     }
 
     private static async Task<string?> DrainAsync(StreamReader reader, CancellationToken ct)

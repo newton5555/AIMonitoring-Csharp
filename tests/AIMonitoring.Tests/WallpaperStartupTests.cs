@@ -152,7 +152,7 @@ public sealed class WallpaperStartupTests : IDisposable
             new JsonSerializerOptions(JsonSerializerDefaults.Web));
         Assert.Equal("pending", queued?.Status);
         await WaitForResult();
-        Assert.Equal("offline", refresh.Attempt?.Status);
+        Assert.Equal("preflight-unconfirmed", refresh.Attempt?.Status);
         Assert.Equal(0, query.Calls);
 
         online = true;

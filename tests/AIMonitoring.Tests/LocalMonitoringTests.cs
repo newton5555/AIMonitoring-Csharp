@@ -122,6 +122,38 @@ public sealed class LocalMonitoringTests : IDisposable
     }
 
     [Fact]
+    public void ClaudeHistoryDoesNotBecomeLiveWhenStatuslineLosesQuota()
+    {
+        var clock = new FakeTimeProvider(Now);
+        // An explicitly configured Claude quota feed does not require scanning local transcript files.
+        var options = Options with { Agents = Options.Agents with { ClaudeHome = null } };
+        var publisher = new SnapshotPublisher(new EmptyReader(), new(new SqliteConsumptionStore(Db), clock, TimeZoneInfo.Utc), options, clock);
+        var key = new SourceKey(MonitoringDomain.Subscription, "claude", "statusline/local");
+        var initial = publisher.Build([], Now);
+        Assert.Equal("statusline-waiting", initial.Quotas.Single(q => q.Provider == "claude").FailureCode);
+        using var payload = JsonDocument.Parse("""{"rate_limits":{"seven_day":{"used_percentage":31}}}""");
+        var sample = ClaudeStatuslineQuotaParser.Parse(payload.RootElement, Now);
+        var good = new SourceSnapshot(key, sample, Now, null, 1);
+        Assert.Equal("fresh", publisher.Build([good], Now).Quotas.Single(q => q.Provider == "claude").Health.State);
+
+        var failedAt = Now.AddMinutes(2);
+        var failed = good with { Error = nameof(ClaudeQuotaUnavailableException), LastAttempt = failedAt };
+        var after = publisher.Build([failed], failedAt);
+        var quota = after.Quotas.Single(q => q.Provider == "claude");
+        Assert.Equal("failed", quota.Health.State);
+        Assert.Equal("statusline-no-quota", quota.FailureCode);
+        var historical = Assert.Single(after.HistoricalQuotaWindows);
+        Assert.Equal(Now, historical.ObservedAt);
+        Assert.Equal(69d, historical.Window.RemainingPercent);
+
+        var invalid = publisher.Build([failed with { Error = "InvalidDataException" }], failedAt);
+        Assert.Equal("statusline-invalid", invalid.Quotas.Single(q => q.Provider == "claude").FailureCode);
+        var stale = publisher.Build([good], Now.AddMinutes(11));
+        Assert.Equal("statusline-stale", stale.Quotas.Single(q => q.Provider == "claude").FailureCode);
+        Assert.Equal(Now, Assert.Single(stale.HistoricalQuotaWindows).ObservedAt);
+    }
+
+    [Fact]
     public void ApiProjectionPreservesUnboundAndStaleQuotasAndOmitsPrivateSessionData()
     {
         var store = new SqliteConsumptionStore(Db);
@@ -188,7 +220,7 @@ public sealed class LocalMonitoringTests : IDisposable
              new("weekly", 30, Now.AddDays(1)) { Duration = TimeSpan.FromDays(7) }], null, null);
         var frame = publisher.Build([snapshot,
             new(new(MonitoringDomain.Subscription, "codex", "current-cli"), quota, Now, null, 1)], Now);
-        Assert.Equal("fresh", Assert.Single(frame.Quotas).Health.State);
+        Assert.Equal("fresh", Assert.Single(frame.Quotas.Where(q => q.Provider == "codex")).Health.State);
         using var json = JsonDocument.Parse(JsonSerializer.Serialize(frame, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
         var agents = json.RootElement.GetProperty("agents");
         var codex = agents.EnumerateArray().Single(a => a.GetProperty("provider").GetString() == "codex");

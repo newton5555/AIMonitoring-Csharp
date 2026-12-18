@@ -45,7 +45,7 @@ public sealed class AntigravityQuotaRefresh(IMonitoringSource query, TimeProvide
         string status;
         try
         {
-            if (!await canReachProvider(applicationStopping)) status = "offline";
+            if (!await canReachProvider(applicationStopping)) status = "preflight-unconfirmed";
             else if (await query.CollectAsync(applicationStopping) is SubscriptionObservation quota &&
                 quota.Quotas.Any(w => w.UsedPercent is not null))
             {
@@ -56,6 +56,9 @@ public sealed class AntigravityQuotaRefresh(IMonitoringSource query, TimeProvide
             }
             else status = "no-quota";
         }
+        catch (GeminiHeadlessTimeoutException) { status = "query-timeout"; }
+        catch (GeminiHeadlessFormatException) { status = "format-incompatible"; }
+        catch (GeminiQuotaAuthorizationRequiredException) { status = "authorization-required"; }
         catch (GeminiHeadlessNotInstalledException) { status = "cli-not-installed"; }
         catch (GeminiHeadlessUnsupportedVersionException) { status = "cli-version-unsupported"; }
         catch (PlatformNotSupportedException) { status = "unavailable"; }

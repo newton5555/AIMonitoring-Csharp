@@ -134,24 +134,42 @@
       }
       const [weeklyRemainingPct, weeklyResetsAt] = provider === 'qoder' ? [null,null] : choose(604800);
       const [fiveHourRemainingPct, fiveHourResetsAt] = provider === 'qoder' ? [null,null] : choose(18000);
-      // Historical AGY quota is deliberately separate from live star energy, reset and state.
-      const saved = frame.antigravityLastQuota;
-      const savedAt = time(saved?.health?.observedAt);
+      // Historical values are detached unverified observations, never live quota or an account join.
+      const agySources = ['headless','statusline','current-cli','island-cache'];
+      const expectedLimit = provider === 'antigravity' ? 'gemini' : 'claude';
+      const sourceAllowed = id => (provider === 'antigravity' && settings.acceptUnboundAntigravityQuota === true && agySources.includes(id) ||
+        provider === 'claude' && settings.acceptUnboundClaudeQuota === true && id === 'statusline/local') &&
+        (!selected?.sourceId || selected.sourceId === id) && (!selected?.limitId || selected.limitId === expectedLimit);
+      const saved = frame.antigravityLastQuota, savedAt = time(saved?.health?.observedAt);
       const current = sources.length === 1 ? sources[0] : null;
-      const historicalAgy = provider === 'antigravity' && settings.acceptUnboundAntigravityQuota === true &&
-        saved?.provider === 'antigravity' && ['headless','statusline','current-cli','island-cache'].includes(saved.sourceId) &&
-        (!selected?.sourceId || selected.sourceId === saved.sourceId) &&
-        savedAt !== null && savedAt <= now && Array.isArray(saved.windows) &&
+      const legacy = provider === 'antigravity' && saved?.provider === 'antigravity' && Array.isArray(saved.windows) &&
         (sources.length === 0 || (current?.sourceId === saved.sourceId && time(current.health?.observedAt) === savedAt))
-        ? saved : null;
-      function lastRemaining(duration) {
-        const same = historicalAgy?.windows.filter(w=>w?.limitId==='gemini' && w.durationSeconds===duration) ?? [];
-        return same.length === 1 ? pct(same[0].remainingPercent) : null;
+        ? saved.windows.map(window => ({provider, sourceId:saved.sourceId, observedAt:saved.health.observedAt, window})) : [];
+      const history = Array.isArray(frame.historicalQuotaWindows) ? frame.historicalQuotaWindows : legacy;
+      function previous(duration, live) {
+        if (live !== null) return null;
+        let latest = null;
+        for (const row of history) {
+          if (row?.provider !== provider || !sourceAllowed(row.sourceId) || row.window?.limitId !== expectedLimit ||
+              row.window.durationSeconds !== duration) continue;
+          const at = time(row.observedAt), remaining = pct(row.window.remainingPercent);
+          if (at === null || at > now || remaining === null || (latest && latest.at >= at)) continue;
+          latest = {at, remaining, source:row.sourceId};
+        }
+        return latest;
       }
-      const historicalWeeklyRemainingPct = weeklyRemainingPct === null ? lastRemaining(604800) : null;
-      const historicalFiveHourRemainingPct = fiveHourRemainingPct === null ? lastRemaining(18000) : null;
-      const historicalQuotaObservedAt = historicalWeeklyRemainingPct !== null || historicalFiveHourRemainingPct !== null
-        ? new Date(savedAt).toISOString() : null;
+      const historicalWeekly = previous(604800, weeklyRemainingPct);
+      const historicalFiveHour = previous(18000, fiveHourRemainingPct);
+      const historicalWeeklyRemainingPct = historicalWeekly?.remaining ?? null;
+      const historicalFiveHourRemainingPct = historicalFiveHour?.remaining ?? null;
+      const historicalWeeklyObservedAt = historicalWeekly ? new Date(historicalWeekly.at).toISOString() : null;
+      const historicalFiveHourObservedAt = historicalFiveHour ? new Date(historicalFiveHour.at).toISOString() : null;
+      const historicalQuotaObservedAt = historicalWeekly && historicalFiveHour
+        ? (historicalWeekly.at === historicalFiveHour.at ? historicalWeeklyObservedAt : null)
+        : historicalWeeklyObservedAt ?? historicalFiveHourObservedAt;
+      const claudeFailure = provider === 'claude' && settings.acceptUnboundClaudeQuota === true &&
+        weeklyRemainingPct === null && fiveHourRemainingPct === null ? frame.quotas.find(q=>q?.provider === 'claude' && q.sourceId === 'statusline/local' &&
+          (!selected?.sourceId || selected.sourceId === q.sourceId))?.failureCode ?? null : null;
       const accountUsage = provider === 'codex'  && sources.length === 1 && sources[0].accountVerified === true
         ? sources[0].accountTokenUsage : null;
       const localToday = nonnegative(stats?.today?.totalTokens);
@@ -167,6 +185,9 @@
       const displayToday = useAccountToday ? accountToday : (provider === 'codex' && localToday === 0 ? null : localToday);
       agents[provider] = {weeklyRemainingPct, weeklyResetsAt, fiveHourRemainingPct, fiveHourResetsAt,
         historicalWeeklyRemainingPct, historicalFiveHourRemainingPct, historicalQuotaObservedAt,
+        historicalWeeklyObservedAt, historicalFiveHourObservedAt,
+        historicalWeeklySource: historicalWeekly?.source ?? null,
+        historicalFiveHourSource: historicalFiveHour?.source ?? null,
         qoderEdition,
         creditQuota,
         historicalCreditQuota:historical ? normalizeCreditAccountQuota(historical.lastCreditQuota ?? historical.creditQuota, qoderEdition) : null,
@@ -179,7 +200,7 @@
         creditQuotaObservedAt:time(creditHealth?.observedAt) !== null ? creditHealth.observedAt : null,
         quotaFailure: provider === 'qoder' ? (cliCandidates.length === 1 ? cliCandidates[0].failureCode ?? null : null) :
           provider === 'antigravity' && sources.length === 0
-          ? ((frame.quotas.find(q=>q?.provider==='antigravity' && q.sourceId==='headless') ?? frame.quotas.find(q=>q?.provider==='antigravity' && q.sourceId==='current-cli'))?.failureCode ?? null) : null,
+          ? ((frame.quotas.find(q=>q?.provider==='antigravity' && q.sourceId==='headless') ?? frame.quotas.find(q=>q?.provider==='antigravity' && q.sourceId==='current-cli'))?.failureCode ?? null) : claudeFailure,
         quotaPlan: sources.length === 1 && typeof sources[0].plan === 'string' ? sources[0].plan.slice(0,100) : null,
         quotaSource: sources.length === 1 ? sources[0].sourceId : null,
         quotaObservedAt: sources.length === 1 && time(sources[0].health?.observedAt) !== null ? sources[0].health.observedAt : null,

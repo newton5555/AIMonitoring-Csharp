@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using AIMonitoring.Core;
 using AIMonitoring.Service;
+using AIMonitoring.Subscriptions.Antigravity;
 using Microsoft.Extensions.Time.Testing;
 using Xunit;
 
@@ -51,6 +52,51 @@ public sealed class AntigravityQuotaArchiveTests : IDisposable
     }
 
     [Fact]
+    public void PartialAndEmptySamplesKeepEachOriginalWindowAndSourceAcrossRestart()
+    {
+        var at = DateTimeOffset.Parse("2026-12-03T00:00:00Z");
+        var clock = new FakeTimeProvider(at);
+        var path = Path.Combine(_dir, "quota.json");
+        var archive = new AntigravityQuotaArchive(path, clock);
+        archive.Remember(Snapshot(at, "headless", 25, 50), at);
+        clock.Advance(TimeSpan.FromMinutes(2));
+        var now = clock.GetUtcNow();
+        var next = Snapshot(now, "statusline", 0, 35);
+        var observation = (SubscriptionObservation)next.LastSuccess!;
+        archive.Remember(next with { LastSuccess = observation with { Quotas = [observation.Quotas[1]] } }, now);
+        archive.Remember(next with { LastSuccess = observation with { Quotas = [] } }, now);
+        var restored = new AntigravityQuotaArchive(path, clock);
+        Assert.Equal(3, restored.Windows.Length);
+        Assert.Contains(restored.Windows, w => w.SourceId == "headless" && w.ObservedAt == at &&
+            w.Window.Duration == TimeSpan.FromDays(7) && w.Window.UsedPercent == 25);
+        Assert.Contains(restored.Windows, w => w.SourceId == "statusline" && w.ObservedAt == now &&
+            w.Window.Duration == TimeSpan.FromHours(5) && w.Window.UsedPercent == 35);
+        Assert.Single(restored.Latest!.Windows);
+    }
+
+    [Theory]
+    [InlineData("query-timeout")]
+    [InlineData("format-incompatible")]
+    [InlineData("authorization-required")]
+    [InlineData("query-failed")]
+    public async Task ManualFailureKindsAreDistinct(string expected)
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.Parse("2026-12-03T00:00:00Z"));
+        Exception exception = expected switch
+        {
+            "query-timeout" => new GeminiHeadlessTimeoutException(),
+            "format-incompatible" => new GeminiHeadlessFormatException(),
+            "authorization-required" => new GeminiQuotaAuthorizationRequiredException(),
+            _ => new GeminiHeadlessQueryException()
+        };
+        var refresh = new AntigravityQuotaRefresh(new FakeQuery(clock, exception), clock, _ => Task.FromResult(true));
+        refresh.BeginRefresh();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        while (refresh.Attempt?.Status == "pending") await Task.Delay(10, timeout.Token);
+        Assert.Equal(expected, refresh.Attempt?.Status);
+    }
+
+    [Fact]
     public void CorruptOrUntrustedFilesDoNotBecomeQuotas()
     {
         Directory.CreateDirectory(_dir);
@@ -83,7 +129,7 @@ public sealed class AntigravityQuotaArchiveTests : IDisposable
         online = false;
         refresh.BeginRefresh();
         await Wait();
-        Assert.Equal("offline", refresh.Attempt?.Status);
+        Assert.Equal("preflight-unconfirmed", refresh.Attempt?.Status);
         Assert.Equal(1, query.Calls);
         Assert.Equal(at, new AntigravityQuotaArchive(path, clock).Latest?.ObservedAt);
 
@@ -102,7 +148,7 @@ public sealed class AntigravityQuotaArchiveTests : IDisposable
                     new QuotaWindow("Gemini 5h", five, at.AddHours(1)) { LimitId = "gemini", Duration = TimeSpan.FromHours(5) }),
                 null, null), at, null, 1);
 
-    private sealed class FakeQuery(TimeProvider clock) : IMonitoringSource
+    private sealed class FakeQuery(TimeProvider clock, Exception? error = null) : IMonitoringSource
     {
         public int Calls { get; private set; }
         public SourceKey Key => new(MonitoringDomain.Subscription, "antigravity", "headless");
@@ -110,6 +156,7 @@ public sealed class AntigravityQuotaArchiveTests : IDisposable
         public ValueTask<Observation> CollectAsync(CancellationToken cancellationToken)
         {
             Calls++;
+            if (error is not null) return ValueTask.FromException<Observation>(error);
             return ValueTask.FromResult(Snapshot(clock.GetUtcNow(), "headless", 25, 50).LastSuccess!);
         }
     }

@@ -89,11 +89,15 @@ public sealed record QuotaView(string Provider, string SourceId, bool AccountVer
     public CreditAccountQuota? LastCreditQuota { get; init; }
     public string? FailureCode { get; init; }
 }
+public sealed record HistoricalQuotaWindowView(string Provider, string SourceId, DateTimeOffset ObservedAt,
+    QuotaWindowView Window);
+
 public sealed record MonitoringFrame(int ProtocolVersion, DateTimeOffset GeneratedAt, ImmutableArray<AgentView> Agents,
     ImmutableArray<QuotaView> Quotas)
 {
     public AntigravityQuotaAttempt? AntigravityRefresh { get; init; }
     public QuotaView? AntigravityLastQuota { get; init; }
+    public ImmutableArray<HistoricalQuotaWindowView> HistoricalQuotaWindows { get; init; } = [];
 }
 
 /// <summary>Projects local snapshots into a bounded privacy-minimized API view. No project paths, session IDs,
@@ -103,6 +107,8 @@ public sealed class SnapshotPublisher(IMonitoringReader reader, ConsumptionStati
     AntigravityQuotaRefresh? antigravity = null, AntigravityQuotaArchive? agyArchive = null) : BackgroundService
 {
     private MonitoringFrame? _latest;
+    private readonly object _claudeHistoryGate = new();
+    private ImmutableArray<SavedQuotaWindow> _claudeHistorical = [];
     public MonitoringFrame? Latest => Volatile.Read(ref _latest);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -195,6 +201,11 @@ public sealed class SnapshotPublisher(IMonitoringReader reader, ConsumptionStati
             foreach (var candidate in snapshots.Where(s => s.Key.Provider == "antigravity" &&
                 s.Key.Domain == MonitoringDomain.Subscription).OrderByDescending(s => s.LastSuccess?.ObservedAt))
                 agyArchive.Remember(candidate, now);
+        var claudeEnabled = options.Agents.IsEnabled("claude") || options.ClaudeStatuslinePath is not null;
+        if (claudeEnabled && !snapshots.Any(s => s.Key.Domain == MonitoringDomain.Subscription && s.Key.Provider == "claude"))
+            quotas.Add(new("claude", "statusline/local", false, new("pending", null, null, null, 0),
+                null, [], null, null, null)
+            { FailureCode = options.ClaudeStatuslinePath is null ? "statusline-not-configured" : "statusline-waiting" });
         foreach (var snapshot in snapshots.Where(s => s.Key.Domain == MonitoringDomain.Subscription))
         {
             var q = snapshot.LastSuccess as SubscriptionObservation;
@@ -203,6 +214,9 @@ public sealed class SnapshotPublisher(IMonitoringReader reader, ConsumptionStati
                 (q?.CreditQuota is { } cq && cq.Edition != options.Agents.QoderEdition) ||
                 (snapshot.Key.Subject.StartsWith("desktop-", StringComparison.Ordinal) &&
                  snapshot.Key.Subject != "desktop-" + options.Agents.QoderEdition))) continue;
+            if (snapshot.Key.Provider == "claude" && (!claudeEnabled || !snapshot.Enabled)) continue;
+            if (snapshot.Key.Provider == "claude" && q is not null &&
+                snapshot.Key.Subject == "statusline/local") RememberClaude(snapshot.Key.Subject, q, now);
             var account = snapshot.Key.Provider == "codex"
                 ? options.CodexAccounts?.Accounts.FirstOrDefault(a => a.Enabled && a.AccountKey == snapshot.Key.Subject)
                 : null;
@@ -221,11 +235,24 @@ public sealed class SnapshotPublisher(IMonitoringReader reader, ConsumptionStati
                 q?.Quotas.Select(QuotaWindowView.From).ToImmutableArray() ?? [],
                 q?.Credits, q?.OrdinaryUsageAllowed, q?.AvailableResetCredits)
             {
-                FailureCode = snapshot.Key.Provider == "antigravity" ? snapshot.Error switch
+                FailureCode = snapshot.Key.Provider == "claude" ? snapshot.Error switch
+                {
+                    "FileNotFoundException" or "DirectoryNotFoundException" => "statusline-waiting",
+                    "ClaudeQuotaUnavailableException" => "statusline-no-quota",
+                    "ClaudeQuotaStaleException" => "statusline-stale",
+                    "InvalidDataException" or "JsonException" or "JsonReaderException" => "statusline-invalid",
+                    null when health.State == "pending" => "statusline-waiting",
+                    null when health.State == "stale" => "statusline-stale",
+                    null when q is not null && !q.Quotas.Any(w => w.UsedPercent is not null) => "statusline-no-quota",
+                    null => null,
+                    _ => "statusline-unavailable"
+                } : snapshot.Key.Provider == "antigravity" ? snapshot.Error switch
                 {
                     "GeminiHeadlessNotInstalledException" => "cli-not-installed",
                     "GeminiHeadlessUnsupportedVersionException" => "cli-version-unsupported",
                     "GeminiHeadlessQueryException" => "headless-query-failed",
+                    "GeminiHeadlessTimeoutException" => "query-timeout",
+                    "GeminiHeadlessFormatException" => "format-incompatible",
                     "GeminiQuotaAuthorizationRequiredException" => "authorization-required",
                     "GeminiQuotaNoListenerException" => "no-listener",
                     "GeminiQuotaEndpointUnavailableException" => "endpoint-unavailable",
@@ -256,8 +283,39 @@ public sealed class SnapshotPublisher(IMonitoringReader reader, ConsumptionStati
         if (options.Agents.IsEnabled("antigravity") && agyArchive?.Latest is { } last && last.ObservedAt <= now)
             lastAgy = new("antigravity", last.SourceId, false, new("stale", last.ObservedAt, null, null, 0),
                 null, last.Windows.Select(QuotaWindowView.From).ToImmutableArray(), null, null, null);
+        var history = ImmutableArray.CreateBuilder<HistoricalQuotaWindowView>();
+        if (options.Agents.IsEnabled("antigravity") && agyArchive is not null)
+            AppendHistory("antigravity", agyArchive.Windows);
+        if (claudeEnabled)
+            lock (_claudeHistoryGate) AppendHistory("claude", _claudeHistorical);
         return new(1, now, agents.ToImmutable(), quotas.ToImmutable())
-        { AntigravityRefresh = manualAttempt, AntigravityLastQuota = lastAgy };
+        {
+            AntigravityRefresh = manualAttempt, AntigravityLastQuota = lastAgy,
+            HistoricalQuotaWindows = history.ToImmutable()
+        };
+
+        void AppendHistory(string provider, ImmutableArray<SavedQuotaWindow> windows)
+        {
+            foreach (var window in windows.Where(w => w.ObservedAt <= now))
+                history.Add(new(provider, window.SourceId, window.ObservedAt, QuotaWindowView.From(window.Window)));
+        }
+    }
+
+    private void RememberClaude(string source, SubscriptionObservation observation, DateTimeOffset now)
+    {
+        if (observation.ObservedAt > now || now - observation.ObservedAt > TimeSpan.FromMinutes(10)) return;
+        lock (_claudeHistoryGate)
+            foreach (var duration in new[] { TimeSpan.FromHours(5), TimeSpan.FromDays(7) })
+            {
+                var windows = observation.Quotas.Where(w => w.LimitId == "claude" && w.Duration == duration).ToArray();
+                if (windows.Length != 1 || windows[0].UsedPercent is not { } used ||
+                    !double.IsFinite(used) || used is < 0 or > 100 ||
+                    (windows[0].ResetsAt is { } reset && reset <= observation.ObservedAt)) continue;
+                var previous = _claudeHistorical.FirstOrDefault(w => w.Window.Duration == duration);
+                if (previous is not null && previous.ObservedAt >= observation.ObservedAt) continue;
+                if (previous is not null) _claudeHistorical = _claudeHistorical.Remove(previous);
+                _claudeHistorical = _claudeHistorical.Add(new(source, observation.ObservedAt, windows[0]));
+            }
     }
 
     private static SourceHealth Health(SourceSnapshot? snapshot, DateTimeOffset now, TimeSpan maxAge)

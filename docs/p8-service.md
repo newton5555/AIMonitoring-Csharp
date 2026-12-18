@@ -82,3 +82,29 @@ Code baseline: `236737d1118e49ba175cdfc17d71f34785eb56d5`. [CI run 46581536480](
 `GET /api/v1/quotas/history?sourceId=<codex-account-key>&from=2026-11-01&to=2026-12-01&pageSize=100` (Bearer auth). Dates are **UTC**, end exclusive, 1–92 days; pageSize defaults to 100, max 100. Use the exact configured Codex sourceId from snapshot; disabled or unknown accounts return 404, malformed queries 400, storage unavailable 503, two concurrent history requests occupied 429. NextAfter is nullable UTC timestamp; URL-encode it as `after` on the next request with the same account and date range. Samples expose the same normalized windows as live quota plus observation time, plan and optional credit metadata. No credentials or paths. AccountVerified describes identity-bound stored samples, not current freshness. Samples are not a billing ledger or proof of precise reset times; pages are separate read snapshots. Passive Claude captures cannot be queried as account history. Tests pending.
 
 Third-increment process probe now accepts the built synthetic Quota.Probe native apphost as its second argument (no real account/network), starts and restarts the service with a nonzero Claude transcript fixture and an identity-bound synthetic Codex quota. It checks quota pagination and token deduplication after restart, holds sixteen SSE streams, expects 429 on the seventeenth, checks cached reads and history under saturation, and verifies slot recovery and graceful exit. This tests connection capacity and disposal, not a fully stalled TCP write or a long soak. Results pending.
+
+
+### AGY and Claude quota history
+
+Live percentages and reset times come only from one fresh source. The optional
+`historicalQuotaWindows` frame field contains separate, unverified
+observations: provider, source, observation time, and one window. Clients must
+label these values as historical and not use them for live graphics, reset
+countdowns, or account attribution. A missing or partial observation never
+overwrites another valid window. A genuine recorded 0% remains distinct from
+an unknown value.
+
+The local AGY archive keeps the last valid observation per source and window
+across Host restarts; the Host can read the old archive format. Claude retains
+recently observed windows in memory for this Host process only. Claude still
+reads the CLI statusline passively: installing a statusline or rereading its
+file is not an account quota query. Account identity is not verified by either
+feed; elapsed windows, failed reads, and account changes must not promote old
+samples to current values.
+
+AGY refresh remains explicitly user-initiated. If the public homepage cannot
+be reached within the preflight, the Host does not start the CLI and reports
+that connectivity was not confirmed (not a definitive offline or account
+state). Timeouts and unrecognized output are separate; verification-required
+guidance is shown only for recognized explicit authentication or eligibility
+errors. The Host does not schedule CLI login or model requests.

@@ -204,3 +204,38 @@ test('newer timed AGY passive capture replaces an older manual reply',()=>{
   assert.equal(a.weeklyRemainingPct,70);
   assert.equal(a.quotaSource,'statusline');
 });
+
+test('new AGY partial and empty frames retain per-window historical observations without changing live quota',()=>{
+  const f=fixture(), settings={acceptUnboundAntigravityQuota:true};
+  const t=delta=>new Date(now+delta).toISOString(), cap=(sourceId,delta,win)=>({
+    provider:'antigravity',sourceId,observedAt:t(delta),window:win
+  });
+  const manual={...source('antigravity','headless',false),
+    health:{state:'fresh',observedAt:t(-120000)},windows:[window(18000,71,'gemini'),window(604800,83,'gemini')]};
+  const passive={...source('antigravity','statusline',false),
+    health:{state:'fresh',observedAt:generatedAt},windows:[window(18000,65,'gemini')]};
+  f.quotas=[manual,passive];
+  f.historicalQuotaWindows=[cap('headless',-120000,manual.windows[1]),cap('statusline',-1000,passive.windows[0])];
+  let a=adapt(f,settings,now).agents.antigravity;
+  assert.equal(a.fiveHourRemainingPct,65); assert.equal(a.weeklyRemainingPct,null);
+  assert.equal(a.historicalWeeklyRemainingPct,83); assert.equal(a.historicalWeeklyObservedAt,t(-120000));
+  assert.equal(a.historicalWeeklySource,'headless');
+  passive.windows=[];
+  a=adapt(f,settings,now).agents.antigravity;
+  assert.equal(a.fiveHourRemainingPct,null); assert.equal(a.weeklyResetsAt,null);
+  assert.equal(a.historicalFiveHourRemainingPct,65); assert.equal(a.historicalFiveHourObservedAt,t(-1000));
+  assert.equal(a.historicalWeeklyRemainingPct,83); assert.equal(a.historicalQuotaObservedAt,null);
+  const selected={...settings,quotaSelection:{antigravity:{sourceId:'statusline'}}};
+  assert.equal(adapt(f,selected,now).agents.antigravity.historicalWeeklyRemainingPct,null);
+  assert.equal(adapt(f,{},now).agents.antigravity.historicalFiveHourRemainingPct,null);
+});
+test('Claude exposes a failed statusline reason and a time-stamped historical value, not a live value',()=>{
+  const f=fixture(), at=new Date(now-660000).toISOString();
+  f.quotas=[{...source('claude','statusline/local',false),health:{state:'failed'},failureCode:'statusline-stale'}];
+  f.historicalQuotaWindows=[{provider:'claude',sourceId:'statusline/local',observedAt:at,window:window(604800,0,'claude')}];
+  const a=adapt(f,{acceptUnboundClaudeQuota:true},now).agents.claude;
+  assert.equal(a.weeklyRemainingPct,null); assert.equal(a.weeklyResetsAt,null);
+  assert.equal(a.historicalWeeklyRemainingPct,0); assert.equal(a.historicalWeeklyObservedAt,at);
+  assert.equal(a.quotaFailure,'statusline-stale');
+  assert.equal(adapt(f,{},now).agents.claude.historicalWeeklyRemainingPct,null);
+});
