@@ -24,6 +24,9 @@ $runtimeFiles = @(
     'style.css'
     'wallpaper-config.js'
     'telemetry-adapter.js'
+    'stellar-events.js'
+    'stellar-demo-data.js'
+    'stellar-data-panel.js'
     'renderer.js'
     'connection.js'
     'lively-adapter.js'
@@ -92,4 +95,5 @@ finally {
     $zip.Dispose()
 }
 
+& (Join-Path $PSScriptRoot 'Test-StellarWallpaperPackage.ps1') -Path $output -Kind Lively
 Write-Output $output

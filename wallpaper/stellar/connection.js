@@ -28,7 +28,7 @@
   const managed = () => window.STELLAR_BRIDGE?.isManagedWallpaper() === true;
   const enabled = () => document.body.dataset.autoConnect === 'true';
   const onHostPage = location.origin === 'http://127.0.0.1:18765' && location.pathname.startsWith('/wallpaper/');
-  const rows = document.getElementById('agentSummaryRows');
+  const rows = document.getElementById('quotaContext');
   const refreshStatus = document.querySelector('[data-quota-refresh-status]');
   const quotaMessages = new Map([
     ['pending', '正在向 Antigravity 查询额度…'],
@@ -43,7 +43,14 @@
   let submittingRefresh = false;
   let shownAttempt;
 
+  function refreshPending() {
+    return shownAttempt?.status === 'pending' && Date.now() - shownAttempt.startedAt <= 45000;
+  }
   function showQuotaAttempt(attempt) {
+    if (shownAttempt?.status === 'pending' && !refreshPending()) {
+      refreshStatus.textContent = '未收到刷新结果，可重新查询';
+      rows.removeAttribute('aria-busy');
+    }
     const startedAt = Date.parse(attempt?.startedAt);
     const message = quotaMessages.get(attempt?.status);
     const age = Date.now() - startedAt;
@@ -58,7 +65,7 @@
   }
 
   rows.addEventListener('click', async event => {
-    if (!event.target.closest('[data-quota-refresh]') || submittingRefresh || shownAttempt?.status === 'pending') return;
+    if (!event.target.closest('[data-quota-refresh]') || submittingRefresh || refreshPending()) return;
     if (!onHostPage || !enabled()) {
       refreshStatus.textContent = '连接本机后台后可刷新额度';
       return;
@@ -85,7 +92,7 @@
     }
     finally {
       clearTimeout(timer);
-      if (shownAttempt?.status !== 'pending') rows.removeAttribute('aria-busy');
+      if (!refreshPending()) rows.removeAttribute('aria-busy');
       submittingRefresh = false;
     }
   });

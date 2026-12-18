@@ -361,7 +361,29 @@ body[data-wallpaper-engine='true'] .browser-preview-hint { display: none; }
 .legacy-hud { display: none !important; }
 
 /* Connection capsule stays off the wallpaper plate; status text is kept for the data panel. */
-.mode-badge { display: none !important; }
+.mode-badge {
+  position: fixed; z-index: 3; left: 16px; bottom: 16px;
+  color: #d7e4f7; background: rgba(6, 10, 20, 0.8);
+  border: 1px solid rgba(150,190,240,0.24); border-radius: 20px;
+  padding: 6px 10px; font-size: 11px;
+}
+.quota-context {
+  position: fixed; z-index: 41; left: 16px; bottom: 56px;
+  width: min(340px, calc(100vw - 32px)); padding: 12px;
+  background: rgba(6, 10, 20, 0.93); border: 1px solid rgba(150,190,240,0.24);
+  border-radius: 14px; color: #d7e4f7; font-size: 12px;
+}
+.quota-context header { display: flex; align-items: center; justify-content: space-between; }
+.quota-context h2 { font-size: 14px; }
+.quota-context p { margin: 5px 0; overflow-wrap: anywhere; }
+.quota-context p:empty { display: none; }
+.quota-context [data-quota-refresh] { margin-top: 5px; }
+.quota-context[aria-busy="true"] [data-quota-refresh] { opacity: 0.65; }
+.data-grid input[type="range"][data-unknown="true"] { opacity: 0.4; }
+@media (prefers-reduced-motion: reduce) {
+  .star-tag, .data-panel-toggle, .brand-anchors > * { transition: none !important; }
+}
+
 
 .star-tags {
   position: fixed; inset: 0; pointer-events: none; z-index: 8;
@@ -391,6 +413,12 @@ body[data-wallpaper-engine='true'] .browser-preview-hint { display: none; }
   transform: translate(-50%, calc(-50% - 38px));
 }
 .star-tag.is-dim { opacity: 0; }
+.star-tag:not(:disabled):focus-visible {
+  opacity: 1; color: #fff; padding: 5px 8px; border-radius: 6px;
+  outline: 2px solid var(--agent-color); background: rgba(6, 10, 20, 0.88);
+}
+.star-tag.is-hot .tag-metrics, .star-tag:focus-visible .tag-metrics { color: #edf5ff; }
+
 .star-tag .tag-name {
   display: block; font-size: 11px; font-weight: 600; letter-spacing: 0.08em;
   color: color-mix(in srgb, var(--agent-color) 55%, white);

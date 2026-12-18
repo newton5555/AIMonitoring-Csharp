@@ -35,7 +35,7 @@ function start({managed=true, enabled=true, file=false, lively=false, httpsRemot
     URLSearchParams, AbortController, Date, Error, SyntaxError,
     location:{protocol,hostname,origin,pathname,hash:'',
       replace:value=>navigated=value},
-    document:{body,getElementById:id=>({agentSummaryRows:rows,drawerClose}[id]??panel),querySelector:()=>refreshStatus,querySelectorAll:()=>[]},
+    document:{body,getElementById:id=>({quotaContext:rows,drawerClose}[id]??panel),querySelector:()=>refreshStatus,querySelectorAll:()=>[]},
     window:{STELLAR_BRIDGE:bridge,STELLAR_SETTINGS:{maxFrameAgeMs:75000},addEventListener:(type,handler)=>{events[type]=handler;}},
     setTimeout(fn,ms){const timer={fn,ms,cleared:false};timers.push(timer);return timer;},
     clearTimeout(timer){if(timer)timer.cleared=true;},

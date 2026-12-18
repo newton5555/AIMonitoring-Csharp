@@ -2,24 +2,23 @@
 (function (root) {
   /** Manual data panel helpers + wiring. Preview-only; never writes back to Host. */
 
-  const STORAGE_KEY = 'stellar.manual.v1';
   const AGENTS = Object.freeze(['codex', 'claude', 'antigravity', 'qoder']);
   const ACTIVITIES = Object.freeze(['working', 'waiting', 'idle', 'unknown']);
 
   function clampPct(v) {
-    const n = Number(v);
+    const n = v == null || v === '' ? NaN : Number(v);
     if (!Number.isFinite(n)) return null;
     return Math.max(0, Math.min(100, n));
   }
 
   function clampNonNeg(v, max) {
-    const n = Number(v);
+    const n = v == null || v === '' ? NaN : Number(v);
     if (!Number.isFinite(n) || n < 0) return null;
     return Math.min(max ?? Number.MAX_SAFE_INTEGER, n);
   }
 
   function hoursFromNow(hours, nowMs) {
-    const h = Number(hours);
+    const h = hours == null || hours === '' ? NaN : Number(hours);
     if (!Number.isFinite(h) || h < 0) return null;
     return new Date((Number.isFinite(nowMs) ? nowMs : Date.now()) + h * 3600000).toISOString();
   }
@@ -54,7 +53,7 @@
       } else {
         agents[id] = {
           enabled: enabled.has(id),
-          activity: a.activity || 'working',
+          activity: a.activity || 'unknown',
           weeklyRemainingPct: a.weeklyRemainingPct ?? 70,
           fiveHourRemainingPct: a.fiveHourRemainingPct ?? 50,
           todayTotalTokens: a.todayTotalTokens ?? 1000000,
@@ -70,26 +69,25 @@
     };
   }
 
-  function readStoredState() {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return null;
-      const parsed = JSON.parse(raw);
-      if (!parsed || typeof parsed !== 'object') return null;
-      return parsed;
-    } catch {
-      return null;
+  function stateFromSnapshot(snapshot) {
+    const agentSlots = [...(snapshot?.agentSlots || [])];
+    const agents = {};
+    for (const id of AGENTS) {
+      const a = snapshot?.agents?.[id] || {};
+      agents[id] = { enabled: agentSlots.includes(id), activity: a.activity || 'unknown' };
+      if (id === 'qoder') Object.assign(agents[id], {
+        qoderEdition: a.qoderEdition ?? 'global',
+        todayCredits: a.todayCredits ?? null, includedTotal: a.creditQuota?.included?.total ?? null,
+        includedUsed: a.creditQuota?.included?.used ?? null, overallUsedPercent: a.creditQuota?.overallUsedPercent ?? null
+      });
+      else Object.assign(agents[id], {
+        todayTotalTokens: a.todayTotalTokens ?? null, weeklyRemainingPct: a.weeklyRemainingPct ?? null,
+        fiveHourRemainingPct: a.fiveHourRemainingPct ?? null, fiveHourRemainingHours: a.fiveHourRemainingHours ?? null,
+        weeklyRemainingHours: a.weeklyRemainingHours ?? null,
+        fiveHourResetsAt: a.fiveHourResetsAt ?? null, weeklyResetsAt: a.weeklyResetsAt ?? null
+      });
     }
-  }
-
-  function writeStoredState(state) {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch {}
-  }
-
-  function clearStoredState() {
-    try { localStorage.removeItem(STORAGE_KEY); } catch {}
+    return { mode: 'follow', agentSlots, agents };
   }
 
   /**
@@ -106,48 +104,26 @@
     for (const id of AGENTS) {
       const s = agentsIn[id] || {};
       if (id === 'qoder') {
-        const included = creditBucket(s.includedTotal, s.includedUsed);
-        const overall = clampPct(s.overallUsedPercent) ?? included.usedPercent;
+        const hasBucket = clampNonNeg(s.includedTotal, 1e9) !== null && clampNonNeg(s.includedUsed, 1e9) !== null;
+        const included = hasBucket ? creditBucket(s.includedTotal, s.includedUsed) : null;
+        const overall = clampPct(s.overallUsedPercent);
+        const edition = s.qoderEdition === 'cn' ? 'cn' : 'global';
         agents[id] = {
-          qoderEdition: 'global',
-          creditQuotaStatus: 'fresh',
-          creditQuotaObservedAt: new Date(now - 5000).toISOString(),
-          creditQuota: {
-            edition: 'global',
-            plan: 'Manual · Preview',
-            overallUsedPercent: overall,
-            quotaExceeded: included.remaining <= 0,
-            expiresAt: new Date(now + 45 * 86400000).toISOString(),
-            included,
-            addOn: creditBucket(0, 0)
-          },
+          qoderEdition: edition,
+          creditQuotaStatus: included || overall != null ? 'fresh' : null,
+          creditQuota: included || overall != null ? { edition, plan: 'Manual · Preview',
+            overallUsedPercent: overall, included, quotaExceeded: included?.total > 0 ? included.remaining <= 0 : null } : null,
           todayCredits: clampNonNeg(s.todayCredits, 1e9),
-          sevenDayCredits: clampNonNeg((s.todayCredits ?? 0) * 7, 1e9),
-          yesterdayCredits: clampNonNeg(s.todayCredits, 1e9),
-          monthToDateCredits: clampNonNeg((s.todayCredits ?? 0) * 20, 1e9),
-          yearToDateCredits: clampNonNeg((s.todayCredits ?? 0) * 100, 1e9),
-          todayNonBillableCredits: 0,
-          sevenDayNonBillableCredits: 0,
-          recentRateNorm: 0.25,
           activity: ACTIVITIES.includes(s.activity) ? s.activity : 'unknown'
         };
       } else {
         agents[id] = {
           weeklyRemainingPct: clampPct(s.weeklyRemainingPct),
           fiveHourRemainingPct: clampPct(s.fiveHourRemainingPct),
-          todayTotalTokens: Math.round(clampNonNeg(s.todayTotalTokens, Number.MAX_SAFE_INTEGER) ?? 0),
-          weeklyTotalTokens: Math.round((clampNonNeg(s.todayTotalTokens, Number.MAX_SAFE_INTEGER) ?? 0) * 6),
-          yesterdayTokens: Math.round(clampNonNeg(s.todayTotalTokens, Number.MAX_SAFE_INTEGER) ?? 0),
-          monthToDateTokens: Math.round((clampNonNeg(s.todayTotalTokens, Number.MAX_SAFE_INTEGER) ?? 0) * 20),
-          yearToDateTokens: Math.round((clampNonNeg(s.todayTotalTokens, Number.MAX_SAFE_INTEGER) ?? 0) * 200),
-          recentRateNorm: 0.4,
+          todayTotalTokens: clampNonNeg(s.todayTotalTokens) == null ? null : Math.round(clampNonNeg(s.todayTotalTokens)),
           activity: ACTIVITIES.includes(s.activity) ? s.activity : 'unknown',
-          fiveHourResetsAt: hoursFromNow(s.fiveHourRemainingHours, now),
-          weeklyResetsAt: hoursFromNow(s.weeklyRemainingHours, now),
-          quotaAccountVerified: true,
-          quotaPlan: 'Manual · Preview',
-          quotaSource: 'current-cli',
-          quotaObservedAt: new Date(now - 3000).toISOString()
+          fiveHourResetsAt: s.fiveHourResetsAt ?? hoursFromNow(s.fiveHourRemainingHours, now),
+          weeklyResetsAt: s.weeklyResetsAt ?? hoursFromNow(s.weeklyRemainingHours, now)
         };
       }
     }
@@ -162,30 +138,32 @@
     if (!rootEl) return null;
     const mode = rootEl.querySelector('[name="dataMode"]:checked')?.value === 'manual' ? 'manual' : 'follow';
     const agents = {};
-    const slots = [];
+    const read = (block, field) => {
+      const input = block.querySelector(`[data-field="${field}"]`);
+      return !input || input.dataset.unknown === 'true' || input.value === '' ? null : Number(input.value);
+    };
     for (const id of AGENTS) {
       const enabled = rootEl.querySelector(`[data-slot="${id}"]`)?.checked === true;
-      if (enabled) slots.push(id);
       const block = rootEl.querySelector(`[data-agent="${id}"]`);
       if (!block) continue;
       if (id === 'qoder') {
         agents[id] = {
           enabled,
-          activity: block.querySelector('[data-field="activity"]')?.value || 'idle',
-          todayCredits: Number(block.querySelector('[data-field="todayCredits"]')?.value),
-          includedTotal: Number(block.querySelector('[data-field="includedTotal"]')?.value),
-          includedUsed: Number(block.querySelector('[data-field="includedUsed"]')?.value),
-          overallUsedPercent: Number(block.querySelector('[data-field="overallUsedPercent"]')?.value)
+          activity: block.querySelector('[data-field="activity"]')?.value || 'unknown',
+          todayCredits: read(block, 'todayCredits'),
+          includedTotal: read(block, 'includedTotal'),
+          includedUsed: read(block, 'includedUsed'),
+          overallUsedPercent: read(block, 'overallUsedPercent')
         };
       } else {
         agents[id] = {
           enabled,
-          activity: block.querySelector('[data-field="activity"]')?.value || 'working',
-          weeklyRemainingPct: Number(block.querySelector('[data-field="weeklyRemainingPct"]')?.value),
-          fiveHourRemainingPct: Number(block.querySelector('[data-field="fiveHourRemainingPct"]')?.value),
-          todayTotalTokens: Number(block.querySelector('[data-field="todayTotalTokens"]')?.value),
-          fiveHourRemainingHours: Number(block.querySelector('[data-field="fiveHourRemainingHours"]')?.value),
-          weeklyRemainingHours: Number(block.querySelector('[data-field="weeklyRemainingHours"]')?.value)
+          activity: block.querySelector('[data-field="activity"]')?.value || 'unknown',
+          weeklyRemainingPct: read(block, 'weeklyRemainingPct'),
+          fiveHourRemainingPct: read(block, 'fiveHourRemainingPct'),
+          todayTotalTokens: read(block, 'todayTotalTokens'),
+          fiveHourRemainingHours: read(block, 'fiveHourRemainingHours'),
+          weeklyRemainingHours: read(block, 'weeklyRemainingHours')
         };
       }
     }
@@ -205,16 +183,25 @@
     const enabled = new Set((state.agentSlots || []).filter(id => id && id !== 'none'));
     for (const id of AGENTS) {
       const slot = rootEl.querySelector(`[data-slot="${id}"]`);
-      if (slot) slot.checked = enabled.has(id);
+      if (slot) { slot.checked = enabled.has(id); slot.disabled = mode === 'follow'; }
       const block = rootEl.querySelector(`[data-agent="${id}"]`);
       const a = state.agents?.[id];
       if (!block || !a) continue;
       for (const [field, value] of Object.entries(a)) {
         if (field === 'enabled') continue;
         const el = block.querySelector(`[data-field="${field}"]`);
-        if (el) el.value = value;
+        if (el) {
+          el.disabled = mode === 'follow';
+          if (el.type === 'range') {
+            el.dataset.unknown = String(value == null);
+            el.value = value ?? el.min ?? '0';
+          } else {
+            el.value = value ?? '';
+            if (el.type === 'number') el.placeholder = '未知';
+          }
+        }
         const out = block.querySelector(`output[data-out="${field}"]`);
-        if (out && value != null) out.textContent = value;
+        if (out) out.textContent = value ?? '未知';
       }
       block.hidden = !(slot?.checked);
     }
@@ -226,93 +213,86 @@
     const closeBtn = document.getElementById('dataPanelClose');
     if (!panel || !toggle || !bridge) return;
 
-    const demo = bridge.getDemoSnapshot?.() || window.STELLAR_DEMO_DATA?.buildInstanceDemoSnapshot?.(Date.now());
-    let state = Object.assign(defaultManualState(demo), readStoredState() || {});
-
+    let state = stateFromSnapshot(bridge.getFollowSnapshot());
     function setOpen(open) {
+      if (open && state.mode === 'follow') syncFollow(bridge.getFollowSnapshot());
       panel.classList.toggle('open', open);
       document.body.classList.toggle('data-panel-open', open);
       toggle.setAttribute('aria-expanded', String(open));
+      if (!open && panel.contains(document.activeElement)) toggle.focus();
     }
-
-    function syncSlotVisibility() {
-      for (const id of AGENTS) {
-        const slot = panel.querySelector(`[data-slot="${id}"]`);
-        const block = panel.querySelector(`[data-agent="${id}"]`);
-        if (block) block.hidden = !(slot?.checked);
-      }
+    function syncFollow(snapshot) {
+      if (state.mode !== 'follow') return;
+      state = stateFromSnapshot(snapshot);
+      fillForm(panel, state);
     }
-
-    function applyCurrent(reason) {
-      state = collectStateFromForm(panel) || state;
-      writeStoredState(state);
-      if (state.mode === 'manual') {
-        bridge.setDataMode?.('manual');
-        const snap = buildManualSnapshot(state, Date.now());
-        bridge.applyManualSnapshot?.(snap, { reason: reason || 'edit' });
-      } else {
-        bridge.setDataMode?.('follow');
-        bridge.resumeFollowData?.();
-      }
-      syncSlotVisibility();
+    function applyManual() {
+      bridge.applyManualSnapshot(buildManualSnapshot(state, Date.now()));
     }
-
+    function beginManual(next) {
+      state = { ...next, mode: 'manual' };
+      bridge.setDataMode('manual');
+      fillForm(panel, state);
+      applyManual();
+    }
+    function resumeFollow() {
+      if (state.mode === 'follow') return;
+      state.mode = 'follow';
+      bridge.resumeFollowData();
+      syncFollow(bridge.getFollowSnapshot());
+    }
     fillForm(panel, state);
-    syncSlotVisibility();
-
     toggle.addEventListener('click', () => setOpen(!panel.classList.contains('open')));
     closeBtn?.addEventListener('click', () => setOpen(false));
-
-    panel.querySelectorAll('[name="dataMode"]').forEach(el => {
-      el.addEventListener('change', () => applyCurrent('mode'));
+    panel.addEventListener('keydown', event => {
+      if (event.key !== 'Escape') return;
+      event.stopPropagation();
+      setOpen(false);
     });
-    panel.querySelectorAll('[data-slot]').forEach(el => {
-      el.addEventListener('change', () => { syncSlotVisibility(); applyCurrent('slots'); });
-    });
-    panel.querySelectorAll('[data-field]').forEach(el => {
-      el.addEventListener('input', () => {
-        if (panel.querySelector('[name="dataMode"]:checked')?.value !== 'manual') {
-          const manual = panel.querySelector('[name="dataMode"][value="manual"]');
-          if (manual) manual.checked = true;
+    panel.querySelectorAll('[name="dataMode"]').forEach(el => el.addEventListener('change', () => {
+      if (el.value === 'manual') beginManual(stateFromSnapshot(bridge.getFollowSnapshot()));
+      else resumeFollow();
+    }));
+    function edit(e) {
+      if (state.mode !== 'manual') return;
+      if (e.target.dataset.field) e.target.dataset.unknown = 'false';
+      const next = collectStateFromForm(panel);
+      next.agents.qoder.qoderEdition = state.agents.qoder.qoderEdition;
+      for (const id of ['codex', 'claude', 'antigravity']) {
+        for (const [hours, end] of [['fiveHourRemainingHours','fiveHourResetsAt'],['weeklyRemainingHours','weeklyResetsAt']]) {
+          if (state.agents[id][hours] === next.agents[id][hours]) next.agents[id][end] = state.agents[id][end];
+          else next.agents[id][end] = hoursFromNow(next.agents[id][hours], Date.now());
         }
-        applyCurrent('field');
-      });
-      el.addEventListener('change', () => applyCurrent('field'));
-    });
-
-    document.getElementById('dataRestoreDemo')?.addEventListener('click', () => {
-      const fresh = defaultManualState(bridge.getDemoSnapshot?.() || demo);
-      fresh.mode = 'manual';
-      state = fresh;
-      fillForm(panel, state);
-      writeStoredState(state);
-      bridge.setDataMode?.('manual');
-      bridge.applyManualSnapshot?.(buildManualSnapshot(state, Date.now()), { reason: 'restore-demo' });
-      syncSlotVisibility();
-    });
-
-    document.getElementById('dataFollowLive')?.addEventListener('click', () => {
-      const follow = panel.querySelector('[name="dataMode"][value="follow"]');
-      if (follow) follow.checked = true;
-      applyCurrent('follow');
-    });
-
-    // Restore manual preview after renderer/demo boot.
-    if (state.mode === 'manual') {
-      queueMicrotask(() => applyCurrent('boot'));
+      }
+      // Keep the original order of selected stars; append newly enabled slots.
+      const kept = state.agentSlots.filter(id => id !== 'none' && next.agentSlots.includes(id));
+      next.agentSlots = [...kept, ...next.agentSlots.filter(id => id !== 'none' && !kept.includes(id))];
+      while (next.agentSlots.length < 4) next.agentSlots.push('none');
+      state = next;
+      for (const block of panel.querySelectorAll('[data-agent]')) block.hidden = !state.agentSlots.includes(block.dataset.agent);
+      const out = e.target.parentElement?.querySelector('output');
+      if (out) out.textContent = e.target.value;
+      applyManual();
     }
-
-    return {
-      getState: () => state,
-      applyCurrent,
-      setOpen
-    };
+    panel.querySelectorAll('[data-slot]').forEach(el => el.addEventListener('change', edit));
+    panel.querySelectorAll('[data-field]').forEach(el => {
+      el.addEventListener(el.type === 'range' || el.type === 'number' ? 'input' : 'change', edit);
+      // Unknown slider at min can be set deliberately with Home without moving it.
+      if (el.type === 'range') el.addEventListener('keydown', e => {
+        if (e.key === 'Home' && el.value === el.min && el.dataset.unknown === 'true') edit(e);
+      });
+    });
+    document.getElementById('dataRestoreDemo')?.addEventListener('click', () => {
+      beginManual(defaultManualState(bridge.getDemoSnapshot()));
+    });
+    document.getElementById('dataFollowLive')?.addEventListener('click', resumeFollow);
+    return { syncFollow, setOpen };
   }
 
   const api = {
-    STORAGE_KEY, AGENTS, ACTIVITIES,
+    AGENTS, ACTIVITIES,
     clampPct, clampNonNeg, hoursFromNow, creditBucket,
-    defaultManualState, readStoredState, writeStoredState, clearStoredState,
+    defaultManualState, stateFromSnapshot,
     buildManualSnapshot, collectStateFromForm, fillForm, initDataPanel
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

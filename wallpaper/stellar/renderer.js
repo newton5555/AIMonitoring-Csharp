@@ -147,7 +147,16 @@
   // Backend Bridge & Launch Contract (window.STELLAR_BRIDGE)
   // =========================================================================
   // Full normalized snapshots replace, never merge, telemetry. No fake quota recovery.
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let dataPanel, latestFollowFrame, followSlots;
+  let hoveredAgentId = null;
+  function publishFollowData() {
+    if (document.body.dataset.manual !== 'true')
+      dataPanel?.syncFollow(window.STELLAR_BRIDGE.getFollowSnapshot());
+  }
+
   function fireMotionEvent(a, kind, key) {
+    if (reducedMotion.matches || document.body.dataset.live !== 'true') return;
     const events = window.STELLAR_EVENTS;
     if (!events || !key) return;
     const marked = events.markEvent(a._eventGuard, key, Date.now());
@@ -176,13 +185,15 @@
         activity: a.activity,
         creditRemainingPercent: a.creditQuota?.remainingPercent ?? null
       };
-      a.quotaFailure = ['cli-not-installed','cli-version-unsupported','headless-query-failed','authorization-required','authorization-expired','cli-query-capability-unavailable','cli-query-failed','no-listener','endpoint-unavailable','cache-stale','ambiguous'].includes(src.quotaFailure) ? src.quotaFailure : null;
+      a.quotaFailure = typeof src.quotaFailure === 'string' ? src.quotaFailure : null;
       a.quotaPlan = typeof src.quotaPlan === 'string' ? src.quotaPlan.slice(0,100) : null;
       a.quotaSource = ['headless','current-cli','statusline','island-cache','desktop-global','desktop-cn'].includes(src.quotaSource) ? src.quotaSource : null;
       a.quotaObservedAt = stamp(src.quotaObservedAt);
-      a.historicalWeeklyRemainingPct = a.id === 'antigravity' ? number(src.historicalWeeklyRemainingPct,100) : null;
-      a.historicalFiveHourRemainingPct = a.id === 'antigravity' ? number(src.historicalFiveHourRemainingPct,100) : null;
-      a.historicalQuotaObservedAt = a.id === 'antigravity' ? stamp(src.historicalQuotaObservedAt) : null;
+      a.historicalWeeklyRemainingPct = number(src.historicalWeeklyRemainingPct,100);
+      a.historicalFiveHourRemainingPct = number(src.historicalFiveHourRemainingPct,100);
+      a.historicalWeeklyObservedAt = stamp(src.historicalWeeklyObservedAt ?? src.historicalQuotaObservedAt);
+      a.historicalFiveHourObservedAt = stamp(src.historicalFiveHourObservedAt ?? src.historicalQuotaObservedAt);
+      a.historicalQuotaObservedAt = stamp(src.historicalQuotaObservedAt);
       a.quotaAccountVerified = typeof src.quotaAccountVerified === 'boolean' ? src.quotaAccountVerified : null;
       a.weeklyRemainingPct = a.id === 'qoder' ? null : number(src.weeklyRemainingPct, 100);
       if (a.id === 'qoder') {
@@ -234,7 +245,7 @@
       fireMotionEvent(a, 'rebirth', ev.rebirthKey);
       a._telemetrySeen = true;
     }
-    renderSummaryRows(); updateAgentDetail();
+    renderSummaryRows(); updateAgentDetail(); publishFollowData();
     return true;
   }
 
@@ -271,12 +282,13 @@
   window.STELLAR_BRIDGE = {
     setConnectionBadge(mode, message) {
       const badge = document.getElementById('connectionBadge');
+      document.body.dataset.live = String(!mode && document.body.dataset.manual !== 'true');
       const panelStatus = document.getElementById('dataPanelStatus');
       const syncStatus = (text) => { if (panelStatus) panelStatus.textContent = text; };
       if (!badge) return;
       if (document.body.dataset.manual === 'true' && mode !== 'manual') {
         // Manual preview owns the badge until the user leaves manual mode.
-        badge.hidden = true;
+        badge.hidden = false;
         badge.textContent = '手动设置 · 预览数据（非本机实时）';
         syncStatus(badge.textContent);
         return;
@@ -285,20 +297,20 @@
         document.body.dataset.manual = 'true';
         delete document.body.dataset.demo;
         delete document.body.dataset.offline;
-        badge.hidden = true;
+        badge.hidden = false;
         badge.textContent = message || '手动设置 · 预览数据（非本机实时）';
         syncStatus(badge.textContent);
       } else if (mode === 'demo') {
         document.body.dataset.demo = 'true';
         delete document.body.dataset.offline;
         delete document.body.dataset.manual;
-        badge.hidden = true;
+        badge.hidden = false;
         badge.textContent = message || '离线演示 · 示例数据';
         syncStatus(badge.textContent);
       } else if (mode === 'offline') {
         document.body.dataset.offline = 'true';
         delete document.body.dataset.manual;
-        badge.hidden = true;
+        badge.hidden = false;
         badge.textContent = message || '未连接本机 Host · 额度未知';
         syncStatus(badge.textContent);
       } else {
@@ -322,10 +334,6 @@
       const snap = window.STELLAR_DEMO_DATA.buildInstanceDemoSnapshot(nowMs, phase =>
         window.STELLAR_EVENTS.demoResetTimes(nowMs, phase));
       // Show Qoder in the free slot for a complete instance preview.
-      if (Array.isArray(snap.agentSlots)) {
-        config.agentSlots = window.STELLAR_TELEMETRY.normalizeAgentSlots(snap.agentSlots);
-        refreshAgentSlots();
-      }
       if (force) {
         config.lastGeneratedAt = -Infinity;
         config.lastTelemetryAt = 0;
@@ -346,11 +354,23 @@
 
     setDataMode(mode) {
       if (mode === 'manual') {
-        document.body.dataset.manual = 'true';
+        if (document.body.dataset.manual !== 'true') followSlots = [...config.agentSlots];
         window.STELLAR_BRIDGE.setConnectionBadge('manual');
       } else {
         delete document.body.dataset.manual;
       }
+    },
+    getFollowSnapshot() {
+      return {
+        agentSlots: [...config.agentSlots],
+        agents: Object.fromEntries(AGENTS.map(a => [a.id, {
+          activity:a.activity, todayTotalTokens:a.todayTotalTokens, weeklyRemainingPct:a.weeklyRemainingPct,
+          fiveHourRemainingPct:a.fiveHourRemainingPct, weeklyRemainingHours:a.weeklyRemainingHours,
+          fiveHourResetsAt:a.fiveHourResetsAt, weeklyResetsAt:a.weeklyResetsAt,
+          fiveHourRemainingHours:a.fiveHourRemainingMin == null ? null : a.fiveHourRemainingMin / 60,
+          qoderEdition:a.qoderEdition, todayCredits:a.todayCredits, creditQuota:a.creditQuota
+        }]))
+      };
     },
     getDemoSnapshot() {
       const nowMs = Date.now();
@@ -374,23 +394,22 @@
     },
     resumeFollowData() {
       delete document.body.dataset.manual;
+      if (followSlots) config.agentSlots = followSlots;
+      followSlots = null;
       config.lastGeneratedAt = -Infinity;
-      config.lastTelemetryAt = 0;
       for (const a of AGENTS) { a._telemetrySeen = false; a._eventGuard = null; }
-      if (window.STELLAR_BRIDGE.shouldUseInstanceDemo()) {
-        window.STELLAR_BRIDGE.startOfflineDemo({ force: true, fromManual: true });
-      } else {
-        window.STELLAR_BRIDGE.setConnectionBadge('offline', '未连接本机 Host · 额度未知');
-      }
+      refreshAgentSlots();
+      if (latestFollowFrame && window.STELLAR_BRIDGE.applyMonitoringFrame(latestFollowFrame)) return;
+      window.STELLAR_BRIDGE.disconnect();
     },
 
     applySnapshot: applyBackendSnapshot,
     applyMonitoringFrame(frame) {
-      if (document.body.dataset.manual === 'true') return false;
       const adapted = window.STELLAR_TELEMETRY?.adapt(frame, settings);
-      if (!adapted) return false;
-      // Live Host telemetry always replaces the labeled instance demo fill.
-      if (document.body.dataset.demo === 'true') {
+      if (!adapted || Date.parse(frame.generatedAt) < Date.parse(latestFollowFrame?.generatedAt)) return false;
+      latestFollowFrame = frame;
+      if (document.body.dataset.manual === 'true') return false;
+      if (document.body.dataset.live !== 'true') {
         config.lastGeneratedAt = -Infinity;
         for (const a of AGENTS) { a._telemetrySeen = false; a._eventGuard = null; }
       }
@@ -405,13 +424,14 @@
       if (provider === config.focusedId) renderConsumptionHistory(days, '暂无可用日统计');
     },
     disconnect() {
-      // Manual preview owns the sky until the user leaves that mode.
+      latestFollowFrame = null;
+      // Keep the manual preview, but never restore a disconnected Host frame on exit.
       if (document.body.dataset.manual === 'true') return;
       // Already on the labeled instance demo — avoid clearing/refilling on every poll tick.
       if (document.body.dataset.demo === 'true' && config.lastTelemetryAt) return;
       config.lastTelemetryAt = 0;
       config.lastGeneratedAt = -Infinity;
-      for (const a of AGENTS) Object.assign(a, {weeklyRemainingPct:null, fiveHourRemainingPct:null, quotaAccountVerified:null, quotaPlan:null, quotaSource:null, quotaObservedAt:null, quotaFailure:null, historicalWeeklyRemainingPct:null, historicalFiveHourRemainingPct:null, historicalQuotaObservedAt:null, creditQuota:null, historicalCreditQuota:null, historicalCreditSource:null, creditQuotaStatus:null, creditQuotaObservedAt:null, weeklyTotalTokens:null, todayCredits:null, sevenDayCredits:null, yesterdayCredits:null, monthToDateCredits:null, yearToDateCredits:null, todayNonBillableCredits:null, sevenDayNonBillableCredits:null,
+      for (const a of AGENTS) Object.assign(a, {weeklyRemainingPct:null, fiveHourRemainingPct:null, quotaAccountVerified:null, quotaPlan:null, quotaSource:null, quotaObservedAt:null, quotaFailure:null, historicalWeeklyRemainingPct:null, historicalFiveHourRemainingPct:null, historicalQuotaObservedAt:null, historicalWeeklyObservedAt:null, historicalFiveHourObservedAt:null, creditQuota:null, historicalCreditQuota:null, historicalCreditSource:null, creditQuotaStatus:null, creditQuotaObservedAt:null, weeklyTotalTokens:null, todayCredits:null, sevenDayCredits:null, yesterdayCredits:null, monthToDateCredits:null, yearToDateCredits:null, todayNonBillableCredits:null, sevenDayNonBillableCredits:null,
         todayTotalTokens:null, todayTokenScope:null, yesterdayTokens:null, monthToDateTokens:null, yearToDateTokens:null, accountRecentSevenTokens:null, accountLastReportedDate:null, recentRateNorm:null, activity:'unknown', fiveHourResetsAt:null,
         weeklyResetsAt:null, fiveHourRemainingMin:null, weeklyRemainingHours:null, _telemetrySeen:false, _eventGuard:null});
       renderSummaryRows(); updateAgentDetail();
@@ -421,6 +441,7 @@
         window.STELLAR_BRIDGE.startOfflineDemo({ force: true });
       } else {
         window.STELLAR_BRIDGE.setConnectionBadge('offline', '未连接本机 Host · 额度未知');
+        publishFollowData();
       }
     }
   };
@@ -1520,11 +1541,11 @@
     const ids = vis.map(a => a.id).join(',');
     if (host.dataset.slots !== ids) {
       host.dataset.slots = ids;
-      host.innerHTML = vis.map(a => `<div class="star-tag" data-star="${a.id}" style="--agent-color:${a.dotHex}">
+      host.innerHTML = vis.map(a => `<button type="button" class="star-tag" data-star="${a.id}" style="--agent-color:${a.dotHex}">
         <span class="tag-name">${a.shortName}</span>
         <span class="tag-metrics"></span>
         <span class="tag-activity"></span>
-      </div>`).join('');
+      </button>`).join('');
     }
     for (const a of vis) {
       const el = host.querySelector(`[data-star="${a.id}"]`);
@@ -1539,7 +1560,8 @@
       el.classList.toggle('is-focused', config.focusedId === a.id);
       el.classList.toggle('is-hot', hot);
       el.classList.toggle('is-dim', !!(config.focusedId && config.focusedId !== a.id));
-      el.setAttribute('aria-hidden', hot ? 'false' : 'true');
+      el.setAttribute('aria-pressed', String(config.focusedId === a.id));
+      el.disabled = !config.showDetails;
     }
     for (const el of host.querySelectorAll('.star-tag')) {
       if (!vis.some(a => a.id === el.dataset.star)) el.remove();
@@ -1556,6 +1578,7 @@
     const consumption = document.getElementById('consumptionCard');
     if (consumption) consumption.hidden = true;
     renderStarTags();
+    renderQuotaContext();
     if (!box || !detail) return;
     const slots = vis.map(a => a.id).join(',');
     if (box.dataset.slots !== slots) {
@@ -1592,9 +1615,7 @@
     const a = agentById(config.focusedId);
     const detail = document.getElementById('agentDetail');
     detail.style.setProperty('--agent-color', a.dotHex);
-    const showRefresh = a.id === 'antigravity';
-    detail.querySelector('[data-quota-refresh]').hidden = !showRefresh;
-    detail.querySelector('[data-quota-refresh-status]').hidden = !showRefresh;
+
     detail.setAttribute('aria-label', `${a.name} 详情`);
     document.getElementById('consumptionCard').style.setProperty('--agent-color', a.dotHex);
     document.getElementById('consumptionAgent').textContent = a.name;
@@ -1675,6 +1696,47 @@
     document.getElementById('pState').textContent = getLifeLabel(a);
     document.getElementById('pFiveHReset').textContent = fmtMin(a.fiveHourRemainingMin);
     document.getElementById('pWeeklyReset').textContent = fmtHr(a.weeklyRemainingHours);
+  }
+
+  const quotaFailures = Object.freeze({
+    'cli-not-installed':'未安装 Antigravity CLI', 'cli-version-unsupported':'Antigravity CLI 版本过旧',
+    'headless-query-failed':'CLI 查询失败', 'authorization-required':'需要重新授权或登录',
+    'authorization-expired':'登录已失效', 'no-listener':'未发现本地监听服务',
+    'endpoint-unavailable':'本地额度接口不可读', 'cache-stale':'缓存已过期',
+    'ambiguous':'有多个额度来源', 'cli-query-capability-unavailable':'CLI 不支持额度查询',
+    'cli-query-failed':'CLI 查询失败', 'preflight-unconfirmed':'无法确认查询能力',
+    'query-timeout':'额度查询超时', 'format-incompatible':'额度格式不兼容',
+    'statusline-not-configured':'尚未配置 Claude Statusline', 'statusline-waiting':'等待 Claude Statusline 数据',
+    'statusline-no-quota':'Claude Statusline 没有订阅额度', 'statusline-stale':'Claude Statusline 已过期',
+    'statusline-invalid':'Claude Statusline 格式不兼容'
+  });
+  function renderQuotaContext() {
+    const panel = document.getElementById('quotaContext');
+    const a = agentById(config.focusedId);
+    panel.hidden = !a || !['antigravity','claude'].includes(a.id);
+    if (panel.hidden) return;
+    const isLive = document.body.dataset.live === 'true';
+    panel.querySelector('h2').textContent = a.shortName + ' 额度';
+    panel.querySelector('[data-quota-refresh]').hidden = a.id !== 'antigravity' || !!document.body.dataset.manual;
+    const status = panel.querySelector('[data-quota-refresh-status]');
+    status.hidden = a.id !== 'antigravity' || !!document.body.dataset.manual;
+    const current = panel.querySelector('[data-quota-current]');
+    current.textContent = formatTagMetrics(a);
+    const labels = [];
+    if (isLive) {
+      if (a.quotaObservedAt) labels.push('最近观测 ' + new Date(a.quotaObservedAt).toLocaleString());
+      if (a.quotaSource) labels.push(({ headless:'实时查询快照', 'current-cli':'CLI', statusline:'Statusline', 'island-cache':'AgentIsland 缓存' })[a.quotaSource] || '本机快照');
+      if (a.quotaAccountVerified === false && a.quotaSource) labels.push('账户未验证');
+      if (a.quotaFailure) labels.push(quotaFailures[a.quotaFailure] || '额度查询失败');
+      for (const [label, live, historical, at] of [
+        ['周', a.weeklyRemainingPct, a.historicalWeeklyRemainingPct, a.historicalWeeklyObservedAt],
+        ['5h', a.fiveHourRemainingPct, a.historicalFiveHourRemainingPct, a.historicalFiveHourObservedAt]
+      ]) {
+        if (live == null && historical != null && at)
+          labels.push(label + ' 上次成功 ' + Math.round(historical) + '% · ' + new Date(at).toLocaleString() + '（历史）');
+      }
+    } else labels.push(document.getElementById('connectionBadge').textContent);
+    panel.querySelector('[data-quota-metadata]').textContent = labels.join(' · ');
   }
 
   function refreshAgentSlots() {
@@ -1856,6 +1918,16 @@
     config.hoverPart = metric && (!row || row.dataset.open === config.focusedId) ? Number(metric.dataset.part) : 0;
   });
   byId('agentCard').addEventListener('pointerleave', () => { config.hoverPart = 0; });
+  const starTags = document.getElementById('starTags');
+  starTags.addEventListener('click', event => {
+    const star = event.target.closest('[data-star]');
+    if (star) focusAgent(star.dataset.star);
+  });
+  document.getElementById('quotaContextClose').addEventListener('click', () => {
+    const selected = config.focusedId;
+    clearFocus();
+    starTags.querySelector(`[data-star="${selected}"]`)?.focus();
+  });
   window.addEventListener('keydown',e=>{
     if (e.repeat || e.ctrlKey || e.altKey || e.metaKey || ['INPUT','TEXTAREA','SELECT'].includes(e.target?.tagName)) return;
     if(e.key==='Escape') { engineSlotMenus.forEach(menu => menu.close()); clearFocus(); }
@@ -1879,7 +1951,6 @@
     return hit;
   }
 
-  let hoveredAgentId = null;
   let canvasOrbitHover = false;
   canvas.addEventListener('pointermove', event => {
     hoveredAgentId = config.showDetails && !config.isDragging ? agentAtPointer(event)?.id ?? null : null;
@@ -1964,14 +2035,14 @@
     const maxAge = finite(settings.maxFrameAgeMs, 20000, 1000, 75000);
     const expired = document.body.dataset.demo !== 'true' && config.lastTelemetryAt &&
       (now - config.lastTelemetryAt > maxAge || now - config.lastGeneratedAt > maxAge);
-    if (expired) { window.STELLAR_BRIDGE.disconnect(); return; }
+    if (expired && document.body.dataset.manual !== 'true') { window.STELLAR_BRIDGE.disconnect(); return; }
     for (const a of AGENTS) {
       if (a.fiveHourResetsAt && Date.parse(a.fiveHourResetsAt) <= now) {
         const cross = window.STELLAR_EVENTS?.detectResetCrossing(a.fiveHourResetsAt, now, 'five');
         if (a._telemetrySeen) fireMotionEvent(a, 'ignite', cross);
         if (a.id === 'antigravity' && a.quotaObservedAt) {
           a.historicalFiveHourRemainingPct = a.fiveHourRemainingPct;
-          a.historicalQuotaObservedAt = a.quotaObservedAt;
+          a.historicalFiveHourObservedAt = a.quotaObservedAt;
         }
         a.fiveHourResetsAt = null; a.fiveHourRemainingPct = null;
       }
@@ -1980,14 +2051,14 @@
         if (a._telemetrySeen) fireMotionEvent(a, 'rebirth', cross);
         if (a.id === 'antigravity' && a.quotaObservedAt) {
           a.historicalWeeklyRemainingPct = a.weeklyRemainingPct;
-          a.historicalQuotaObservedAt = a.quotaObservedAt;
+          a.historicalWeeklyObservedAt = a.quotaObservedAt;
         }
         a.weeklyResetsAt = null; a.weeklyRemainingPct = null;
       }
       a.fiveHourRemainingMin = a.fiveHourResetsAt ? (Date.parse(a.fiveHourResetsAt)-now)/60000 : null;
       a.weeklyRemainingHours = a.weeklyResetsAt ? (Date.parse(a.weeklyResetsAt)-now)/3600000 : null;
     }
-    renderSummaryRows(); updateAgentDetail();
+    renderSummaryRows(); updateAgentDetail(); publishFollowData();
   }, 1000);
 
   // =========================================================================
@@ -2013,9 +2084,9 @@
     lastFrameMs = now;
 
     const dt = Math.min(dtMs / 1000, 0.05) || 0.016;
-    simTime += dt * config.animSpeed;
+    if (!reducedMotion.matches) simTime += dt * config.animSpeed;
     // Scene spin uses its own rate so animSpeed only drives volume/ribbon/particle flow.
-    autoRotatePhase += dt * config.autoRotateRate;
+    if (!reducedMotion.matches) autoRotatePhase += dt * config.autoRotateRate;
 
     fpsCount++; fpsTimer += Math.max(0,dtMs/1000);
     if (fpsTimer >= 0.5) {
@@ -2023,7 +2094,7 @@
       fpsCount = 0; fpsTimer = 0;
     }
 
-    const k = isStaticCapture ? 1.0 : (1.0 - Math.exp(-dt * 4.5));
+    const k = isStaticCapture || reducedMotion.matches ? 1.0 : (1.0 - Math.exp(-dt * 4.5));
     config.rotX = lerp(config.rotX, config.targetRotX, k);
     config.rotY = lerp(config.rotY, config.targetRotY + autoRotatePhase, k);
     const dragDeformMute = config.isDragging && config.dragMoved;
@@ -2033,7 +2104,7 @@
     const nVis = visible.length;
     const preset = CONSTELLATION_LAYOUTS[nVis] || CONSTELLATION_LAYOUTS[1];
     const baseScale = config.starScale * preset.scale;
-    const mouseSign = (dragDeformMute || config.mouseMode === 'off') ? 0.0
+    const mouseSign = (reducedMotion.matches || dragDeformMute || config.mouseMode === 'off') ? 0.0
       : (config.mouseMode === 'attract' ? 1.0 : (config.mouseMode === 'repel' ? -1.0 : 0.0));
 
     // Adaptive GPU budget so 6 stars at 4K remain silky smooth
@@ -2050,8 +2121,8 @@
     const drawerShiftX = drawerOpen ? 0.14 : (dataOpen ? -0.10 : 0.0);
     const focusIdx = config.focusedId ? visible.findIndex(x => x.id === config.focusedId) : -1;
     config.targetStageAngle = focusIdx < 0 ? 0.0 : ((focusIdx - (nVis - 1) * 0.5) * -0.22);
-    config.stageAngle = lerp(config.stageAngle, config.targetStageAngle, k * 0.85);
-    const arcLift = Math.sin(Math.min(1.0, Math.abs(config.stageAngle - config.targetStageAngle) * 4.5) * 3.14159) * 0.07;
+    config.stageAngle = reducedMotion.matches ? 0 : lerp(config.stageAngle, config.targetStageAngle, k * 0.85);
+    const arcLift = reducedMotion.matches ? 0 : Math.sin(Math.min(1.0, Math.abs(config.stageAngle - config.targetStageAngle) * 4.5) * 3.14159) * 0.07;
 
     visible.forEach((a, idx) => {
       const pt = preset.pts[idx] || [0, 0];
@@ -2060,6 +2131,8 @@
         // Wallpaper cluster: keep shared mass; only lift the focused member.
         if (idx === focusIdx) { tgtScale = drawerOpen || dataOpen ? 1.16 : 1.22; tgtDim = 1.18; }
         else { tgtScale = 0.86; tgtDim = 0.52; }
+      } else if (a.id === hoveredAgentId || document.activeElement?.dataset.star === a.id) {
+        tgtDim = 1.12;
       }
       // stageAngle is applied as view yaw while drawing — keep layout/hit centers stable.
       a.posX = tgtX; a.posY = tgtY;
@@ -2130,7 +2203,7 @@
         const hot = hoveredAgentId === a.id || config.focusedId === a.id;
         tag.classList.toggle('is-hot', hot);
         tag.classList.toggle('is-focused', config.focusedId === a.id);
-        tag.setAttribute('aria-hidden', hot ? 'false' : 'true');
+
       }
     }
 
@@ -2330,18 +2403,7 @@
   }
 
   // Data control panel: preview-only manual overrides, separate from visual drawer.
-  if (window.STELLAR_DATA_PANEL?.initDataPanel) {
-    window.STELLAR_DATA_PANEL.initDataPanel(window.STELLAR_BRIDGE);
-    const panel = document.getElementById('dataPanel');
-    panel?.querySelectorAll('input[type="range"][data-field]').forEach(input => {
-      const sync = () => {
-        const out = input.parentElement?.querySelector(`output[data-out="${input.dataset.field}"]`);
-        if (out) out.textContent = input.value;
-      };
-      input.addEventListener('input', sync);
-      sync();
-    });
-  }
+  dataPanel = window.STELLAR_DATA_PANEL?.initDataPanel(window.STELLAR_BRIDGE);
 
   requestAnimationFrame(frame);
 })();

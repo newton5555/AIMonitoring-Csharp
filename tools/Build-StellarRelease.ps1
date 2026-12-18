@@ -21,6 +21,9 @@ try {
         $bundle = Join-Path $stage "STELLAR-$version-Windows-x64"
         & (Join-Path $PSScriptRoot 'Build-StellarPortable.ps1') -OutputDirectory $bundle | Out-Null
         Compress-Archive -LiteralPath $bundle -DestinationPath (Join-Path $assembled "STELLAR-$version-Windows-x64.zip")
+        & (Join-Path $PSScriptRoot 'Test-StellarWallpaperPackage.ps1') `
+            -Path (Join-Path $assembled "STELLAR-$version-Windows-x64.zip") -Kind Workshop `
+            -Prefix "STELLAR-$version-Windows-x64/Wallpaper/"
         $wallpaper = Join-Path $bundle 'Wallpaper'
     } else {
         $iscc = (Get-Command $Compiler -CommandType Application).Source
@@ -34,6 +37,8 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed.' }
     }
     Compress-Archive -Path "$wallpaper/*" -DestinationPath (Join-Path $assembled "STELLAR-$version-Workshop.zip")
+    & (Join-Path $PSScriptRoot 'Test-StellarWallpaperPackage.ps1') `
+        -Path (Join-Path $assembled "STELLAR-$version-Workshop.zip") -Kind Workshop
     $checksums = Get-ChildItem -LiteralPath $assembled -File | Sort-Object Name | ForEach-Object {
         (Get-FileHash -LiteralPath $_.FullName).Hash.ToLowerInvariant() + '  ' + $_.Name
     }

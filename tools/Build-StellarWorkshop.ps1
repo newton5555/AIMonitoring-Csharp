@@ -18,6 +18,9 @@ $runtimeFiles = @(
     'preview.gif'
     'wallpaper-config.js'
     'telemetry-adapter.js'
+    'stellar-events.js'
+    'stellar-demo-data.js'
+    'stellar-data-panel.js'
     'renderer.js'
     'qoder-mark-transparent.png'
     'connection.js'
@@ -50,4 +53,5 @@ $project.description += " · STELLAR $version"
 [IO.File]::WriteAllText($manifest, ($project | ConvertTo-Json -Depth 32))
 [IO.File]::WriteAllText((Join-Path $output 'index.html'), $workshopHtml)
 
+& (Join-Path $PSScriptRoot 'Test-StellarWallpaperPackage.ps1') -Path $output -Kind Workshop
 Write-Output $output

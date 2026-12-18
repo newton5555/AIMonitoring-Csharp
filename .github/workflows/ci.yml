@@ -34,7 +34,20 @@ jobs:
       - run: dotnet test AIMonitoring.slnx -c Release --no-build --logger trx --results-directory TestResults
       - name: Test wallpaper JavaScript
         if: matrix.os == 'windows-latest' && matrix.sdk == '10.0.x'
-        run: node --test wallpaper/stellar/connection.test.cjs wallpaper/stellar/telemetry-adapter.test.cjs
+        shell: pwsh
+        run: node --test @(Get-ChildItem wallpaper/stellar/*.test.cjs | ForEach-Object FullName)
+      - name: Verify packaged Workshop and Lively entries
+        if: matrix.os == 'windows-latest' && matrix.sdk == '10.0.x'
+        shell: pwsh
+        run: |
+          $stage = Join-Path $env:RUNNER_TEMP 'stellar-wallpaper-ci'
+          $workshop = Join-Path $stage 'Workshop'
+          $workshopZip = Join-Path $stage 'Workshop.zip'
+          $livelyZip = Join-Path $stage 'Lively.zip'
+          ./tools/Build-StellarWorkshop.ps1 -OutputDirectory $workshop
+          Compress-Archive -Path "$workshop/*" -DestinationPath $workshopZip
+          ./tools/Test-StellarWallpaperPackage.ps1 -Path $workshopZip -Kind Workshop
+          ./tools/Build-StellarLively.ps1 -OutputPath $livelyZip
       - name: Storage crash and replay probe
         run: dotnet run --project tools/AIMonitoring.Storage.Probe -c Release --no-build -- 10000
       - name: Quota RPC lifecycle probe

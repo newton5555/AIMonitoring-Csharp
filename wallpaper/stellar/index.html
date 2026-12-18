@@ -2,7 +2,7 @@
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>STELLAR</title><link rel="stylesheet" href="style.css"></head><body>
 <canvas id="gl"></canvas>
 <div class="brand-anchors" id="brandAnchors"></div>
-<div class="star-tags" id="starTags" aria-hidden="true"></div>
+<div class="star-tags" id="starTags" role="group" aria-label="星体"></div>
 
 <p class="mode-badge" id="connectionBadge" hidden>离线演示 · 示例数据</p>
 
@@ -11,7 +11,7 @@
   <header class="data-panel-head">
     <div>
       <h2>数据控制板</h2>
-      <p>手动预览额度表达，不会写回本机 Host。</p>
+      <p>跟随本机数据，或切到手动预览；预览不会写回本机 Host。</p>
     </div>
     <button type="button" class="mini-btn" id="dataPanelClose" aria-label="收起数据控制板">收起</button>
   </header>
@@ -20,7 +20,7 @@
     <label><input type="radio" name="dataMode" value="follow" checked> 跟随数据</label>
     <label><input type="radio" name="dataMode" value="manual"> 手动设置</label>
   </div>
-  <p class="data-mode-hint">手动模式下，后来的 Host 实时帧不会覆盖你刚设的数。</p>
+  <p class="data-mode-hint">跟随时只读。切换到手动时复制当前数值，未获取的数据仍为未知。</p>
   <p class="data-panel-status" id="dataPanelStatus" role="status">离线演示 · 示例数据</p>
 
   <h3>显示槽位</h3>
@@ -80,9 +80,17 @@
   </section>
 
   <div class="data-actions">
-    <button type="button" class="mini-btn primary" id="dataRestoreDemo">恢复演示数据</button>
+    <button type="button" class="mini-btn primary" id="dataRestoreDemo">用演示数据预览</button>
     <button type="button" class="mini-btn" id="dataFollowLive">切回跟随数据</button>
   </div>
+</aside>
+
+<aside id="quotaContext" class="quota-context" aria-label="额度详情" hidden>
+  <header><h2></h2><button type="button" class="mini-btn" id="quotaContextClose">收起</button></header>
+  <p data-quota-current></p>
+  <p data-quota-metadata></p>
+  <button type="button" class="mini-btn" data-quota-refresh>刷新 Antigravity 额度</button>
+  <p data-quota-refresh-status role="status"></p>
 </aside>
 
 <!-- Legacy HUD kept for renderer compatibility; cluster redesign hides it permanently. -->
@@ -108,11 +116,9 @@
             <p id="quotaSourceNote" class="quota-source-note"></p>
           </div>
           <div class="agent-detail-actions">
-            <button class="agent-refresh" data-quota-refresh type="button" title="查询 Antigravity 实时额度" aria-label="查询 Antigravity 实时额度" hidden><span aria-hidden="true">↻</span>刷新额度</button>
             <button class="agent-detail-close" id="agentDetailClose" type="button" aria-label="收起 Agent 详情" title="收起详情"></button>
           </div>
         </footer>
-        <p class="quota-source-note quota-refresh-status" data-quota-refresh-status role="status" hidden></p>
       </section>
     </section>
     <section class="consumption-card" id="consumptionCard" aria-labelledby="consumptionTitle" hidden>
