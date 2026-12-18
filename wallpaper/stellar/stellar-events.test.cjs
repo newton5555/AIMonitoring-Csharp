@@ -2,7 +2,7 @@ const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const {
   detectStarEvents, detectResetCrossing, markEvent, activityVisual,
-  demoResetTimes, stageViewYaw, orbitHoverPartFromPointer, EVENT_COOLDOWN_MS
+  demoResetTimes, stageViewYaw, weeklyOrbitTilt, orbitHoverPartFromPointer, EVENT_COOLDOWN_MS
 } = require('./stellar-events.js');
 
 test('first telemetry snapshot never ignites or rebirths', () => {
@@ -85,12 +85,26 @@ test('stage view yaw is additive and does not invent NaN', () => {
 });
 
 test('reset-orbit picking follows the same tilted and rotated tracks as rendering', () => {
-  const angle=-.43, p={c:Math.cos(angle),s:Math.sin(angle),inner:105,outer:132,tilt:.28};
+  const angle=-.43, p={c:Math.cos(angle),s:Math.sin(angle),inner:105,outer:132,tilt:.28,weeklyTilt:weeklyOrbitTilt(.28)};
   const hit=(x,y,f=1,w=1)=>orbitHoverPartFromPointer(x*p.c-y*p.s,x*p.s+y*p.c,p,f,w);
   assert.equal(hit(p.inner,0),5);
-  assert.equal(hit(0,-p.outer*p.tilt),6);
+  assert.equal(hit(0,-p.outer*p.weeklyTilt),6);
   assert.equal(hit(p.inner/Math.SQRT2,p.inner*p.tilt/Math.SQRT2),5);
   assert.equal(hit(p.inner,0,0,1),0);
   assert.equal(hit(0,0),0);
   assert.equal(hit(0,p.outer),0);
+});
+
+test('weekly orbit preserves a true 14-degree opening across survey rocking', () => {
+  for (const tilt of [.223,.27,.317]) {
+    const wt=weeklyOrbitTilt(tilt);
+    assert.ok(Math.abs((Math.acos(tilt)-Math.acos(wt))*180/Math.PI-14)<1e-10);
+    for (const rot of [-.7,0,.24]) {
+      const p={c:Math.cos(rot),s:Math.sin(rot),inner:108,outer:128,tilt,weeklyTilt:wt};
+      const hit=(x,y,f,w)=>orbitHoverPartFromPointer(x*p.c-y*p.s,x*p.s+y*p.c,p,f,w);
+      assert.equal(hit(0,-p.outer*wt,1,1),6);
+      assert.equal(hit(0,-p.outer*tilt,0,1),0); // no stale target on the old plane
+      assert.equal(hit(0,-p.outer*wt,1,0),0);
+    }
+  }
 });

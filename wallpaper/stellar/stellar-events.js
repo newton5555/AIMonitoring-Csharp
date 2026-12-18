@@ -133,6 +133,13 @@
     return Number.isFinite(stageAngle) ? stageAngle : 0;
   }
 
+  // Orthographic ellipse height / radius = cos(inclination to the view).
+  // Hinge the weekly orbit 14 degrees toward the viewer around the dust disk’s
+  // major axis. An additive height offset would not preserve the angle as the disk rocks.
+  function weeklyOrbitTilt(innerTilt) {
+    return Math.cos(Math.max(0, Math.acos(Math.max(0,Math.min(1,innerTilt))) - 14*Math.PI/180));
+  }
+
   // Pick the closest projected track in CSS pixels (including narrow, tilted disks).
   function orbitHoverPartFromPointer(dx,dy,plane,fiveKnown,weeklyKnown) {
     if (!plane) return 0;
@@ -140,7 +147,7 @@
     let best=0, bestSq=16; // 4 CSS px; select the closest if halos overlap.
     for (const [r,part,known] of [[plane.inner,5,fiveKnown],[plane.outer,6,weeklyKnown]]) {
       if (!(known>.15) || !(r>0)) continue;
-      const h=r*plane.tilt, X=Math.abs(x), Y=Math.abs(y);
+      const h=r*(part===6 ? plane.weeklyTilt : plane.tilt), X=Math.abs(x), Y=Math.abs(y);
       // Reflect into one quadrant. Measure distance to short ellipse segments;
       // normalized-radius tests give distorted hit boxes on nearly edge-on disks.
       let x0=r,y0=0;
@@ -157,7 +164,7 @@
 
   const api = {
     EVENT_COOLDOWN_MS, markEvent, detectStarEvents, detectResetCrossing,
-    activityVisual, demoResetTimes, stageViewYaw, orbitHoverPartFromPointer
+    activityVisual, demoResetTimes, stageViewYaw, weeklyOrbitTilt, orbitHoverPartFromPointer
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.STELLAR_EVENTS = api;

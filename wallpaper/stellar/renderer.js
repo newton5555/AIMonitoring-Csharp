@@ -102,6 +102,12 @@
     }),
   ];
   const agentById = id => AGENTS.find(a => a.id === id);
+  let qoderPreviewCycle = null;
+  function monthlyPreviewState(a, now = Date.now()) {
+    if (a.id !== 'qoder' || document.body.dataset.live === 'true' ||
+        (document.body.dataset.demo !== 'true' && document.body.dataset.manual !== 'true')) return null;
+    return window.STELLAR_DEMO_DATA.monthlyCycleState(qoderPreviewCycle, now);
+  }
   for (const a of AGENTS) {
     Object.assign(a, { weeklyRemainingPct:null, fiveHourRemainingPct:null, quotaAccountVerified:null, todayTotalTokens:null, weeklyTotalTokens:null, todayCredits:null, sevenDayCredits:null, yesterdayCredits:null, monthToDateCredits:null, yearToDateCredits:null, todayNonBillableCredits:null, sevenDayNonBillableCredits:null, curWeekTokens:0,
       yesterdayTokens:null, monthToDateTokens:null, yearToDateTokens:null, recentRateNorm:null, fiveHourRemainingMin:null, weeklyRemainingHours:null, activity:'unknown',
@@ -343,6 +349,7 @@
         for (const a of AGENTS) { a._telemetrySeen = false; a._eventGuard = null; }
       }
       window.STELLAR_BRIDGE.setConnectionBadge('demo', '离线演示 · 示例数据（非本机实时）');
+      qoderPreviewCycle = window.STELLAR_DEMO_DATA.exampleMonthlyCycle(nowMs);
       applyBackendSnapshot({ generatedAt: snap.generatedAt, agents: snap.agents });
     },
     isManagedWallpaper: () => managedWallpaper,
@@ -394,9 +401,13 @@
       delete document.body.dataset.demo;
       delete document.body.dataset.offline;
       window.STELLAR_BRIDGE.setConnectionBadge('manual');
+      // Only the explicit demo control can request the internally generated window.
+      if (opts.qoderMonthlyPreview !== true) qoderPreviewCycle = null;
+      else if (!qoderPreviewCycle) qoderPreviewCycle = window.STELLAR_DEMO_DATA.exampleMonthlyCycle(Date.now());
       return applyBackendSnapshot({ generatedAt: snap.generatedAt, agents: snap.agents });
     },
     resumeFollowData() {
+      qoderPreviewCycle = null;
       delete document.body.dataset.manual;
       if (followSlots) config.agentSlots = followSlots;
       followSlots = null;
@@ -417,6 +428,7 @@
         config.lastGeneratedAt = -Infinity;
         for (const a of AGENTS) { a._telemetrySeen = false; a._eventGuard = null; }
       }
+      qoderPreviewCycle = null;
       window.STELLAR_BRIDGE.setConnectionBadge(null);
       return applyBackendSnapshot(adapted);
     },
@@ -638,17 +650,18 @@
   ${GLSL_COMMON}
 
   // Atlas disk orientation in CSS coordinates and radii in this shader's local UV.
-  uniform vec3 uResetPlane;  // cos(angle), sin(angle), projected height/radius
+  uniform vec4 uResetPlane;  // common line of nodes (cos,sin), then inner / outer projected heights
+  uniform float uInnerClockIsSubscription;
   uniform vec2 uResetRadii;  // 5h and weekly track radii
-  vec3 orbitPoint(float radiusUV, float prog) {
+  vec3 orbitPoint(float radiusUV, float trackTilt, float prog) {
     float angle = prog * 6.2831853;
     // CSS Y points down: the clock starts on the far lip and advances clockwise.
     float dx = radiusUV * sin(angle);
-    float dy = -radiusUV * cos(angle) * uResetPlane.z;
+    float dy = -radiusUV * cos(angle) * trackTilt;
     vec2 uv = vec2(dx*uResetPlane.x-dy*uResetPlane.y, -dx*uResetPlane.y-dy*uResetPlane.x);
     // Intersect this screen ray with the tilted disk, not a second rotating plane.
-    // Both clocks share the plane; the near rim has positive camera-space depth.
-    float q = max(uResetPlane.z, .01);
+    // Each track has its own inclination; the near rim has positive camera-space depth.
+    float q = max(trackTilt, .01);
     float slopeY = dy * sqrt(max(0.0,1.0-q*q)) / q;
     float z = 5.5 * slopeY / (1.78 + slopeY);
     vec3 p = vec3(uv * ((5.5-z) / 1.78), z);
@@ -845,33 +858,36 @@
       float prog  = (s == 0) ? uFiveHProg  : uWeeklyProg;
       // No simulated reset orbit when its source has not supplied a reset time.
       if (known < 0.001) continue;
+      float trackTilt = (s == 0) ? uResetPlane.z : uResetPlane.w;
+      bool subscription = (s == 0 && uInnerClockIsSubscription > 0.5);
       float activeProg = prog;
       vec3 resetCol = mix(uColMid, uColCore, 0.42);
-      float nearReset = known * smoothstep(0.86, 0.995, prog);
+      float nearReset = (subscription ? 0.0 : known) * smoothstep(0.86, 0.995, prog);
       float orbitHi = ((s == 0 && uHoverPart == 5) || (s == 1 && uHoverPart == 6)) ? uHoverAmt : 0.0;
       float orbitBoost = 1.0 + 1.45 * orbitHi;
       if (orbitHi > 0.01) {
         for (int j = 0; j < 24; j++) {
           float guideSoft;
-          float guideCore = rayPointGlow(orbitPoint(orbR, float(j) / 24.0), ro, rd, 95.0, 30.0, guideSoft);
+          float guideCore = rayPointGlow(orbitPoint(orbR, trackTilt, float(j) / 24.0), ro, rd, 95.0, 30.0, guideSoft);
           col += mix(uColMid, uColCore, 0.45) * (guideCore * 0.025 + guideSoft * 0.008) * orbitHi * known * uDimFactor;
         }
       }
       float evtFlash = (s == 0 && uIgnite > 0.0) ? exp(-uIgnite * 4.0) : (s == 1 && uRebirth > 0.0) ? exp(-uRebirth * 3.0) : 0.0;
 
-      vec3 resetCenter = orbitPoint(orbR, 0.0);
+      if (subscription) evtFlash = 0.0; // billing time is not a quota reset
+      vec3 resetCenter = orbitPoint(orbR, trackTilt, 0.0);
       float nodeVis = known * (0.26 * (0.75 + 0.25 * sin(uTime * 1.6 + float(s) * 2.1)) + 0.75 * nearReset + 1.2 * evtFlash);
       // Running point and trail remain subordinate to the fixed reset star.
 
       float sSoft;
-      float sCore = rayPointGlow(orbitPoint(orbR, activeProg), ro, rd, 130.0, 26.0, sSoft);
+      float sCore = rayPointGlow(orbitPoint(orbR, trackTilt, activeProg), ro, rd, 130.0, 26.0, sSoft);
       vec3 satCol = mix(uColMid, vec3(1.0), s == 0 ? 0.36 : 0.28);
       float runningBoost = 1.0 + 0.35 * orbitHi;
       col += satCol * (sCore * 0.16 + sSoft * 0.018) * (0.55 + 0.20 * uFiveH + 0.35 * nearReset + 0.30 * evtFlash) * known * uDimFactor * runningBoost;
 
       for (int w = 1; w <= 6; w++) {
         float wSoft;
-        float wCore = rayPointGlow(orbitPoint(orbR, activeProg - float(w) * 0.017), ro, rd, 175.0, 52.0, wSoft);
+        float wCore = rayPointGlow(orbitPoint(orbR, trackTilt, activeProg - float(w) * 0.017), ro, rd, 175.0, 52.0, wSoft);
         float fade = pow(1.0 - float(w) / 7.0, 2.0) * mix(0.2, 0.52, known);
         col += mix(uColOut, satCol, 0.65) * (wCore * 0.05 + wSoft * 0.008) * fade * known * uDimFactor * runningBoost;
       }
@@ -881,7 +897,7 @@
         for (int k = 1; k <= 5; k++) {
           float frac = float(k) / 6.0;
           float bSoft;
-          float bCore = rayPointGlow(orbitPoint(orbR, mix(activeProg, 1.0, frac)), ro, rd, 110.0, 34.0, bSoft);
+          float bCore = rayPointGlow(orbitPoint(orbR, trackTilt, mix(activeProg, 1.0, frac)), ro, rd, 110.0, 34.0, bSoft);
           col += uColCore * (bCore * 0.12 + bSoft * 0.035) * bridgeStr * known * sin(frac * 3.14159) * uDimFactor;
         }
       }
@@ -1119,7 +1135,7 @@
 
   const getU = (p, ns) => Object.fromEntries(ns.map(n => [n, gl.getUniformLocation(p, n)]));
   const uBg = getU(progBg, ['uRes','uTime','uViewCam','uDustPhase','uNebLeft','uNebRight','uNebBottom','uClusterEnergy','uPreDither']);
-  const uStar = getU(progStar, ['uRes','uTime','uStarOffset','uStarScale','uDimFactor','uWeekly','uFiveH','uTokens','uRate','uFlowSpeed','uUnknown','uFiveHProg','uWeeklyProg','uFiveHKnown','uWeeklyKnown','uResetPlane','uResetRadii','uHoverPart','uHoverAmt','uPrismatic','uClusterOptics','uIgnite','uRebirth','uRot','uMouse','uMouseActive','uMouseSign','uColCore','uColMid','uColOut','uSteps']);
+  const uStar = getU(progStar, ['uRes','uTime','uStarOffset','uStarScale','uDimFactor','uWeekly','uFiveH','uTokens','uRate','uFlowSpeed','uUnknown','uFiveHProg','uWeeklyProg','uFiveHKnown','uWeeklyKnown','uResetPlane','uInnerClockIsSubscription','uResetRadii','uHoverPart','uHoverAmt','uPrismatic','uClusterOptics','uIgnite','uRebirth','uRot','uMouse','uMouseActive','uMouseSign','uColCore','uColMid','uColOut','uSteps']);
   const uRib = getU(progRib, ['uRes','uTime','uStarOffset','uStarScale','uDimFactor','uWeekly','uFiveH','uFlowSpeed','uUnknown','uHoverPart','uHoverAmt','uIgnite','uRebirth','uRot','uMouse','uMouseActive','uMouseSign','uColCore','uColMid','uColOut']);
   const uPart = getU(progPart, ['uRes','uTime','uStarOffset','uStarScale','uDimFactor','uWeekly','uFiveH','uTokens','uWeekTokens','uRate','uFlowSpeed','uUnknown','uHoverPart','uHoverAmt','uDailyDissipate','uRot','uMouse','uMouseActive','uMouseSign','uDpr','uColCore','uColMid','uColOut']);
   const uBright = getU(progBright, ['uTex']), uBlur = getU(progBlur, ['uTex','uDir']), uComp = getU(progComp, ['uScene','uBloom','uBloomStrength']);
@@ -1377,18 +1393,27 @@
     panel.style.setProperty('--agent-color', a.dotHex);
     panel.querySelector('h2').textContent = a.name;
     panel.querySelector('[data-quota-actions]').hidden = !refresh;
-    panel.querySelector('[data-orbit-legend]').hidden = a.id === 'qoder';
     const resetNow = Date.now();
+    const monthly = monthlyPreviewState(a, resetNow);
+    const planExpiry = a.id === 'qoder' && isLive ? window.STELLAR_TELEMETRY.formatQoderPlanExpiry(a, resetNow) : '';
+    const legend = panel.querySelector('[data-orbit-legend]');
+    legend.hidden = false;
+    legend.textContent = a.id !== 'qoder' ? '内轨 5h · 外轨 周 · 光点表示重置周期进度'
+      : monthly ? '内轨 · 月订阅周期 · 模拟数据（非积分）'
+      : '暂无月订阅轨道 · 未取得可信的账期起止日期';
+    const shortDate = time => new Date(time).toLocaleString('zh-CN', {
+      month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'
+    });
     const resets = [];
     if (a.id !== 'qoder') for (const [label, at] of [['5h',a.fiveHourResetsAt],['周',a.weeklyResetsAt]]) {
       const time = Date.parse(at);
       if (Number.isFinite(time) && time > resetNow) {
-        resets.push(label + ' ' + new Date(time).toLocaleString('zh-CN', {
-          month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'
-        }));
+        resets.push(label + ' ' + shortDate(time));
       }
     }
-    panel.querySelector('[data-quota-resets]').textContent = resets.length ? '预计重置 · ' + resets.join(' ／ ') : '';
+    panel.querySelector('[data-quota-resets]').textContent = monthly
+      ? `已过 ${monthly.percent}% · ${shortDate(monthly.startsAt)} 至 ${shortDate(monthly.endsAt)}`
+      : resets.length ? '预计重置 · ' + resets.join(' ／ ') : planExpiry;
     const current = panel.querySelector('[data-quota-current]');
     current.textContent = formatTagMetrics(a);
     panel.querySelector('[data-local-usage]').textContent = '本机' + formatUsage(a);
@@ -1688,7 +1713,7 @@
         const dx=event.clientX-rect.left-(1+focused.curPosX)*rect.width/2;
         const dy=event.clientY-rect.top-(1-focused.curPosY)*rect.height/2;
         const part=window.STELLAR_EVENTS.orbitHoverPartFromPointer(dx,dy,focused.atlasPlane,
-          focused.curFiveHOrbKnown,focused.curWeeklyOrbKnown);
+          monthlyPreviewState(focused) ? 1 : focused.curFiveHOrbKnown,focused.curWeeklyOrbKnown);
         if (part) {
           config.hoverPart = part;
           canvasOrbitHover = true;
@@ -1799,13 +1824,14 @@
   sideBySide.addEventListener('change', onLayoutModeChange);
   function resetRenderClock() { lastFrameMs = 0; }
   document.addEventListener('visibilitychange', resetRenderClock);
-  // Screen-space plane shared by the visible dust, both original reset clocks and pointer picking.
+  // The projected planes are computed once per star/frame for dust, clocks and pointer picking.
   function localDisk(a,k,scale) {
     const idx=AGENTS.indexOf(a), phase=atlas.surveyTime*(.088+idx*.008)+a.phaseOffset;
     const rock=reducedMotion.matches?0:.12*Math.sin(phase)*atlas.idleWeight;
     const angle=-.42+idx*.12-atlas.zoom*.19+rock, span=k*.121*scale*1.32;
+    const tilt=.27+.047*Math.cos(phase*.83)*atlas.idleWeight;
     return {phase,span,angle,c:Math.cos(angle),s:Math.sin(angle),
-      tilt:.27+.047*Math.cos(phase*.83)*atlas.idleWeight,
+      tilt,weeklyTilt:window.STELLAR_EVENTS.weeklyOrbitTilt(tilt),
       inner:span*(1+3*.032),outer:span*(1+9*.032)};
   }
   function drawAtlasPlate(agents,w,h,t,dt){
@@ -1839,8 +1865,10 @@
       for(let b=0;b<12;b++){
         const clockTrack=b===3||b===9;
         const R=b===3?plane.inner:b===9?plane.outer:span*(1+b*.032);
-        const H=R*(clockTrack?tilt:tilt+.012*Math.sin(idx+.41*b)),start=.24*Math.sin(idx+b*1.2+phase*.46)+.04*b;
-        c.strokeStyle=a.dotHex+(b===3?'66':b===9?'48':'1b');c.lineWidth=b===3?1.22:.57;
+        // No data: leave a faint dust filament in the disk, not a second labeled orbit.
+        const outerClock = b===9 && a.id!=='qoder' && a.curWeeklyOrbKnown>.001;
+        const H=R*(outerClock?plane.weeklyTilt:clockTrack?tilt:tilt+.012*Math.sin(idx+.41*b)),start=.24*Math.sin(idx+b*1.2+phase*.46)+.04*b;
+        c.strokeStyle=a.dotHex+(b===3?'66':outerClock?'64':'1b');c.lineWidth=b===3?1.22:.57;
         c.beginPath();c.ellipse(0,0,R,H,0,start+.04,Math.PI-start*.25);c.stroke();
         c.strokeStyle=a.dotHex+(b===3?'2e':'0b');c.beginPath();c.ellipse(0,0,R,H,0,Math.PI+.50,Math.PI*1.79);c.stroke();
       }
@@ -2107,11 +2135,13 @@
       gl.uniform1f(uStar.uUnknown, a.curUnknown);
       const plane=a.atlasPlane??localDisk(a,Math.min(cw,ch),sScale);
       const uvPx=Math.min(cw,ch)*Math.max(sScale,.18);
-      gl.uniform3f(uStar.uResetPlane,plane.c,plane.s,plane.tilt);
+      const monthly=monthlyPreviewState(a);
+      gl.uniform1f(uStar.uInnerClockIsSubscription, monthly ? 1 : 0);
+      gl.uniform4f(uStar.uResetPlane,plane.c,plane.s,plane.tilt,plane.weeklyTilt);
       gl.uniform2f(uStar.uResetRadii,plane.inner/uvPx,plane.outer/uvPx);
-      gl.uniform1f(uStar.uFiveHProg, a.curFiveHProg);
+      gl.uniform1f(uStar.uFiveHProg, monthly?.progress ?? a.curFiveHProg);
       gl.uniform1f(uStar.uWeeklyProg, a.curWeeklyProg);
-      gl.uniform1f(uStar.uFiveHKnown, a.curFiveHOrbKnown);
+      gl.uniform1f(uStar.uFiveHKnown, monthly ? 1 : a.curFiveHOrbKnown);
       gl.uniform1f(uStar.uWeeklyKnown, a.curWeeklyOrbKnown); gl.uniform1i(uStar.uHoverPart, hPart); gl.uniform1f(uStar.uHoverAmt, hAmt); gl.uniform1f(uStar.uPrismatic, a.id === 'antigravity' ? 1.0 : 0.0);
       gl.uniform1f(uStar.uClusterOptics, clusterOptics);
       gl.uniform1f(uStar.uIgnite, igniteNorm);

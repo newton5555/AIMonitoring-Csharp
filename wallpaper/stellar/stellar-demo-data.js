@@ -8,6 +8,24 @@
     return { unit: 'credits', total, used, remaining, usedPercent, available: true };
   }
 
+  // Deliberately invented start and end dates, not inferred from account credits,
+  // renewal metadata or the calendar month. No billing window enters the Host model.
+  function exampleMonthlyCycle(now) {
+    return {
+      startsAt: new Date(now - 12 * 86400000).toISOString(),
+      endsAt: new Date(now + 19 * 86400000).toISOString()
+    };
+  }
+
+  function monthlyCycleState(cycle, now) {
+    if (!cycle || typeof cycle.startsAt !== 'string' || typeof cycle.endsAt !== 'string' ||
+        !Number.isFinite(now)) return null;
+    const start = Date.parse(cycle.startsAt), end = Date.parse(cycle.endsAt);
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start >= end || now < start || now >= end) return null;
+    const progress = (now - start) / (end - start);
+    return { progress, percent: Math.floor(progress * 100), startsAt: cycle.startsAt, endsAt: cycle.endsAt };
+  }
+
   function buildInstanceDemoSnapshot(nowMs, resetTimesFn) {
     const now = Number.isFinite(nowMs) ? nowMs : Date.now();
     const resets = typeof resetTimesFn === 'function'
@@ -120,7 +138,7 @@
     return false;
   }
 
-  const api = { buildInstanceDemoSnapshot, shouldUseInstanceDemo, creditBucket };
+  const api = { buildInstanceDemoSnapshot, shouldUseInstanceDemo, creditBucket, exampleMonthlyCycle, monthlyCycleState };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.STELLAR_DEMO_DATA = api;
 })(typeof window === 'undefined' ? globalThis : window);

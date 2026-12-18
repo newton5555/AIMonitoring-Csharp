@@ -21,6 +21,7 @@
   const providerIds = Object.freeze(['codex','claude','antigravity','qoder']);
   const maxAgentSlots = 6;
   const activeSlotCount = Math.min(maxAgentSlots, providerIds.length);
+  const qoderQuotaMaxAgeMs = 10 * 60 * 1000;
   const credit = v => typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null;
   const formatCredits = v => credit(v) === null ? '未知' : v.toLocaleString('en-US', {maximumFractionDigits: 2}) + ' Cr';
   // A slot can be explicitly empty. Missing configuration alone gets defaults;
@@ -83,6 +84,24 @@
     return lines;
   }
 
+  // Only the present, same-edition CLI UsageInfo snapshot has a documented
+  // plan expiry. The desktop log, old observations and demo credits cannot stand in.
+  // Quota exhaustion is independent: a depleted balance can still have a valid plan.
+  function formatQoderPlanExpiry(agent, now = Date.now()) {
+    if (agent?.quotaSource !== 'current-cli' || agent.creditQuotaStatus !== 'fresh' ||
+        agent.quotaFailure || !Number.isFinite(now) || !['global','cn'].includes(agent.qoderEdition)) return '';
+    const quota = agent.creditQuota;
+    const plan = typeof quota?.plan === 'string' ? quota.plan.trim().toLowerCase() : '';
+    if (quota?.edition !== agent.qoderEdition ||
+        !plan || ['invalid','unknown','none','inactive','expired','free'].includes(plan)) return '';
+    const observed = time(agent.creditQuotaObservedAt);
+    const expires = time(quota.expiresAt);
+    if (observed === null || observed > now || now - observed > qoderQuotaMaxAgeMs ||
+        expires === null || expires <= now || new Date(expires).getUTCFullYear() >= 9999) return '';
+    const days = Math.floor((expires - now) / 86400000);
+    return days === 0 ? '套餐距到期不到 1 天' : `套餐距到期 ${days} 天`;
+  }
+
   function adapt(frame, settings = {}, now = Date.now()) {
     if (!frame || frame.protocolVersion !== 1 || !Array.isArray(frame.agents) || !Array.isArray(frame.quotas)) return null;
     const generated = time(frame.generatedAt);
@@ -127,7 +146,7 @@
       const desktopCandidates = qoderCandidates.filter(q => q.sourceId === desktopSource);
       if (provider === 'qoder') {
         sources = sources.filter(q => qoderCandidates.includes(q) && normalizeCreditAccountQuota(q.creditQuota, qoderEdition) !== null &&
-          time(q.health?.observedAt) !== null && time(q.health?.observedAt) <= now && time(q.health?.observedAt) >= now - 600000);
+          time(q.health?.observedAt) !== null && time(q.health?.observedAt) <= now && time(q.health?.observedAt) >= now - qoderQuotaMaxAgeMs);
         if (sources.some(q=>q.sourceId==='current-cli')) sources = sources.filter(q=>q.sourceId==='current-cli');
         else sources = sources.filter(q=>q.sourceId===desktopSource);
       }
@@ -213,7 +232,7 @@
         creditQuotaStatus:provider === 'qoder' ? creditQuota ? 'fresh' : sources.length > 1 ||
           cliCandidates.length > 1 || desktopCandidates.length > 1 ? 'ambiguous' :
           historical || creditHealth?.state === 'stale' ||
-          (time(creditHealth?.observedAt) !== null && time(creditHealth?.observedAt) < now-600000) ? 'stale' :
+          (time(creditHealth?.observedAt) !== null && time(creditHealth?.observedAt) < now - qoderQuotaMaxAgeMs) ? 'stale' :
           creditHealth?.state === 'failed' ? 'failed' : 'unknown' : null,
         creditQuotaObservedAt:time(creditHealth?.observedAt) !== null ? creditHealth.observedAt : null,
         quotaFailure: provider === 'qoder' ? (cliCandidates.length === 1 ? cliCandidates[0].failureCode ?? null : null) :
@@ -311,7 +330,7 @@
     if (provider === 'claude' && Object.hasOwn(claudeQuotaFailures, code)) return claudeQuotaFailures[code];
     return Object.hasOwn(sharedQuotaFailures, code) ? sharedQuotaFailures[code] : '额度查询失败';
   }
-  const api = Object.freeze({constellationLayouts,fitConstellation,focusedSatellite,adapt,adaptRecentDays,formatQuotaFailure,formatTokens,exactTokens,formatCredits,creditDetails,normalizeCreditAccountQuota,providerIds,maxAgentSlots,activeSlotCount,normalizeAgentSlots,changeAgentSlot});
+  const api = Object.freeze({constellationLayouts,fitConstellation,focusedSatellite,adapt,adaptRecentDays,formatQuotaFailure,formatQoderPlanExpiry,formatTokens,exactTokens,formatCredits,creditDetails,normalizeCreditAccountQuota,providerIds,maxAgentSlots,activeSlotCount,normalizeAgentSlots,changeAgentSlot});
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.STELLAR_TELEMETRY = api;
 })(typeof window === 'undefined' ? globalThis : window);
