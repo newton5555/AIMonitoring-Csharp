@@ -1,6 +1,6 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const {adapt,adaptRecentDays,formatQuotaFailure}=require('./telemetry-adapter.js');
+const {adapt,adaptRecentDays,formatQuotaFailure,formatQoderPlanExpiry}=require('./telemetry-adapter.js');
 const now=Date.parse('2026-12-01T00:00:00Z'), generatedAt=new Date(now).toISOString();
 const reset=new Date(now+3600000).toISOString();
 const window=(durationSeconds,remainingPercent,limitId='codex')=>({durationSeconds,remainingPercent,limitId,resetsAt:reset});
@@ -270,4 +270,46 @@ test('provider-specific details do not label Qoder CLI failures as Antigravity',
   assert.equal(formatQuotaFailure('qoder','statusline-invalid'),'额度查询失败');
   assert.equal(formatQuotaFailure('claude','statusline-invalid'),'Claude Statusline 格式不兼容');
   assert.equal(formatQuotaFailure('codex','cli-not-installed'),'未找到 CLI');
+});
+
+function qoderPlanFrame() {
+  return {protocolVersion:1, generatedAt, agents:[{provider:'qoder',qoderEdition:'global'}], quotas:[{
+    provider:'qoder', sourceId:'current-cli', accountVerified:false, health:{state:'fresh',observedAt:generatedAt},
+    windows:[], creditQuota:{edition:'global',plan:'pro',overallUsedPercent:100,quotaExceeded:true,
+      expiresAt:new Date(now+12.75*86400000).toISOString()}
+  }]};
+}
+
+test('Qoder live expiry uses full days from a current fresh CLI plan, independent of credit exhaustion',()=>{
+  const frame=qoderPlanFrame();
+  const label=()=>formatQoderPlanExpiry(adapt(frame,{},now).agents.qoder,now);
+  assert.equal(label(),'套餐距到期 12 天');
+  frame.quotas[0].creditQuota.expiresAt=new Date(now+3600000).toISOString();
+  assert.equal(label(),'套餐距到期不到 1 天');
+  frame.agents[0].qoderEdition='cn';
+  frame.quotas[0].creditQuota.edition='cn';
+  assert.equal(label(),'套餐距到期不到 1 天');
+});
+
+test('Qoder plan expiry hides stale, missing, invalid, mismatched and undocumented sources',()=>{
+  const hidden=[
+    f=>{f.quotas[0].health.state='stale';},
+    f=>{f.quotas[0].health.observedAt=new Date(now-600001).toISOString();},
+    f=>{f.quotas[0].health.observedAt=new Date(now+1).toISOString();},
+    f=>{f.quotas[0].failureCode='authorization-expired';},
+    f=>{f.quotas[0].creditQuota.edition='cn';},
+    f=>{f.quotas[0].sourceId='desktop-global';},
+    f=>{f.quotas[0].creditQuota.plan='invalid';},
+    f=>{f.quotas[0].creditQuota.plan=null;},
+    f=>{f.quotas[0].creditQuota.expiresAt=null;},
+    f=>{f.quotas[0].creditQuota.expiresAt='9999-12-31T00:00:00Z';},
+    f=>{f.quotas[0].creditQuota.expiresAt=generatedAt;},
+    f=>{f.quotas[0].creditQuota.expiresAt='not a date';},
+    f=>{f.quotas.push(f.quotas[0]);}
+  ];
+  for (const change of hidden) {
+    const frame=qoderPlanFrame();
+    change(frame);
+    assert.equal(formatQoderPlanExpiry(adapt(frame,{acceptUnboundQoderQuota:true},now).agents.qoder,now),'',change.toString());
+  }
 });

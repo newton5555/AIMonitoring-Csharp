@@ -1384,6 +1384,7 @@
     panel.querySelector('[data-quota-actions]').hidden = !refresh;
     const resetNow = Date.now();
     const monthly = monthlyPreviewState(a, resetNow);
+    const planExpiry = a.id === 'qoder' && isLive ? window.STELLAR_TELEMETRY.formatQoderPlanExpiry(a, resetNow) : '';
     const legend = panel.querySelector('[data-orbit-legend]');
     legend.hidden = false;
     legend.textContent = a.id !== 'qoder' ? '内轨 5h · 外轨 周 · 光点表示重置周期进度'
@@ -1401,7 +1402,7 @@
     }
     panel.querySelector('[data-quota-resets]').textContent = monthly
       ? `已过 ${monthly.percent}% · ${shortDate(monthly.startsAt)} 至 ${shortDate(monthly.endsAt)}`
-      : resets.length ? '预计重置 · ' + resets.join(' ／ ') : '';
+      : resets.length ? '预计重置 · ' + resets.join(' ／ ') : planExpiry;
     const current = panel.querySelector('[data-quota-current]');
     current.textContent = formatTagMetrics(a);
     panel.querySelector('[data-local-usage]').textContent = a.id === 'qoder' ? '' : `本机今日 Token · ${fmtTokens(a.todayTotalTokens)}`;
