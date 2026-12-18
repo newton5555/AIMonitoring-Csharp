@@ -140,7 +140,7 @@
 
   let lastFocusSlotOrder = '';
   const leavingStars = new Map();
-  const layoutMotionSeconds = 0.31;
+  const layoutMotionSeconds = 1.18;
   function getVisibleAgents() {
     return config.agentSlots.map(agentById).filter(Boolean);
   }
@@ -516,6 +516,7 @@
   out vec4 fragColor;
   uniform vec2 uRes;
   uniform float uTime;
+  uniform vec3 uViewCam;
   uniform vec3 uNebLeft;
   uniform vec3 uNebRight;
   uniform vec3 uNebBottom;
@@ -527,6 +528,7 @@
   }
   void main() {
     vec2 uv = (gl_FragCoord.xy - 0.5 * uRes) / min(uRes.x, uRes.y);
+    uv = uv/(1.+.19*uViewCam.z) + uViewCam.xy;
     float r = length(uv);
     float energy = clamp(uClusterEnergy, 0.0, 1.35);
 
@@ -535,6 +537,20 @@
     col += tint * exp(-r * r * 1.8) * 0.045 * (0.45 + 0.35 * energy);
     col += uNebBottom * exp(-r * r * 4.5) * 0.03 * energy;
 
+    // Photographic dust sheet: build filament density from several scales of
+    // continuous noise, then carve dark extinction channels through the rim.
+    vec2 g = vec2(uv.x*.92+uv.y*.32,uv.y-uv.x*.23);
+    float f = sin(g.x*4.7+.7)*.044 + sin(g.x*8.3)*.018;
+    float d = g.y-.02-f;
+    float cloud = fbm3(vec3(g*vec2(5.,13.),1.7))*.55+
+                  fbm3(vec3(g*vec2(13.,38.),4.1))*.3+
+                  fbm3(vec3(g*vec2(37.,77.),2.4))*.15;
+    float puff=clamp(.51+cloud*.82,0.,1.);
+    float bank=exp(-abs(d+cloud*.085)*9.)*puff;
+    float edge=exp(-abs(d-.032+cloud*.052)*48.)*puff;
+    float ext=1.-.87*exp(-abs(d+.020+cloud*.040)*31.);
+    vec3 mineral = mix(vec3(.042,.094,.098),vec3(.13,.072,.044),smoothstep(-.34,.68,g.x+cloud*.21));
+    col=col*.66 + mineral*(bank*.87 + edge*.37)*ext;
     // Far-field galaxies.
     for (int g = 0; g < 5; g++) {
       float fi = float(g);
@@ -1080,7 +1096,7 @@
   }
 
   const getU = (p, ns) => Object.fromEntries(ns.map(n => [n, gl.getUniformLocation(p, n)]));
-  const uBg = getU(progBg, ['uRes','uTime','uNebLeft','uNebRight','uNebBottom','uClusterEnergy','uPreDither']);
+  const uBg = getU(progBg, ['uRes','uTime','uViewCam','uNebLeft','uNebRight','uNebBottom','uClusterEnergy','uPreDither']);
   const uStar = getU(progStar, ['uRes','uTime','uStarOffset','uStarScale','uDimFactor','uWeekly','uFiveH','uTokens','uRate','uFlowSpeed','uUnknown','uFiveHProg','uWeeklyProg','uFiveHKnown','uWeeklyKnown','uHoverPart','uHoverAmt','uPrismatic','uClusterOptics','uIgnite','uRebirth','uRot','uMouse','uMouseActive','uMouseSign','uColCore','uColMid','uColOut','uSteps']);
   const uRib = getU(progRib, ['uRes','uTime','uStarOffset','uStarScale','uDimFactor','uWeekly','uFiveH','uFlowSpeed','uUnknown','uHoverPart','uHoverAmt','uIgnite','uRebirth','uRot','uMouse','uMouseActive','uMouseSign','uColCore','uColMid','uColOut']);
   const uPart = getU(progPart, ['uRes','uTime','uStarOffset','uStarScale','uDimFactor','uWeekly','uFiveH','uTokens','uWeekTokens','uRate','uFlowSpeed','uUnknown','uHoverPart','uHoverAmt','uDailyDissipate','uRot','uMouse','uMouseActive','uMouseSign','uDpr','uColCore','uColMid','uColOut']);
@@ -1277,7 +1293,7 @@
     if (host.dataset.slots !== ids) {
       host.dataset.slots = ids;
       host.innerHTML = vis.map(a => `<button type="button" class="star-tag" aria-controls="agentContext" data-star="${a.id}" style="--agent-color:${a.dotHex}">
-        <span class="tag-name">${a.shortName}</span>
+        <span class="tag-index">${String(vis.indexOf(a)+1).padStart(2,"0")} /</span><span class="tag-name">${a.shortName}</span>
         <span class="tag-metrics"></span>
         <span class="tag-activity"></span>
       </button>`).join('');
@@ -1337,6 +1353,7 @@
   function renderAgentContext() {
     const panel = document.getElementById('agentContext');
     const a = agentById(config.focusedId);
+    document.body.dataset.orbitFocus = a ? a.id : '';
     panel.hidden = !a;
     if (panel.hidden) return;
     const isLive = document.body.dataset.live === 'true';
@@ -1411,14 +1428,23 @@
       a.layoutTargetY = y;
       a.layoutTargetScale = scale;
     }
-    if (a.layoutNew || reducedMotion.matches) {
+    if (a.layoutNew && !reducedMotion.matches) {
+      // Newly visible stars condense from a shallow approach, not a flash.
+      a.layoutFromX=x*.95+.04; a.layoutFromY=y+.065; a.layoutFromScale=scale*.55;
+      a.layoutProgress=0; a.layoutNew=false;
+    }
+    if (reducedMotion.matches) {
       a.layoutNew = false;
       a.layoutProgress = 1;
     }
     a.layoutProgress = Math.min(1, (a.layoutProgress ?? 1) + dt / layoutMotionSeconds);
-    const blend = 1 - Math.pow(1 - a.layoutProgress, 3);
-    a.curPosX = lerp(a.layoutFromX ?? x, x, blend);
-    a.curPosY = lerp(a.layoutFromY ?? y, y, blend);
+    // Quintic stop/start, with the projected camera path bending perpendicular
+    // to translation. Interruption restarts at the currently drawn pose.
+    const p = a.layoutProgress, blend = p*p*p*(10+p*(-15+6*p));
+    const dx=x-(a.layoutFromX??x), dy=y-(a.layoutFromY??y);
+    const sweep=Math.sin(Math.PI*blend)*.22;
+    a.curPosX = lerp(a.layoutFromX ?? x, x, blend) - dy*sweep;
+    a.curPosY = lerp(a.layoutFromY ?? y, y, blend) + dx*sweep;
     a.layoutScale = lerp(a.layoutFromScale ?? scale, scale, blend);
     a.layoutAlpha = reducedMotion.matches ? 1 : Math.min(1, (a.layoutAlpha ?? 1) + dt / layoutMotionSeconds);
   }
@@ -1729,6 +1755,81 @@
   let renderedFrames = 0, lastFrameMs = 0, simTime = 16.0, autoRotatePhase = 0.0, fpsCount = 0, fpsTimer = 0;
   const lerp = (a, b, k) => a + (b - a) * k;
 
+  const plate=document.getElementById('atlasPlate'), ink=plate.getContext('2d');
+  const atlas={camX:0,camY:0,zoom:0,caption:''};
+  const tau=Math.PI*2;
+  function drawAtlasPlate(agents,w,h,t,dt){
+    const selected=agents.find(a=>a.id===config.focusedId);
+    const ease=reducedMotion.matches?1:1-Math.exp(-dt*3.8);
+    atlas.zoom=lerp(atlas.zoom,selected?1:0,ease);
+    atlas.camX=lerp(atlas.camX,selected?(selected.posX*.19-.055):0,ease);
+    atlas.camY=lerp(atlas.camY,selected?selected.posY*.22+.05:0,ease);
+    const caption=selected?'SPECTRAL STUDY  /  '+selected.name.toUpperCase():
+      agents.length?'FIELD SURVEY   /   '+String(agents.length).padStart(2,'0')+' OBJECTS':'FIELD SURVEY   /   NO ACTIVE SLOTS';
+    if(caption!==atlas.caption){atlas.caption=caption;document.getElementById('atlasCaption').textContent=caption;}
+    if(!ink)return;
+    const dpr=Math.min(devicePixelRatio||1,1.5);
+    if(plate.width!==Math.round(w*dpr)||plate.height!==Math.round(h*dpr)){plate.width=Math.round(w*dpr);plate.height=Math.round(h*dpr);}
+    const c=ink;c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,w,h);
+    const k=Math.min(w,h),z=atlas.zoom,iso=t*.075;
+    const objects=agents.map(a=>({a,x:(1+a.curPosX)*w/2,y:(1-a.curPosY)*h/2}));
+    const tracked=objects.find(v=>v.a===selected);
+    // The curved focal plate and far-field shader move at different depths.
+    c.save();c.translate(w*(.51-atlas.camX*.62),h*(.53+atlas.camY*.52));c.rotate(-.19+.16*z);
+    for(let i=0;i<3;i++){
+      const rx=w*(.57+i*.014)*(1+z*.22),ry=h*(.38+i*.011);
+      c.lineWidth=i===1?.7:.55;c.strokeStyle=i===1?'rgba(182,194,179,.17)':'rgba(163,184,172,.10)';
+      c.beginPath();c.ellipse(0,0,rx,ry,0,.09,2.94);c.stroke();
+      if(i===1){c.beginPath();c.ellipse(0,0,rx,ry,0,3.32,6.02);c.stroke();}
+      if(i===1)for(let j=0;j<150;j++){const p=j/150*tau,dx=Math.cos(p),dy=Math.sin(p);if(dy>-.20&&dy<.18)continue;
+        const l=j%10===0?6:j%5===0?4:1.8;c.beginPath();c.moveTo(dx*rx,dy*ry);c.lineTo(dx*(rx+l),dy*(ry+l));c.stroke();}
+    }
+    c.restore();
+    // Luminous packets follow the current inter-object spline, including mid-reflow.
+    for(let j=1;j<objects.length;j++){
+      const s=objects[j-1],e=objects[j],dx=e.x-s.x,dy=e.y-s.y;
+      const off=Math.min(Math.hypot(dx,dy)*.31,k*.19)*(j%2?1:-1);
+      const p1=[s.x+dx*.37,s.y+dy*.13-off],p2=[s.x+dx*.59,e.y-dy*.25-off*.33];
+      function uv(u){const v=1-u;return [v*v*v*s.x+3*v*v*u*p1[0]+3*v*u*u*p2[0]+u*u*u*e.x,v*v*v*s.y+3*v*v*u*p1[1]+3*v*u*u*p2[1]+u*u*u*e.y];}
+      c.globalAlpha=(1-z*.89)*Math.min(s.a.layoutAlpha,e.a.layoutAlpha);
+      const g=c.createLinearGradient(s.x,s.y,e.x+.001,e.y);
+      g.addColorStop(0,s.a.dotHex+'08');g.addColorStop(.28,s.a.dotHex+'58');g.addColorStop(.76,e.a.dotHex+'45');g.addColorStop(1,e.a.dotHex+'08');
+      c.strokeStyle=g;c.lineWidth=.82;c.beginPath();c.moveTo(s.x,s.y);c.bezierCurveTo(...p1,...p2,e.x,e.y);c.stroke();
+      for(let n=0;n<3;n++){const u=(iso*.61+n*.33+j*.27)%1;if(u<.09||u>.9)continue;
+        const p=uv(u),p0=uv(Math.max(0,u-.018*Math.sin(Math.PI*u)));c.strokeStyle=s.a.dotHex+'9b';c.lineWidth=1;
+        c.beginPath();c.moveTo(...p0);c.lineTo(...p);c.stroke();c.fillStyle='#f1eada';c.fillRect(p[0]-.8,p[1]-.8,1.6,1.6);}
+    }
+    c.globalAlpha=1;
+    for(const {a,x,y} of objects){
+      const idx=AGENTS.indexOf(a),r=k*.121*(a.layoutScale??1);
+      const tag=document.querySelector('[data-star="'+a.id+'"]');
+      if(tag)tag.style.setProperty('--label-gap',Math.round(Math.max(25,r*.76))+'px');
+      if(r<2)continue;
+      c.save();c.translate(x,y);c.globalAlpha=(a.layoutAlpha??1)*(selected&&a!==selected?.33:1);
+      c.rotate(-.42+idx*.12-z*.19);const span=r*1.32;
+      // Project a debris torus with a bright granular near lip and an occulted far lip.
+      for(let b=0;b<12;b++){
+        const R=span*(1+b*.032),H=R*(.28+.012*Math.sin(idx+.41*b)),start=.24*Math.sin(idx+b*1.2+iso*.36)+.04*b;
+        c.strokeStyle=a.dotHex+(b===3?'66':b===9?'48':'1b');c.lineWidth=b===3?1.22:.57;
+        c.beginPath();c.ellipse(0,0,R,H,0,start+.04,Math.PI-start*.25);c.stroke();
+        c.strokeStyle=a.dotHex+(b===3?'2e':'0b');c.beginPath();c.ellipse(0,0,R,H,0,Math.PI+.50,Math.PI*1.79);c.stroke();
+      }
+      for(let b=0;b<54;b++){
+        const q=(b*.6180339887+idx*.17)%1,s=span*(.99+.40*q),p=t*(.16+.16*(1-q))+b*2.39996+idx,H=s*(.27+.035*Math.sin(b));
+        const X=s*Math.cos(p),Y=H*Math.sin(p);if(Math.sin(p)<-.13&&Math.abs(X)<r*.75)continue;
+        c.strokeStyle=a.dotHex+(b%9===0?'a1':'52');c.lineWidth=b%9===0?1.25:.7;
+        c.beginPath();c.ellipse(0,0,s,H,0,p-.013-q*.04,p);c.stroke();
+        if(b%9===0){c.fillStyle='#f9ecd6';c.fillRect(X-.75,Y-.75,1.5,1.5);}
+      }
+      c.restore();
+    }
+    if(tracked&&w>560){
+      const rect=document.getElementById('agentContext').getBoundingClientRect(),x=tracked.x+k*.135*(tracked.a.layoutScale??1),y=tracked.y-k*.015;
+      c.strokeStyle='rgba(215,218,199,'+(.34*z)+')';c.lineWidth=.85;c.beginPath();c.moveTo(x,y);
+      c.lineTo(rect.left-20,rect.top+9);c.lineTo(rect.left-7,rect.top+9);c.stroke();
+    }
+  }
+
   function frame(now) {
     if (!isStaticCapture || renderedFrames < 1) requestAnimationFrame(frame);
     renderedFrames++;
@@ -1797,21 +1898,18 @@
       if (focusIdx >= 0) {
         if (nVis <= window.STELLAR_TELEMETRY.activeSlotCount) {
           const compact = window.innerWidth <= 560;
+          const rank = idx < focusIdx ? idx : idx-1;
           if (idx === focusIdx) {
-            // Bring the selected star gently inward and above the lower detail card.
-            tgtX = pt[0] * 0.64 + drawerShiftX * 0.65;
-            tgtY = pt[1] * 0.48 + config.offsetY + 0.13;
-            if (compact) tgtY = Math.max(tgtY, 0.30);
-            tgtScale = drawerOpen || dataOpen ? 1.16 : 1.24;
-            tgtDim = 1.17;
+            tgtX = (compact ? 0 : -.24) + drawerShiftX*.65;
+            tgtY = (compact ? .29 : .03) + config.offsetY;
+            tgtScale = (compact ? 1.40 : 1.96) / preset.scale;
+            tgtDim = 1.12;
           } else {
-            const focusPt = preset.pts[focusIdx];
-            const dx = pt[0] - focusPt[0], dy = pt[1] - focusPt[1];
-            const distance = Math.hypot(dx, dy) || 1;
-            tgtX += dx / distance * 0.032;
-            tgtY += dy / distance * 0.027;
-            tgtScale = 0.87;
-            tgtDim = 0.58;
+            // Background stars stay at distinct, reachable projected depths.
+            const rail = compact ? [[-.60,.47],[.60,.40],[-.62,-.08]] :
+              [[-.77,.40],[.63,.50],[.72,-.49]];
+            tgtX = rail[rank][0] + drawerShiftX*.65; tgtY = rail[rank][1] + config.offsetY;
+            tgtScale = .40/preset.scale; tgtDim = .35;
           }
         } else if (idx === focusIdx) {
           tgtScale = drawerOpen || dataOpen ? 1.16 : 1.22;
@@ -1891,6 +1989,7 @@
       }
     }
 
+    drawAtlasPlate(visible, cw, ch, simTime, dt);
     // PASS 1A: Background
     gl.bindFramebuffer(gl.FRAMEBUFFER, fboScene.fbo);
     gl.viewport(0, 0, fboScene.w, fboScene.h);
@@ -1898,6 +1997,7 @@
     gl.useProgram(progBg);
     gl.uniform2f(uBg.uRes, fboScene.w, fboScene.h);
     gl.uniform1f(uBg.uTime, simTime);
+    gl.uniform3f(uBg.uViewCam, atlas.camX,atlas.camY,atlas.zoom);
     const quietNebula = [0.10, 0.14, 0.26];
     const lPal = visible[0]?.palette.mid ?? visible[0]?.palette.outer ?? quietNebula;
     const rPal = visible[Math.min(1, nVis - 1)]?.palette.mid ?? visible[Math.min(1, nVis - 1)]?.palette.outer ?? quietNebula;

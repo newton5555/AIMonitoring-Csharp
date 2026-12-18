@@ -1,6 +1,8 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>STELLAR</title><link rel="stylesheet" href="style.css"></head><body>
-<canvas id="gl"></canvas>
+<canvas id="gl"></canvas><canvas id="atlasPlate" aria-hidden="true"></canvas>
+<div class="atlas-mast" aria-hidden="true"><svg class="atlas-monogram" width="27" height="36" viewBox="0 0 27 36" fill="none" stroke="currentColor"><ellipse cx="13.5" cy="18" rx="9" ry="13" transform="rotate(28 13.5 18)"/><path d="M13.5 1v34M2 18h23M4 29l19-22" stroke-width=".7"/><circle cx="13.5" cy="18" r="2" fill="currentColor"/></svg><span>Stellar<span class="atlas-mast-sub">ORBITAL ATLAS</span></span></div>
+<div class="atlas-caption" aria-hidden="true"><span class="atlas-rule"></span><span id="atlasCaption">FIELD SURVEY</span></div>
 <div class="brand-anchors" id="brandAnchors"></div>
 <div class="star-tags" id="starTags" role="group" aria-label="星体"></div>
 
@@ -86,7 +88,7 @@
 </aside>
 
 <aside id="agentContext" class="agent-context" aria-labelledby="agentContextTitle" hidden>
-  <header><h2 id="agentContextTitle"></h2><button type="button" class="mini-btn" id="agentContextClose">收起</button></header>
+  <div class="atlas-kicker">OBJECT SPECTRUM <span>／ 观测数据</span></div><header><h2 id="agentContextTitle"></h2><button type="button" class="mini-btn" id="agentContextClose">收起</button></header>
   <p class="context-metrics" data-quota-current></p>
   <p data-local-usage></p>
   <p data-quota-metadata></p>

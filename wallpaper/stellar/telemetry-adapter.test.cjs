@@ -132,21 +132,25 @@ test('Credit history preserves decimal, zero and unknown without inventing token
   assert.deepEqual(adaptRecentDays(days,'credits'),days);
   assert.equal(adaptRecentDays(days)[2].totalTokens,null);
 });
-test('constellation layouts follow visible slot count and remain compact across aspect ratios',()=>{
+test('constellation layouts follow visible slot count and retain spacing and safe margins across aspect ratios',()=>{
   const {constellationLayouts,fitConstellation,focusedSatellite,normalizeAgentSlots}=require('./telemetry-adapter.js');
   assert.deepEqual(constellationLayouts[0].pts,[]);
-  assert.deepEqual(constellationLayouts[1].pts,[[0,0]]);
-  assert.deepEqual(constellationLayouts[4].pts,[[0,0.238],[0.162,0],[0,-0.238],[-0.162,0]]);
+  assert.deepEqual(constellationLayouts[1].pts,[[0,0.06]]);
+  assert.deepEqual(constellationLayouts[4].pts,[[-.63,-.17],[-.23,.35],[.19,-.26],[.61,.19]]);
   for(const n of [0,1,2,3,4,5,6]) {
     const preset=constellationLayouts[n];
     assert.equal(preset.pts.length,n);
-    assert.ok(preset.pts.every(([x,y])=>Math.hypot(x,y)<0.26));
+    assert.ok(preset.pts.every(([x,y])=>Math.abs(x)<.80 && Math.abs(y)<.55));
     for (const aspect of [390/700,16/9,32/9]) {
       const fitted=fitConstellation(n,aspect);
       assert.equal(fitted.pts.length,n);
-      assert.equal(fitted.scale,preset.scale);
+      assert.ok(fitted.scale>0&&fitted.scale<=preset.scale);
+      if(n>=2&&n<=4)for(let i=0;i<n;i++)for(let j=i+1;j<n;j++){
+        const [x,y]=fitted.pts[i],[xx,yy]=fitted.pts[j];
+        assert.ok(Math.hypot(x-xx,y-yy)>.24,'distinct active stars retain breathing room');
+      }
       assert.equal(new Set(fitted.pts.map(p=>p.join(','))).size,n);
-      assert.ok(fitted.pts.every(([x,y])=>Math.hypot(x,y)<0.26));
+      assert.ok(fitted.pts.every(([x,y])=>Math.abs(x)<.80 && Math.abs(y)<.55));
     }
   }
   assert.deepEqual(normalizeAgentSlots(['none','qoder','none','claude']),['none','qoder','none','claude']);

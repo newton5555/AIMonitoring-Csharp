@@ -237,16 +237,22 @@
   // Index by visible count; render in slot order after dropping empty slots.
   const constellationLayouts = Object.freeze({
     0: { scale:1.0, pts:[] },
-    1: { scale:1.05, pts:[[0.00,0.00]] },
-    2: { scale:0.72, pts:[[-0.128,0.055],[0.128,-0.055]] },
-    3: { scale:0.66, pts:[[-0.165,0.095],[0.165,0.083],[0.00,-0.158]] },
-    4: { scale:0.62, pts:[[0.00,0.238],[0.162,0.00],[0.00,-0.238],[-0.162,0.00]] },
+    1: { scale:1.44, pts:[[0,0.06]] },
+    2: { scale:1.05, pts:[[-0.34,-0.13],[0.38,0.20]] },
+    3: { scale:0.91, pts:[[-0.55,-0.18],[0.025,0.32],[0.52,-0.04]] },
+    4: { scale:0.76, pts:[[-0.63,-0.17],[-0.23,0.35],[0.19,-0.26],[0.61,0.19]] },
     5: { scale:0.58, pts:[[0.00,0.07],[0.075,0.02],[0.05,-0.06],[-0.055,-0.055],[-0.075,0.025]] },
     6: { scale:0.54, pts:[[-0.02,0.075],[0.065,0.045],[0.075,-0.02],[0.02,-0.07],[-0.07,-0.04],[-0.075,0.02]] }
   });
   function fitConstellation(count, aspect) {
     const preset = constellationLayouts[count] || constellationLayouts[0];
     if (count < 2 || count > activeSlotCount || !Number.isFinite(aspect) || aspect <= 0) return preset;
+    if (aspect < 1) {
+      const pts = [[],[[0,0.06]], [[-.28,.24],[.28,-.31]],
+        [[-.38,.27],[.34,.02],[-.17,-.42]],
+        [[-.36,.34],[.35,.15],[-.36,-.20],[.27,-.44]]][count];
+      return {scale:preset.scale*.83,pts};
+    }
     // Keep the cluster compact on ultrawide displays and avoid a stretched column on portrait screens.
     const xf = Math.max(0.75, Math.min(1.18, (16 / 9) / aspect));
     const yf = Math.max(0.60, Math.min(1, 0.90 * aspect));
