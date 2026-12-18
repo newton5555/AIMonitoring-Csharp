@@ -9,7 +9,7 @@
 *Six-second, full-desktop preview at 960 × 540. The local usage panel is hidden in this public capture.*
 
 - **Wallpaper:** [Subscribe on Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3849464598)
-- **Windows Host and updates:** [Download STELLAR 0.0.2](https://github.com/newton5555/AIMonitoring-Csharp/releases/tag/v0.0.2) · [Setup and release notes](docs/RELEASE-0.0.2.md)
+- **Windows Host and updates:** [Download the latest STELLAR](https://github.com/newton5555/AIMonitoring-Csharp/releases/latest) · [Setup and release notes](docs/RELEASE-0.0.3.md)
 
 Steam Workshop provides the animated wallpaper; this GitHub project provides the optional Windows Host, setup guide, updates, and source code. Use both together for live local data, or subscribe to the wallpaper alone to see its labeled demo animation.
 
@@ -32,7 +32,7 @@ AgentIsland-Csharp is a downstream consumer, not a dependency.
 
 ## STELLAR for Wallpaper Engine
 
-The [Steam Workshop listing](https://steamcommunity.com/sharedfiles/filedetails/?id=3849464598) is the wallpaper entry point. This GitHub repository provides the optional Windows Host, updates, setup instructions, and source code. The Host is optional: the wallpaper remains animated in demo mode when the Host is not running. See [0.0.2 release and setup notes](docs/RELEASE-0.0.2.md).
+The [Steam Workshop listing](https://steamcommunity.com/sharedfiles/filedetails/?id=3849464598) is the wallpaper entry point. This GitHub repository provides the optional Windows Host, updates, setup instructions, and source code. The Host is optional: the wallpaper remains animated in demo mode when the Host is not running. See [0.0.3 release and setup notes](docs/RELEASE-0.0.3.md).
 
 For versioning and automated builds, see [the release process](docs/RELEASING.md).
 

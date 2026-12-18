@@ -1,6 +1,6 @@
 {
   "contentrating": "Everyone",
-  "description": "STELLAR 动态星图壁纸：展示 Codex、Claude Code、Antigravity 与 Qoder。本机演示无需 Host；实时数据需 Windows Host。下载与隐私：https://github.com/newton5555/AIMonitoring-Csharp/releases/tag/v0.0.2 · 官方名称与标识归各自所有者。",
+  "description": "STELLAR 动态星图壁纸：展示 Codex、Claude Code、Antigravity 与 Qoder。本机演示无需 Host；实时数据需 Windows Host。下载与隐私：https://github.com/newton5555/AIMonitoring-Csharp/releases/latest · 官方名称与标识归各自所有者。",
   "file": "index.html",
   "general": {
     "properties": {
@@ -238,6 +238,6 @@
   },
   "title": "STELLAR — Agent Constellation",
   "type": "web",
-  "version": 2,
+  "version": 4,
   "preview": "preview.gif"
 }
