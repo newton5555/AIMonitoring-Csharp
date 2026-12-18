@@ -216,13 +216,14 @@
     let state = stateFromSnapshot(bridge.getFollowSnapshot());
     function setOpen(open) {
       if (open) {
-        bridge.dismissAgentDetails();
+        if (!window.matchMedia('(min-width: 1024px)').matches) bridge.dismissAgentDetails();
         if (state.mode === 'follow') syncFollow(bridge.getFollowSnapshot());
       }
       panel.classList.toggle('open', open);
       document.body.classList.toggle('data-panel-open', open);
       toggle.setAttribute('aria-expanded', String(open));
-      if (!open && panel.contains(document.activeElement)) toggle.focus();
+      if (open) closeBtn?.focus();
+      else if (panel.contains(document.activeElement)) toggle.focus();
     }
     function syncFollow(snapshot) {
       if (state.mode !== 'follow') return;

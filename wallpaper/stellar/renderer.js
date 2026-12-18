@@ -517,6 +517,7 @@
   uniform vec2 uRes;
   uniform float uTime;
   uniform vec3 uViewCam;
+  uniform float uDustPhase;
   uniform vec3 uNebLeft;
   uniform vec3 uNebRight;
   uniform vec3 uNebBottom;
@@ -540,6 +541,8 @@
     // Photographic dust sheet: build filament density from several scales of
     // continuous noise, then carve dark extinction channels through the rim.
     vec2 g = vec2(uv.x*.92+uv.y*.32,uv.y-uv.x*.23);
+    // Move the dust ridges within the field instead of translating the stars.
+    g.y += .015*sin(g.x*3.5 + uDustPhase*.045);
     float f = sin(g.x*4.7+.7)*.044 + sin(g.x*8.3)*.018;
     float d = g.y-.02-f;
     float cloud = fbm3(vec3(g*vec2(5.,13.),1.7))*.55+
@@ -1096,7 +1099,7 @@
   }
 
   const getU = (p, ns) => Object.fromEntries(ns.map(n => [n, gl.getUniformLocation(p, n)]));
-  const uBg = getU(progBg, ['uRes','uTime','uViewCam','uNebLeft','uNebRight','uNebBottom','uClusterEnergy','uPreDither']);
+  const uBg = getU(progBg, ['uRes','uTime','uViewCam','uDustPhase','uNebLeft','uNebRight','uNebBottom','uClusterEnergy','uPreDither']);
   const uStar = getU(progStar, ['uRes','uTime','uStarOffset','uStarScale','uDimFactor','uWeekly','uFiveH','uTokens','uRate','uFlowSpeed','uUnknown','uFiveHProg','uWeeklyProg','uFiveHKnown','uWeeklyKnown','uHoverPart','uHoverAmt','uPrismatic','uClusterOptics','uIgnite','uRebirth','uRot','uMouse','uMouseActive','uMouseSign','uColCore','uColMid','uColOut','uSteps']);
   const uRib = getU(progRib, ['uRes','uTime','uStarOffset','uStarScale','uDimFactor','uWeekly','uFiveH','uFlowSpeed','uUnknown','uHoverPart','uHoverAmt','uIgnite','uRebirth','uRot','uMouse','uMouseActive','uMouseSign','uColCore','uColMid','uColOut']);
   const uPart = getU(progPart, ['uRes','uTime','uStarOffset','uStarScale','uDimFactor','uWeekly','uFiveH','uTokens','uWeekTokens','uRate','uFlowSpeed','uUnknown','uHoverPart','uHoverAmt','uDailyDissipate','uRot','uMouse','uMouseActive','uMouseSign','uDpr','uColCore','uColMid','uColOut']);
@@ -1326,6 +1329,7 @@
   function focusAgent(id) {
     if (!config.showDetails || !getVisibleAgents().some(a => a.id === id)) return;
     if (config.focusedId === id) { clearFocus(); return; }
+    if (!sideBySide.matches) dataPanel?.setOpen(false);
     config.focusedId = id;
     config.hoverPart = 0;
     renderAgentUi();
@@ -1420,8 +1424,8 @@
 
   function advanceLayout(a, x, y, scale, dt) {
     if (a.layoutTargetX !== x || a.layoutTargetY !== y || a.layoutTargetScale !== scale) {
-      a.layoutFromX = a.curPosX;
-      a.layoutFromY = a.curPosY;
+      a.layoutFromX = a.basePosX ?? a.curPosX;
+      a.layoutFromY = a.basePosY ?? a.curPosY;
       a.layoutFromScale = a.layoutScale ?? scale;
       a.layoutProgress = 0;
       a.layoutTargetX = x;
@@ -1443,8 +1447,8 @@
     const p = a.layoutProgress, blend = p*p*p*(10+p*(-15+6*p));
     const dx=x-(a.layoutFromX??x), dy=y-(a.layoutFromY??y);
     const sweep=Math.sin(Math.PI*blend)*.22;
-    a.curPosX = lerp(a.layoutFromX ?? x, x, blend) - dy*sweep;
-    a.curPosY = lerp(a.layoutFromY ?? y, y, blend) + dx*sweep;
+    a.basePosX = lerp(a.layoutFromX ?? x, x, blend) - dy*sweep;
+    a.basePosY = lerp(a.layoutFromY ?? y, y, blend) + dx*sweep;
     a.layoutScale = lerp(a.layoutFromScale ?? scale, scale, blend);
     a.layoutAlpha = reducedMotion.matches ? 1 : Math.min(1, (a.layoutAlpha ?? 1) + dt / layoutMotionSeconds);
   }
@@ -1756,8 +1760,14 @@
   const lerp = (a, b, k) => a + (b - a) * k;
 
   const plate=document.getElementById('atlasPlate'), ink=plate.getContext('2d');
-  const atlas={camX:0,camY:0,zoom:0,caption:''};
-  const tau=Math.PI*2;
+  const atlas={camX:0,camY:0,zoom:0,caption:'',surveyTime:0,idleWeight:1};
+  const sideBySide = matchMedia('(min-width: 1024px)');
+  function onLayoutModeChange() {
+    if (!sideBySide.matches && document.body.classList.contains('data-panel-open')) clearFocus();
+  }
+  sideBySide.addEventListener('change', onLayoutModeChange);
+  function resetRenderClock() { lastFrameMs = 0; }
+  document.addEventListener('visibilitychange', resetRenderClock);
   function drawAtlasPlate(agents,w,h,t,dt){
     const selected=agents.find(a=>a.id===config.focusedId);
     const ease=reducedMotion.matches?1:1-Math.exp(-dt*3.8);
@@ -1771,34 +1781,9 @@
     const dpr=Math.min(devicePixelRatio||1,1.5);
     if(plate.width!==Math.round(w*dpr)||plate.height!==Math.round(h*dpr)){plate.width=Math.round(w*dpr);plate.height=Math.round(h*dpr);}
     const c=ink;c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,w,h);
-    const k=Math.min(w,h),z=atlas.zoom,iso=t*.075;
+    const k=Math.min(w,h),z=atlas.zoom;
     const objects=agents.map(a=>({a,x:(1+a.curPosX)*w/2,y:(1-a.curPosY)*h/2}));
     const tracked=objects.find(v=>v.a===selected);
-    // The curved focal plate and far-field shader move at different depths.
-    c.save();c.translate(w*(.51-atlas.camX*.62),h*(.53+atlas.camY*.52));c.rotate(-.19+.16*z);
-    for(let i=0;i<3;i++){
-      const rx=w*(.57+i*.014)*(1+z*.22),ry=h*(.38+i*.011);
-      c.lineWidth=i===1?.7:.55;c.strokeStyle=i===1?'rgba(182,194,179,.17)':'rgba(163,184,172,.10)';
-      c.beginPath();c.ellipse(0,0,rx,ry,0,.09,2.94);c.stroke();
-      if(i===1){c.beginPath();c.ellipse(0,0,rx,ry,0,3.32,6.02);c.stroke();}
-      if(i===1)for(let j=0;j<150;j++){const p=j/150*tau,dx=Math.cos(p),dy=Math.sin(p);if(dy>-.20&&dy<.18)continue;
-        const l=j%10===0?6:j%5===0?4:1.8;c.beginPath();c.moveTo(dx*rx,dy*ry);c.lineTo(dx*(rx+l),dy*(ry+l));c.stroke();}
-    }
-    c.restore();
-    // Luminous packets follow the current inter-object spline, including mid-reflow.
-    for(let j=1;j<objects.length;j++){
-      const s=objects[j-1],e=objects[j],dx=e.x-s.x,dy=e.y-s.y;
-      const off=Math.min(Math.hypot(dx,dy)*.31,k*.19)*(j%2?1:-1);
-      const p1=[s.x+dx*.37,s.y+dy*.13-off],p2=[s.x+dx*.59,e.y-dy*.25-off*.33];
-      function uv(u){const v=1-u;return [v*v*v*s.x+3*v*v*u*p1[0]+3*v*u*u*p2[0]+u*u*u*e.x,v*v*v*s.y+3*v*v*u*p1[1]+3*v*u*u*p2[1]+u*u*u*e.y];}
-      c.globalAlpha=(1-z*.89)*Math.min(s.a.layoutAlpha,e.a.layoutAlpha);
-      const g=c.createLinearGradient(s.x,s.y,e.x+.001,e.y);
-      g.addColorStop(0,s.a.dotHex+'08');g.addColorStop(.28,s.a.dotHex+'58');g.addColorStop(.76,e.a.dotHex+'45');g.addColorStop(1,e.a.dotHex+'08');
-      c.strokeStyle=g;c.lineWidth=.82;c.beginPath();c.moveTo(s.x,s.y);c.bezierCurveTo(...p1,...p2,e.x,e.y);c.stroke();
-      for(let n=0;n<3;n++){const u=(iso*.61+n*.33+j*.27)%1;if(u<.09||u>.9)continue;
-        const p=uv(u),p0=uv(Math.max(0,u-.018*Math.sin(Math.PI*u)));c.strokeStyle=s.a.dotHex+'9b';c.lineWidth=1;
-        c.beginPath();c.moveTo(...p0);c.lineTo(...p);c.stroke();c.fillStyle='#f1eada';c.fillRect(p[0]-.8,p[1]-.8,1.6,1.6);}
-    }
     c.globalAlpha=1;
     for(const {a,x,y} of objects){
       const idx=AGENTS.indexOf(a),r=k*.121*(a.layoutScale??1);
@@ -1806,16 +1791,21 @@
       if(tag)tag.style.setProperty('--label-gap',Math.round(Math.max(25,r*.76))+'px');
       if(r<2)continue;
       c.save();c.translate(x,y);c.globalAlpha=(a.layoutAlpha??1)*(selected&&a!==selected?.33:1);
-      c.rotate(-.42+idx*.12-z*.19);const span=r*1.32;
+      const phase = atlas.surveyTime * (.088 + idx*.008) + a.phaseOffset;
+      // Rock each local orbit in projection; it moves at a different rate and
+      // phase from its core, and the field never spins as one plate.
+      const rock = reducedMotion.matches?0:.12*Math.sin(phase) * atlas.idleWeight;
+      c.rotate(-.42+idx*.12-z*.19+rock);const span=r*1.32;
+      const tilt=.27 + .047*Math.cos(phase*.83)*atlas.idleWeight;
       // Project a debris torus with a bright granular near lip and an occulted far lip.
       for(let b=0;b<12;b++){
-        const R=span*(1+b*.032),H=R*(.28+.012*Math.sin(idx+.41*b)),start=.24*Math.sin(idx+b*1.2+iso*.36)+.04*b;
+        const R=span*(1+b*.032),H=R*(tilt+.012*Math.sin(idx+.41*b)),start=.24*Math.sin(idx+b*1.2+phase*.46)+.04*b;
         c.strokeStyle=a.dotHex+(b===3?'66':b===9?'48':'1b');c.lineWidth=b===3?1.22:.57;
         c.beginPath();c.ellipse(0,0,R,H,0,start+.04,Math.PI-start*.25);c.stroke();
         c.strokeStyle=a.dotHex+(b===3?'2e':'0b');c.beginPath();c.ellipse(0,0,R,H,0,Math.PI+.50,Math.PI*1.79);c.stroke();
       }
       for(let b=0;b<54;b++){
-        const q=(b*.6180339887+idx*.17)%1,s=span*(.99+.40*q),p=t*(.16+.16*(1-q))+b*2.39996+idx,H=s*(.27+.035*Math.sin(b));
+        const q=(b*.6180339887+idx*.17)%1,s=span*(.99+.40*q),p=atlas.surveyTime*(.12+.25*(1-q))+b*2.39996+idx,H=s*(tilt+.035*Math.sin(b));
         const X=s*Math.cos(p),Y=H*Math.sin(p);if(Math.sin(p)<-.13&&Math.abs(X)<r*.75)continue;
         c.strokeStyle=a.dotHex+(b%9===0?'a1':'52');c.lineWidth=b%9===0?1.25:.7;
         c.beginPath();c.ellipse(0,0,s,H,0,p-.013-q*.04,p);c.stroke();
@@ -1826,14 +1816,15 @@
     if(tracked&&w>560){
       const rect=document.getElementById('agentContext').getBoundingClientRect(),x=tracked.x+k*.135*(tracked.a.layoutScale??1),y=tracked.y-k*.015;
       c.strokeStyle='rgba(215,218,199,'+(.34*z)+')';c.lineWidth=.85;c.beginPath();c.moveTo(x,y);
-      c.lineTo(rect.left-20,rect.top+9);c.lineTo(rect.left-7,rect.top+9);c.stroke();
+      const tip=rect.left-12;
+      if(tip>x){c.lineTo(tip,rect.top+9);c.stroke();}
     }
   }
 
   function frame(now) {
     if (!isStaticCapture || renderedFrames < 1) requestAnimationFrame(frame);
     renderedFrames++;
-    if (config.paused) return;
+    if (config.paused || document.hidden) { resetRenderClock(); return; }
 
     const cw = canvas.clientWidth || window.innerWidth, ch = canvas.clientHeight || window.innerHeight;
     if (cw > 0 && ch > 0 && (cw !== lastClientW || ch !== lastClientH)) resize();
@@ -1841,11 +1832,17 @@
     // Low quality keeps a calmer draw budget even if the slider is high.
     const drawFps = config.quality === 'low' ? Math.min(config.fpsLimit, 30) : config.fpsLimit;
     const minDelta = drawFps > 0 ? (1000 / drawFps) : 0;
-    const dtMs = now - lastFrameMs;
-    if (renderedFrames > 2 && minDelta > 0 && dtMs < minDelta - 1.5) return;
+    const dtMs = lastFrameMs === 0 ? 1000/60 : Math.max(0, now-lastFrameMs);
+    if (lastFrameMs !== 0 && renderedFrames > 2 && minDelta > 0 && dtMs < minDelta - 1.5) return;
     lastFrameMs = now;
 
     const dt = Math.min(dtMs / 1000, 0.05) || 0.016;
+    const still = reducedMotion.matches;
+    if (!still) {
+      const ambient = config.focusedId ? .28 : 1;
+      atlas.idleWeight = lerp(atlas.idleWeight,ambient,1-Math.exp(-dt*2.0));
+      atlas.surveyTime += dt * config.animSpeed * atlas.idleWeight;
+    }
     if (!reducedMotion.matches) simTime += dt * config.animSpeed;
     // Scene spin uses its own rate so animSpeed only drives volume/ribbon/particle flow.
     if (!reducedMotion.matches) autoRotatePhase += dt * config.autoRotateRate;
@@ -1880,7 +1877,9 @@
     if (config.curHoverAmt < 0.01 && config.hoverPart === 0) config.curHoverPart = 0;
     const drawerOpen = document.body.classList.contains('settings-open');
     const dataOpen = document.body.classList.contains('data-panel-open');
-    const drawerShiftX = drawerOpen ? 0.14 : (dataOpen ? -0.10 : 0.0);
+    const dataDock = dataOpen && sideBySide.matches;
+    const dockRatio = dataDock ? (cw - 380)/cw : 1;
+    const drawerShiftX = drawerOpen ? 0.14 : 0.0;
     const focusIdx = config.focusedId ? visible.findIndex(x => x.id === config.focusedId) : -1;
     config.targetStageAngle = focusIdx < 0 ? 0.0 : ((focusIdx - (nVis - 1) * 0.5) * -0.22);
     config.stageAngle = reducedMotion.matches ? 0 : lerp(config.stageAngle, config.targetStageAngle, k * 0.85);
@@ -1918,9 +1917,19 @@
       } else if (a.id === hoveredAgentId || document.activeElement?.dataset.star === a.id) {
         tgtDim = 1.12;
       }
-      // stageAngle is applied as view yaw while drawing — keep layout/hit centers stable.
+      if (dataDock) {
+        tgtX = (tgtX + 1)*dockRatio - 1;
+        tgtScale *= .82;
+      }
       a.posX = tgtX; a.posY = tgtY;
       advanceLayout(a, tgtX, tgtY, baseScale * tgtScale, layoutDt);
+      // Same projected center is consumed by the WebGL draws, canvas tracks,
+      // DOM labels and real pointer picking. Keep layout tween's base separate.
+      const phase=atlas.surveyTime*(.107+AGENTS.indexOf(a)*.013)+a.phaseOffset;
+      const sway=still?0:atlas.idleWeight*(.55 + .45 * (a.layoutAlpha??1));
+      const unit=2*Math.min(cw,ch);
+      a.curPosX=a.basePosX + Math.sin(phase)*sway*.016*unit/cw;
+      a.curPosY=a.basePosY + Math.cos(phase*.81+a.phaseOffset)*sway*.012*unit/ch;
       a.curDim = lerp(a.curDim ?? 1.0, tgtDim, k * 0.9);
       a.localRotX = lerp(a.localRotX, a.targetLocalRotX, k);
       a.localRotY = lerp(a.localRotY, a.targetLocalRotY, k);
@@ -1998,6 +2007,7 @@
     gl.uniform2f(uBg.uRes, fboScene.w, fboScene.h);
     gl.uniform1f(uBg.uTime, simTime);
     gl.uniform3f(uBg.uViewCam, atlas.camX,atlas.camY,atlas.zoom);
+    gl.uniform1f(uBg.uDustPhase,atlas.surveyTime);
     const quietNebula = [0.10, 0.14, 0.26];
     const lPal = visible[0]?.palette.mid ?? visible[0]?.palette.outer ?? quietNebula;
     const rPal = visible[Math.min(1, nVis - 1)]?.palette.mid ?? visible[Math.min(1, nVis - 1)]?.palette.outer ?? quietNebula;
@@ -2027,7 +2037,8 @@
       ...leavingStars.values()
     ];
     for (const {a, scale: sScale, alpha} of renderStars) {
-      const rotX = clampPitch(config.rotX + a.localRotX);
+      const rock = reducedMotion.matches ? 0 : Math.sin(atlas.surveyTime*.15+a.phaseOffset)*.12*atlas.idleWeight;
+      const rotX = clampPitch(config.rotX + a.localRotX + rock);
       const stageYaw = window.STELLAR_EVENTS?.stageViewYaw(config.stageAngle) || 0;
       const rotY = config.rotY + a.localRotY + a.phaseOffset * 0.4 + stageYaw;
       const highlighted = hoveredAgentId === a.id && config.showDetails && !config.isDragging;
@@ -2038,6 +2049,7 @@
       const dailyNorm   = a.dailyDissipateTimer >= 0 ? Math.min(1, a.dailyDissipateTimer / 3.5) : 0;
       maxIgnite = Math.max(maxIgnite, igniteNorm > 0 ? Math.sin(igniteNorm * 3.14) : 0);
       const tStar = simTime + a.phaseOffset;
+      const tParticles = atlas.surveyTime*(.91+AGENTS.indexOf(a)*.072) + a.phaseOffset + 16;
 
       gl.useProgram(progStar);
       gl.uniform2f(uStar.uRes, fboScene.w, fboScene.h);
@@ -2093,7 +2105,7 @@
 
       gl.useProgram(progPart);
       gl.uniform2f(uPart.uRes, fboScene.w, fboScene.h);
-      gl.uniform1f(uPart.uTime, tStar);
+      gl.uniform1f(uPart.uTime, tParticles);
       gl.uniform2f(uPart.uStarOffset, a.curPosX, a.curPosY);
       gl.uniform1f(uPart.uStarScale, sScale);
       gl.uniform1f(uPart.uDimFactor, dim);

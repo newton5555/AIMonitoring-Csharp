@@ -367,3 +367,59 @@ body[data-orbit-focus]:not([data-orbit-focus=""]) .agent-context{animation:atlas
 @media(prefers-reduced-motion:reduce){body .agent-context{animation:none!important}}
 
 body:has(.mode-badge:not([hidden])) .atlas-caption{bottom:max(61px,8.2vh)}
+
+/* Atlas data console: a margin column, not an independent dashboard. */
+.data-panel-toggle{
+  right:clamp(16px,4vw,48px); bottom:16px; width:auto;height:34px;padding:0 14px;
+  opacity:.88;border:1px solid #a6b59a66;border-radius:2px;color:#e6e6d8;
+  background:#111916e8;box-shadow:none;letter-spacing:.08em
+}
+.data-panel-toggle:hover,.data-panel-toggle[aria-expanded="true"]{
+  border-color:#becbb1;background:#18231e;box-shadow:none
+}
+.data-panel{
+  --text:#ececdf;--muted:#b2beb5;--border:#a7b8a646;--border-active:#dce8bf;
+  z-index:42;inset:0 0 0 auto;width:360px;max-width:100%;
+  padding:clamp(16px,3vw,24px);gap:12px;
+  border:0;border-left:1px solid #b1be9c50;border-radius:0;
+  background:linear-gradient(164deg,#17221ef8 1%,#0b1111fc 51%,#101817fc);
+  box-shadow:-20px 0 65px #030606a0;backdrop-filter:none;
+  scrollbar-width:thin;scrollbar-color:#92a3916b transparent;
+  accent-color:#bfceaf;
+}
+.data-panel-head{gap:12px;align-items:flex-start}
+.panel-catalog{font:10px/1.5 ui-monospace,Consolas,monospace;letter-spacing:.14em;color:#c4cfb2}
+.data-panel-head h2{font:550 24px/1.23 "Segoe UI","Microsoft YaHei",system-ui,sans-serif;margin-top:6px}
+.data-panel-head p,.data-mode-hint,.data-note{font-size:12px;line-height:1.55;color:#b9c4bc}
+.data-panel .mini-btn{
+  display:inline-flex;align-items:center;justify-content:center;min-height:32px;
+  flex:none;border-radius:2px;border:1px solid #c1d0b257;background:#1a2520;
+  padding:4px 10px;font:550 12px/1.2 system-ui,sans-serif;color:#f0efe1
+}
+.data-panel .mini-btn:hover,.data-panel .mini-btn.primary{background:#25342b;border-color:#acbe9a9e}
+.data-panel .data-mode-row{
+  padding:2px 0;display:grid;grid-template-columns:1fr 1fr;gap:5px;border-block:1px solid #9eac9850
+}
+.data-mode-row label,.data-slots label{min-height:32px;padding:3px 0;color:#e0e6d9;font-size:13px}
+.data-panel-status{
+  border:0!important;border-left:2px solid #b4c3a8!important;
+  background:#b3beaa14;border-radius:0;padding:6px 9px;color:#d9e3d6;font-size:12px
+}
+.data-panel h3{font-size:13px;margin:0;color:#e5e8d1}
+.data-slots{gap:1px 12px}
+.data-agent{padding:12px 0 1px;border:0;border-radius:0;border-top:1px solid #9eac9850;background:none}
+.data-agent h3{font:italic 18px/1.2 Georgia,serif}
+.data-grid{gap:4px;margin-top:6px}
+.data-grid label{min-height:27px;color:#c1ccc3;font-size:12px}
+.data-grid label:has(input[type="range"]){grid-template-columns:minmax(78px,auto) 1fr 32px}
+.data-grid label > input[type=range]{grid-column:auto;min-width:0;margin:0}
+.data-grid label > input[type=number],.data-grid label > select{min-height:30px;background:#111a17;border-radius:2px}
+.data-grid output{text-align:right}
+.data-panel :is(button,input,select):focus-visible,.data-panel-toggle:focus-visible{outline:2px solid #e3edb9;outline-offset:2px}
+@media(min-width:1024px){
+  body.data-panel-open .agent-context{left:calc((100vw - 380px)*.59);width:calc((100vw - 380px)*.37)}
+  body.data-panel-open .agent-context h2{font-size:clamp(25px,2.8vw,40px)}
+}
+@media(max-width:1023px){
+  .data-panel{inset:auto 8px 8px;width:auto;max-height:62vh;max-height:62dvh}
+}
