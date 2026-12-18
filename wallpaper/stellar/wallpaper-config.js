@@ -17,7 +17,6 @@ window.STELLAR_SETTINGS = Object.freeze({
   mouseMode: 'attract',
   quality: 'high',
   fps: 45,
-  showSummary: false,
   showDetails: true,
   showIcons: false,
   dailyTokenCeiling: 30000000,

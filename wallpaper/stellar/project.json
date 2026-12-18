@@ -18,13 +18,6 @@
         "order": 101,
         "index": 1
       },
-      "showsummary": {
-        "index": 2,
-        "order": 102,
-        "text": "显示 | 监控摘要",
-        "type": "bool",
-        "value": false
-      },
       "showicons": {
         "index": 3,
         "order": 103,

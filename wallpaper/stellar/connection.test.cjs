@@ -7,14 +7,14 @@ const script = fs.readFileSync(path.join(__dirname,'connection.js'),'utf8');
 const settle = () => new Promise(resolve=>setImmediate(resolve));
 
 function start({managed=true, enabled=true, file=false, lively=false, httpsRemote=false, staticPreview=false, available=true, markerWidth=7, markerHeight=3, panelResult=true, panelStatus=200, quotaResult='offline', quotaStatus=200}={}) {
-  const calls=[], applied=[], timers=[], consumptionHistory=[];
+  const calls=[], applied=[], timers=[];
   const events={};
   let disconnected=0, navigated=null, frames=0, demos=0;
   const body={dataset:{autoConnect:String(enabled)}};
   const panel={hidden:true};
   const drawerClose={disabled:false,addEventListener(type,handler){this.close=handler;}};
   const refreshStatus={textContent:''};
-  const rows={addEventListener(type, handler){this.click=handler;},setAttribute(){},removeAttribute(){}};
+  const quotaActions={hidden:false,addEventListener(type, handler){this.click=handler;},setAttribute(){},removeAttribute(){}};
   const frame={protocolVersion:1,generatedAt:new Date().toISOString()};
   const attemptStartedAt=new Date().toISOString();
   let currentResult=panelResult, currentStatus=panelStatus;
@@ -24,7 +24,6 @@ function start({managed=true, enabled=true, file=false, lively=false, httpsRemot
     wallpaperFragment:()=> '#we=1&props=%7B%7D',
     applySettingsPanel:value=>applied.push(value),
     applyMonitoringFrame:()=>frames++,
-    applyConsumptionHistory:provider=>consumptionHistory.push(provider),
     disconnect:()=>disconnected++
   };
   const protocol = lively || httpsRemote ? 'https:' : file ? 'file:' : 'http:';
@@ -35,7 +34,7 @@ function start({managed=true, enabled=true, file=false, lively=false, httpsRemot
     URLSearchParams, AbortController, Date, Error, SyntaxError,
     location:{protocol,hostname,origin,pathname,hash:'',
       replace:value=>navigated=value},
-    document:{body,getElementById:id=>({quotaContext:rows,drawerClose}[id]??panel),querySelector:()=>refreshStatus,querySelectorAll:()=>[]},
+    document:{body,getElementById:id=>id==='drawerClose'?drawerClose:panel,querySelector:selector=>selector==='[data-quota-actions]'?quotaActions:refreshStatus,querySelectorAll:()=>[]},
     window:{STELLAR_BRIDGE:bridge,STELLAR_SETTINGS:{maxFrameAgeMs:75000},addEventListener:(type,handler)=>{events[type]=handler;}},
     setTimeout(fn,ms){const timer={fn,ms,cleared:false};timers.push(timer);return timer;},
     clearTimeout(timer){if(timer)timer.cleared=true;},
@@ -46,7 +45,6 @@ function start({managed=true, enabled=true, file=false, lively=false, httpsRemot
         return {ok:true,status:204};
       }
       if(url==='/wallpaper/ui-state') return {ok:currentStatus===200,status:currentStatus,json:async()=>currentResult};
-      if(url.startsWith('/wallpaper/consumption/recent/')) return {ok:true,status:200,json:async()=>[]};
       if(url==='/wallpaper/antigravity-quota/refresh') return {ok:quotaStatus<300,status:quotaStatus,
         json:async()=>({status:quotaResult,startedAt:attemptStartedAt})};
       return {ok:true,status:200,json:async()=>frame};
@@ -55,9 +53,8 @@ function start({managed=true, enabled=true, file=false, lively=false, httpsRemot
   };
   vm.runInNewContext(script,context);
   return {calls,applied,body,frames:()=>frames,demos:()=>demos,disconnected:()=>disconnected,navigated:()=>navigated,
-    refresh:()=>rows.click({target:{closest:()=>true}}), refreshStatus,
+    quotaActions, refresh:()=>quotaActions.click({target:{closest:()=>true}}), refreshStatus,
     closeDrawer:()=>drawerClose.close(),
-    selectConsumption:detail=>events['stellar-consumption-selection']({detail}), consumptionHistory,
     setManualQuotaAttempt(status, startedAt=attemptStartedAt) {
       frame.antigravityRefresh={status,startedAt};
     },
@@ -67,19 +64,12 @@ function start({managed=true, enabled=true, file=false, lively=false, httpsRemot
   };
 }
 
-test('recent chart cancels the old request and only updates the selected Agent',async()=>{
-  const x=start();await settle();
-  const requests=()=>x.calls.filter(c=>c.url.startsWith('/wallpaper/consumption/recent/'));
-  assert.equal(requests().length,0);
-  x.selectConsumption('codex');x.selectConsumption('claude');await settle();
-  assert.deepEqual(requests().map(c=>c.url),['/wallpaper/consumption/recent/codex','/wallpaper/consumption/recent/claude']);
-  assert.equal(requests()[0].options.signal.aborted,true);
-  assert.deepEqual(x.consumptionHistory,['claude']);
-  await x.tick(5000);
-  x.selectConsumption(null);await x.tick(5000);
-  assert.equal(requests().length,2);
+test('a hidden refresh action cannot start an AGY query', async () => {
+  const x = start();
+  x.quotaActions.hidden = true;
+  await x.refresh();
+  assert.equal(x.calls.some(c => c.url === '/wallpaper/antigravity-quota/refresh'), false);
 });
-
 
 test('AGY quota refresh only posts on click and tracks the Host result in telemetry',async()=>{
   const x=start({quotaResult:'pending',quotaStatus:202});await settle();

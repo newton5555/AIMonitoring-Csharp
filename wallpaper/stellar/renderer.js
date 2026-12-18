@@ -127,7 +127,6 @@
     quality: oneOf(settings.quality, ['low','high','ultra'], sharpHtmlPreview ? 'ultra' : 'high'),
     fpsLimit: finite(settings.fps, sharpHtmlPreview ? 60 : 45, 1, 60),
     showIcons: settings.showIcons === true,
-    showSummary: false,
     showDetails: true,
     lastTelemetryAt: 0,
     lastGeneratedAt: -Infinity,
@@ -198,7 +197,6 @@
       a.weeklyRemainingPct = a.id === 'qoder' ? null : number(src.weeklyRemainingPct, 100);
       if (a.id === 'qoder') {
         const edition = src.qoderEdition === 'cn' ? 'cn' : 'global';
-        if (a.qoderEdition !== edition && config.focusedId === 'qoder') renderConsumptionHistory(null, '正在读取当前版本日统计');
         a.qoderEdition = edition;
       }
       a.creditQuota = a.id === 'qoder' && src.creditQuotaStatus === 'fresh' ? window.STELLAR_TELEMETRY.normalizeCreditAccountQuota(src.creditQuota, a.qoderEdition) : null;
@@ -245,7 +243,7 @@
       fireMotionEvent(a, 'rebirth', ev.rebirthKey);
       a._telemetrySeen = true;
     }
-    renderSummaryRows(); updateAgentDetail(); publishFollowData();
+    renderAgentUi(); publishFollowData();
     return true;
   }
 
@@ -255,7 +253,7 @@
   document.body.dataset.wallpaperEngine = String(managedWallpaper);
   document.body.dataset.autoConnect = String(location.protocol !== 'file:');
   const nativeKeys = ['connectlocalhost','showhoststatus','starscale','offsety','particledensity','animspeed',
-    'mousemode','quality','showicons','showsummary','showdetails',...slotKeys,'visiblecount'];
+    'mousemode','quality','showicons','showdetails',...slotKeys,'visiblecount'];
   const nativeProps = {};
 
   function rememberNative(props) {
@@ -352,6 +350,7 @@
       setDrawer(visible === true);
     },
 
+    dismissAgentDetails() { clearFocus(); },
     setDataMode(mode) {
       if (mode === 'manual') {
         if (document.body.dataset.manual !== 'true') followSlots = [...config.agentSlots];
@@ -416,13 +415,6 @@
       window.STELLAR_BRIDGE.setConnectionBadge(null);
       return applyBackendSnapshot(adapted);
     },
-    applyConsumptionHistory(provider, days) {
-      if (provider === 'qoder' && Array.isArray(days)) {
-        const edition = AGENTS.find(a=>a.id==='qoder')?.qoderEdition ?? 'global';
-        if (days.some(day => (day.edition ?? 'global') !== edition)) return;
-      }
-      if (provider === config.focusedId) renderConsumptionHistory(days, '暂无可用日统计');
-    },
     disconnect() {
       latestFollowFrame = null;
       // Keep the manual preview, but never restore a disconnected Host frame on exit.
@@ -434,8 +426,7 @@
       for (const a of AGENTS) Object.assign(a, {weeklyRemainingPct:null, fiveHourRemainingPct:null, quotaAccountVerified:null, quotaPlan:null, quotaSource:null, quotaObservedAt:null, quotaFailure:null, historicalWeeklyRemainingPct:null, historicalFiveHourRemainingPct:null, historicalQuotaObservedAt:null, historicalWeeklyObservedAt:null, historicalFiveHourObservedAt:null, creditQuota:null, historicalCreditQuota:null, historicalCreditSource:null, creditQuotaStatus:null, creditQuotaObservedAt:null, weeklyTotalTokens:null, todayCredits:null, sevenDayCredits:null, yesterdayCredits:null, monthToDateCredits:null, yearToDateCredits:null, todayNonBillableCredits:null, sevenDayNonBillableCredits:null,
         todayTotalTokens:null, todayTokenScope:null, yesterdayTokens:null, monthToDateTokens:null, yearToDateTokens:null, accountRecentSevenTokens:null, accountLastReportedDate:null, recentRateNorm:null, activity:'unknown', fiveHourResetsAt:null,
         weeklyResetsAt:null, fiveHourRemainingMin:null, weeklyRemainingHours:null, _telemetrySeen:false, _eventGuard:null});
-      renderSummaryRows(); updateAgentDetail();
-      renderConsumptionHistory(null, '连接本机后台后查看趋势');
+      renderAgentUi();
       // Instance/preview paths fall back to a clearly labeled fake fill, not an empty unknown sky.
       if (window.STELLAR_BRIDGE.shouldUseInstanceDemo()) {
         window.STELLAR_BRIDGE.startOfflineDemo({ force: true });
@@ -474,7 +465,6 @@
       if (props.mousemode) config.mouseMode = oneOf(val('mousemode'),['attract','repel','off'],'attract');
       if (props.quality) setQuality(val('quality'));
       if (props.showicons) config.showIcons = val('showicons') === true;
-      if (props.showsummary) setSummary(val('showsummary') === true);
       if (props.showdetails) setDetails(val('showdetails') === true);
       syncConfigUI();
     },
@@ -528,7 +518,6 @@
   uniform vec3 uNebBottom;
   uniform float uClusterEnergy;
   uniform float uPreDither;
-  uniform float uDeepSpace;
   ${GLSL_COMMON}
   float hash21(vec2 p) {
     p = fract(p * vec2(234.34, 435.345)); p += dot(p, p + 34.23); return fract(p.x * p.y);
@@ -537,26 +526,17 @@
     vec2 uv = (gl_FragCoord.xy - 0.5 * uRes) / min(uRes.x, uRes.y);
     float r = length(uv);
     float energy = clamp(uClusterEnergy, 0.0, 1.35);
-    float deep = clamp(uDeepSpace, 0.0, 1.0);
 
-    // Deep space plate — quasar mode goes near-black; cluster keeps a soft navy.
-    vec3 baseLite = mix(vec3(0.0035, 0.0045, 0.012), vec3(0.0008, 0.0010, 0.0028), clamp(r * 0.75, 0.0, 1.0));
-    vec3 baseDeep = mix(vec3(0.0004, 0.0005, 0.0010), vec3(0.0, 0.0, 0.0), clamp(r * 0.55, 0.0, 1.0));
-    vec3 col = mix(baseLite, baseDeep, deep);
-
-    // Ambient tint — nearly off in quasar mode.
+    vec3 col = mix(vec3(0.0035, 0.0045, 0.012), vec3(0.0008, 0.0010, 0.0028), clamp(r * 0.75, 0.0, 1.0));
     vec3 tint = mix(uNebLeft, uNebRight, smoothstep(-0.7, 0.7, uv.x));
-    float tintAmt = mix(0.045, 0.008, deep);
-    col += tint * exp(-r * r * 1.8) * tintAmt * (0.45 + 0.35 * energy);
-    col += uNebBottom * exp(-r * r * 4.5) * mix(0.03, 0.004, deep) * energy;
+    col += tint * exp(-r * r * 1.8) * 0.045 * (0.45 + 0.35 * energy);
+    col += uNebBottom * exp(-r * r * 4.5) * 0.03 * energy;
 
-    // Far-field galaxies: a few soft ellipses (keep a couple in quasar mode).
-    int gCount = deep > 0.5 ? 4 : 5;
+    // Far-field galaxies.
     for (int g = 0; g < 5; g++) {
-      if (g >= gCount) break;
       float fi = float(g);
       vec2 gid = vec2(hash21(vec2(fi + 11.1, 3.7)), hash21(vec2(fi * 5.3, 9.1))) * 2.0 - 1.0;
-      gid *= mix(1.15, 1.35, deep);
+      gid *= 1.15;
       float ang = hash21(vec2(fi, 17.0)) * 6.28318;
       mat2 Rg = mat2(cos(ang), -sin(ang), sin(ang), cos(ang));
       vec2 q = Rg * (uv - gid);
@@ -564,27 +544,25 @@
       float gr = length(q);
       float gBody = exp(-gr * gr * mix(55.0, 120.0, hash21(vec2(fi, 4.4))));
       vec3 gCol = mix(mix(uNebLeft, uNebRight, hash21(vec2(fi, 8.8))), vec3(0.55, 0.62, 0.85), 0.35);
-      col += gCol * gBody * mix(0.085, 0.055, deep);
+      col += gCol * gBody * 0.085;
     }
 
-    // Fine stars across the whole plate — denser/sharper for quasar.
+    // Fine stars across the whole plate.
     for (int layer = 0; layer < 4; layer++) {
       float scale = (layer == 0) ? 55.0 : (layer == 1) ? 95.0 : (layer == 2) ? 160.0 : 260.0;
       float bright = (layer == 0) ? 0.72 : (layer == 1) ? 0.42 : (layer == 2) ? 0.24 : 0.14;
-      bright *= mix(1.0, 1.35, deep);
       float size = (layer == 0) ? 0.10 : (layer == 1) ? 0.075 : (layer == 2) ? 0.055 : 0.04;
-      size *= mix(1.0, 0.82, deep);
       vec2 gv = fract(uv * scale) - 0.5;
       vec2 id = floor(uv * scale);
       float h = hash21(id + 19.0 + float(layer) * 131.0);
-      float thresh = mix(0.985, 0.978, deep) - float(layer) * 0.004;
+      float thresh = 0.985 - float(layer) * 0.004;
       if (h > thresh) {
         vec2 offs = vec2(hash21(id * 1.7), hash21(id * 3.1)) - 0.5;
         float d = length(gv - offs * 0.55);
         float tw = 0.62 + 0.38 * sin(uTime * (0.55 + fract(h * 19.0) * 1.8) + h * 40.0);
-        vec3 starCol = mix(vec3(0.90, 0.93, 1.0), tint, mix(0.18, 0.05, deep));
+        vec3 starCol = mix(vec3(0.90, 0.93, 1.0), tint, 0.18);
         float core = smoothstep(size, 0.0, d);
-        float bloom = smoothstep(size * 2.6, 0.0, d) * mix(0.35, 0.22, deep);
+        float bloom = smoothstep(size * 2.6, 0.0, d) * 0.35;
         col += starCol * (core * bright + bloom * bright * 0.65) * tw;
       }
     }
@@ -1045,201 +1023,6 @@
     fragColor = vec4(col * a, a);
   }`;
 
-  // Single-agent wallpaper: one quasar (thin tilted spiral disk + AGN core + bipolar jets).
-  const QUASAR_FS = `#version 300 es
-  precision highp float;
-  precision highp int;
-  in vec2 vUv;
-  out vec4 fragColor;
-  uniform vec2 uRes;
-  uniform float uTime;
-  uniform float uWeekly;
-  uniform float uFiveH;
-  uniform float uTokens;
-  uniform float uRate;
-  uniform float uFlowSpeed;
-  uniform float uUnknown;
-  uniform float uDimFactor;
-  uniform float uIgnite;
-  uniform float uRebirth;
-  uniform float uScale;
-  uniform vec3 uColCore;
-  uniform vec3 uColMid;
-  uniform vec3 uColOut;
-  ${GLSL_COMMON}
-  float hash21(vec2 p) {
-    p = fract(p * vec2(234.34, 435.345)); p += dot(p, p + 34.23); return fract(p.x * p.y);
-  }
-  float fbm4(vec3 p) {
-    float v = 0.0, a = 0.52;
-    for (int i = 0; i < 4; i++) {
-      v += a * gyroid(p);
-      p = p * 2.08 + vec3(1.73, 2.31, -1.42);
-      a *= 0.50;
-    }
-    return v * 0.55;
-  }
-  void main() {
-    vec2 uv = (gl_FragCoord.xy - 0.5 * uRes) / min(uRes.x, uRes.y);
-    uv.y -= 0.01;
-
-    float weekly = clamp(uWeekly, 0.0, 1.0);
-    float fiveH = clamp(uFiveH, 0.0, 1.0);
-    float tokens = clamp(uTokens, 0.0, 1.0);
-    float rate = clamp(uRate, 0.0, 1.0);
-    float alive = smoothstep(0.03, 0.18, weekly);
-    float energy = mix(0.40, 1.0, pow(weekly, 0.85)) * mix(0.78, 1.0, fiveH);
-    float t = uTime * max(uFlowSpeed, 0.10);
-
-    float scale = mix(1.08, 1.34, clamp((uScale - 0.55) / 0.75, 0.0, 1.0));
-
-    // Major axis near-horizontal with a mild diagonal (matches Gemini plate).
-    float diskAng = 0.32;
-    mat2 Rd = rot2(-diskAng);
-    mat2 Ri = rot2(diskAng);
-    vec2 p = Rd * uv;
-
-    // Thin side-on ellipse (thickness << length).
-    float incline = 0.112;
-    float halfH = max(scale * incline, 0.001);
-    vec2 pe = vec2(p.x / scale, p.y / halfH);
-    float diskR = max(length(pe), 1e-4);
-    float ang = atan(pe.y, pe.x);
-
-    // Two primary log-spiral arms + ragged secondary filaments (avoid nested-ring look).
-    float twist = 0.85;
-    float armPhase = ang * 2.0 / 6.2831853 - log(max(diskR, 0.035)) * twist - t * 0.022;
-    float warp = 0.12 * fbm4(vec3(pe * 2.2, 0.4));
-    float band = abs(fract(armPhase + warp) - 0.5);
-    float arms = smoothstep(0.18, 0.02, band);
-    float band2 = abs(fract(armPhase + 0.5 - warp * 0.7) - 0.5);
-    arms = max(arms, smoothstep(0.14, 0.025, band2) * 0.72);
-    // Broken outer filaments.
-    float band3 = abs(fract(armPhase * 1.5 + 0.22 + warp) - 0.5);
-    arms = max(arms, smoothstep(0.10, 0.02, band3) * smoothstep(0.35, 0.85, diskR) * 0.45);
-
-    // High-frequency structure: hash clumps + fbm dust/mist.
-    float mist = fbm4(vec3(pe * 4.0, t * 0.018)) * 0.5 + 0.5;
-    float dustN = fbm4(vec3(pe * 7.0 + vec2(2.4, -1.1), t * 0.012)) * 0.5 + 0.5;
-    float grain = fbm4(vec3(pe * 18.0, 5.1)) * 0.5 + 0.5;
-
-    // Discrete bright knots along the arms (star-forming clumps).
-    vec2 knotId = floor(vec2(ang * 7.0 + diskR * 3.0, diskR * 14.0));
-    float knotH = hash21(knotId + 3.7);
-    float knotH2 = hash21(knotId * 1.7 + 9.1);
-    float knotGate = step(0.42, knotH) * max(arms, 0.35 * smoothstep(0.22, 0.05, abs(fract(armPhase + 0.25) - 0.5)));
-    float knot = knotGate * pow(smoothstep(0.28, 0.95, knotH2), 1.2) * smoothstep(1.05, 0.1, diskR);
-    vec2 knotId2 = floor(vec2(ang * 11.0, diskR * 22.0));
-    float micro = step(0.78, hash21(knotId2 + 4.4)) * arms * smoothstep(1.0, 0.15, diskR);
-
-    // Thin plate mask — hard vertical falloff so the ellipse stays flat.
-    float diskMask = smoothstep(1.12, 0.10, diskR) * exp(-max(diskR - 0.92, 0.0) * 5.5);
-    float plane = exp(-pow(abs(p.y) / halfH, 2.0) * 6.5);
-    float diskBase = diskMask * plane;
-
-    float armGlow = arms * (0.35 + 0.65 * mist) * (0.50 + 0.50 * grain);
-    // Dust lanes: dark ribbons offset from bright arms, broken by noise.
-    float laneBand = abs(fract(armPhase + 0.16 + warp * 0.5) - 0.5);
-    float lane = smoothstep(0.13, 0.02, laneBand) * smoothstep(0.35, 0.90, dustN);
-    float dustField = max(lane, smoothstep(0.58, 0.95, dustN) * (1.0 - armGlow * 0.65));
-    dustField *= 0.55 + 0.45 * grain;
-    float dust = dustField * diskBase * smoothstep(1.0, 0.15, diskR);
-
-    float diskAmt = diskBase * (0.04 + 0.70 * armGlow + 1.7 * knot + 0.55 * micro + 0.12 * grain);
-    diskAmt *= (1.0 - dust * 0.96);
-    diskAmt *= (0.45 + 0.55 * weekly) * (0.70 + 0.30 * tokens) * alive;
-
-    // Compact nucleus — keep surrounding disk readable.
-    float coreDist = length(uv) / max(scale, 0.001);
-    float core = exp(-coreDist * coreDist * 980.0);
-    float coreHot = exp(-coreDist * coreDist * 280.0);
-    float coreHalo = exp(-coreDist * coreDist * 70.0);
-
-    // Wide bipolar jets: mostly vertical like the reference, slight disk-normal lean.
-    vec2 jetAxis = normalize(mix(vec2(0.0, 1.0), Ri * vec2(0.0, 1.0), 0.28));
-    float along = dot(uv, jetAxis);
-    float across = length(uv - jetAxis * along);
-    float jetReach = 1.65 * scale;
-    float jetLen = smoothstep(jetReach, 0.015 * scale, abs(along));
-    float jetWidth = (0.032 + 0.078 * abs(along / max(scale, 0.001))) * scale;
-    float jetCore = exp(-pow(across / max(jetWidth, 0.0015), 2.0) * 2.0);
-    float jetSheath = exp(-pow(across / max(jetWidth * 2.4, 0.0025), 2.0) * 1.35);
-    float rib = 0.5 + 0.5 * sin(along * 22.0 - t * 2.6 + across * 55.0);
-    float jetFil = 0.35 + 0.65 * gyroid(vec3(along * 8.0, across * 42.0, t * 0.6));
-    jetFil = pow(clamp(jetFil * (0.45 + 0.55 * rib), 0.0, 1.0), 1.05);
-    float jetKnots = pow(smoothstep(0.48, 0.96, 0.5 + 0.5 * sin(along * 11.0 - t * 1.8)), 1.8);
-    // Side filaments.
-    float side = exp(-pow((across - jetWidth * 0.55) / max(jetWidth * 0.35, 0.001), 2.0)) * 0.45;
-    float jetGate = smoothstep(0.028 * scale, 0.10 * scale, abs(along));
-    float jets = (jetCore * 1.2 + jetSheath * 0.55 + side * jetFil) * jetLen
-               * (0.28 + 0.72 * jetFil) * (0.70 + 0.65 * jetKnots) * jetGate
-               * (0.25 + 0.95 * rate) * (0.65 + 0.35 * fiveH) * alive;
-
-    // High-contrast reference palette.
-    vec3 cCore = vec3(1.0, 0.98, 0.90);
-    vec3 cGold = vec3(1.0, 0.78, 0.32);
-    vec3 cHot = mix(cGold, uColMid, 0.10);
-    vec3 cPink = vec3(1.0, 0.28, 0.70);
-    vec3 cViolet = vec3(0.78, 0.30, 1.0);
-    vec3 cBlue = mix(vec3(0.12, 0.48, 1.0), uColOut, 0.08);
-    vec3 cCyan = vec3(0.30, 0.85, 1.0);
-    vec3 cJet = vec3(0.38, 0.76, 1.0);
-
-    vec3 col = vec3(0.0);
-
-    // Thin luminous floor (keep low so arms dominate).
-    vec3 floorCol = mix(cBlue * 0.45, cViolet * 0.35, mist);
-    col += floorCol * diskBase * (1.0 - dust * 0.85) * 0.14 * (0.50 + 0.50 * weekly) * energy * uDimFactor;
-
-    // Arms + pink/purple/blue knots.
-    float armHue = fract(armPhase);
-    vec3 diskCol = mix(cBlue, cCyan, smoothstep(0.0, 0.35, armHue));
-    diskCol = mix(diskCol, cViolet, smoothstep(0.25, 0.55, armHue));
-    diskCol = mix(diskCol, cPink, smoothstep(0.50, 0.85, armHue));
-    diskCol = mix(diskCol, cPink, knot * 1.25);
-    diskCol = mix(diskCol, cViolet, knot * (1.0 - armHue) * 0.7);
-    diskCol = mix(diskCol, cCyan, micro * 0.8);
-    diskCol = mix(diskCol, cHot, smoothstep(0.50, 0.06, diskR) * (0.45 + 0.55 * armGlow));
-    // Granular sparkle on arms.
-    float sparkle = step(0.74, hash21(floor(pe * 48.0) + 2.3)) * max(arms, micro) * smoothstep(1.0, 0.2, diskR);
-    diskCol += vec3(1.0, 0.70, 0.95) * sparkle * 0.75;
-    diskCol += cCyan * micro * 0.45;
-    col += diskCol * diskAmt * (0.90 + 0.25 * energy) * uDimFactor;
-
-    // Inner accretion — warm, tight.
-    float ring = exp(-pow((diskR - 0.10) * 14.0, 2.0)) * plane * weekly;
-    col += cHot * ring * 0.55 * energy * uDimFactor;
-    col += cGold * exp(-pow((diskR - 0.045) * 22.0, 2.0)) * plane * 0.28 * weekly * energy * uDimFactor;
-
-    // Nucleus.
-    float corePow = (0.60 + 1.10 * weekly) * energy;
-    col += cCore * core * corePow * 2.8 * uDimFactor;
-    col += cGold * coreHot * corePow * 0.40 * uDimFactor;
-    col += mix(cHot, cCore, 0.35) * coreHalo * corePow * 0.10 * uDimFactor;
-
-    // Jets.
-    col += cJet * jets * 1.7 * uDimFactor;
-    col += cCyan * jets * jetCore * (0.40 + 0.50 * rib) * uDimFactor;
-    col += vec3(0.80, 0.92, 1.0) * jets * jetKnots * 0.7 * uDimFactor;
-
-    // Very faint outer shell (reference halo) — keep subtle.
-    float shell = exp(-pow((length(uv) - 0.78 * scale) * 5.5, 2.0));
-    col += mix(cBlue, cViolet, 0.35) * shell * 0.02 * weekly * energy * uDimFactor;
-
-    if (uIgnite > 0.0) {
-      float sw = exp(-pow((coreDist - (0.015 + uIgnite * 0.3)) * 36.0, 2.0)) * exp(-uIgnite * 2.6);
-      col += mix(uColMid, cCore, 0.45) * sw * 0.5 * uDimFactor;
-    }
-    if (uRebirth > 0.28) {
-      float rt = (uRebirth - 0.28) / 0.72;
-      float sw = exp(-pow((coreDist - (0.015 + rt * 0.4)) * 30.0, 2.0)) * exp(-rt * 2.2);
-      col += cCore * sw * 0.55 * uDimFactor;
-    }
-
-    col = mix(col, col * vec3(0.55, 0.58, 0.66), uUnknown * 0.55);
-    fragColor = vec4(max(col, 0.0), 1.0);
-  }`;
-
   const BRIGHT_FS = `#version 300 es
   precision highp float; precision highp int; in vec2 vUv; out vec4 fragColor; uniform sampler2D uTex;
   void main() {
@@ -1278,10 +1061,9 @@
   function compile(t, s) { const sh = gl.createShader(t); gl.shaderSource(sh, s); gl.compileShader(sh); if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh)); return sh; }
   function link(v, f) { const p = gl.createProgram(); gl.attachShader(p, compile(gl.VERTEX_SHADER, v)); gl.attachShader(p, compile(gl.FRAGMENT_SHADER, f)); gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p)); return p; }
 
-  let progBg, progStar, progQuasar, progRib, progPart, progBright, progBlur, progComp;
+  let progBg, progStar, progRib, progPart, progBright, progBlur, progComp;
   try {
     progBg = link(FULLSCREEN_VS, BG_FS); progStar = link(FULLSCREEN_VS, STAR_FS);
-    progQuasar = link(FULLSCREEN_VS, QUASAR_FS);
     progRib = link(RIBBON_VS, RIBBON_FS); progPart = link(PARTICLE_VS, PARTICLE_FS);
     progBright = link(FULLSCREEN_VS, BRIGHT_FS); progBlur = link(FULLSCREEN_VS, BLUR_FS); progComp = link(FULLSCREEN_VS, COMPOSITE_FS);
   } catch (err) {
@@ -1291,9 +1073,8 @@
   }
 
   const getU = (p, ns) => Object.fromEntries(ns.map(n => [n, gl.getUniformLocation(p, n)]));
-  const uBg = getU(progBg, ['uRes','uTime','uNebLeft','uNebRight','uNebBottom','uClusterEnergy','uPreDither','uDeepSpace']);
+  const uBg = getU(progBg, ['uRes','uTime','uNebLeft','uNebRight','uNebBottom','uClusterEnergy','uPreDither']);
   const uStar = getU(progStar, ['uRes','uTime','uStarOffset','uStarScale','uDimFactor','uWeekly','uFiveH','uTokens','uRate','uFlowSpeed','uUnknown','uFiveHProg','uWeeklyProg','uFiveHKnown','uWeeklyKnown','uHoverPart','uHoverAmt','uPrismatic','uIgnite','uRebirth','uRot','uMouse','uMouseActive','uMouseSign','uColCore','uColMid','uColOut','uSteps']);
-  const uQuasar = getU(progQuasar, ['uRes','uTime','uWeekly','uFiveH','uTokens','uRate','uFlowSpeed','uUnknown','uDimFactor','uIgnite','uRebirth','uScale','uColCore','uColMid','uColOut']);
   const uRib = getU(progRib, ['uRes','uTime','uStarOffset','uStarScale','uDimFactor','uWeekly','uFiveH','uFlowSpeed','uUnknown','uHoverPart','uHoverAmt','uIgnite','uRebirth','uRot','uMouse','uMouseActive','uMouseSign','uColCore','uColMid','uColOut']);
   const uPart = getU(progPart, ['uRes','uTime','uStarOffset','uStarScale','uDimFactor','uWeekly','uFiveH','uTokens','uWeekTokens','uRate','uFlowSpeed','uUnknown','uHoverPart','uHoverAmt','uDailyDissipate','uRot','uMouse','uMouseActive','uMouseSign','uDpr','uColCore','uColMid','uColOut']);
   const uBright = getU(progBright, ['uTex']), uBlur = getU(progBlur, ['uTex','uDir']), uComp = getU(progComp, ['uScene','uBloom','uBloomStrength']);
@@ -1469,59 +1250,6 @@
   // UI Rendering (Summary + Constellation Launch Dock + Popover)
   // =========================================================================
   const fmtTokens = window.STELLAR_TELEMETRY.formatTokens;
-  const exactTokens = window.STELLAR_TELEMETRY.exactTokens;
-  function showTokenValue(id, value) {
-    const el = document.getElementById(id);
-    el.textContent = fmtTokens(value);
-    el.title = exactTokens(value);
-    el.classList.toggle('metric-unknown', value === null);
-  }
-  function renderConsumptionHistory(days, emptyText) {
-    const qoder = config.focusedId === 'qoder';
-    const history = window.STELLAR_TELEMETRY.adaptRecentDays(days, qoder ? 'credits' : 'tokens')
-      .map(day => ({date:day.date, amount:qoder ? day.totalCredits : day.totalTokens}));
-    const chart = document.getElementById('consumptionChart');
-    const message = document.getElementById('consumptionTrendStatus');
-    chart.hidden = !history.some(day => day.amount !== null);
-    message.hidden = !chart.hidden;
-    message.textContent = chart.hidden ? emptyText : '';
-    if (chart.hidden) { chart.replaceChildren(); return; }
-    chart.style.setProperty('--chart-days', history.length);
-    const max = Math.max(1, ...history.map(day => day.amount ?? 0));
-    chart.innerHTML = history.map(({date,amount}, index) => {
-      const day = index + 1;
-      const tick = day === 1 || day % 5 === 0;
-      const label = `${Number(date.slice(5,7))}/${Number(date.slice(8,10))}`;
-      const value = qoder ? creditFmt(amount) : exactTokens(amount) || '未知';
-      const height = amount > 0 ? Math.round(amount / max * 100) : 0;
-      const marker = amount === null ? 'day-unknown' : amount === 0 ? 'day-zero' : '';
-      return `<li class="${marker}" title="${date} · ${value}" aria-label="${date} · ${value}">
-        <span class="chart-track" aria-hidden="true"><i style="--bar-height:${height}%"></i></span>
-        <span aria-hidden="true">${tick ? label : ''}</span></li>`;
-    }).join('');
-  }
-  const fmtMin = m => m == null ? '未知' : `${Math.floor(Math.round(m) / 60)}h ${String(Math.round(m) % 60).padStart(2, '0')}m`;
-  const fmtHr  = h => h == null ? '未知' : `${Math.floor(Math.round(h) / 24)}d ${String(Math.round(h) % 24).padStart(2, '0')}h`;
-  function getLifeClass(a) {
-    if (a.id === 'qoder') return a.creditQuota || a.todayCredits != null || a.sevenDayCredits != null || a.activity !== 'unknown' ? 'local' : 'unknown';
-    if (a.weeklyRemainingPct === 0) return 'collapsed';
-    if (a.fiveHourRemainingPct === 0) return 'dormant';
-    if (a.weeklyRemainingPct === null && a.fiveHourRemainingPct === null) return (a.todayTotalTokens !== null || a.weeklyTotalTokens !== null) ? 'local' : 'unknown';
-    return 'active';
-  }
-  function getLifeLabel(a) {
-    const c = getLifeClass(a);
-    if (a.id === 'qoder') {
-      const activity = ({working:'Working',idle:'Idle',waiting:'Waiting'})[a.activity] || 'Unknown';
-      return a.creditQuota?.quotaExceeded === true ? activity + ' · 积分耗尽' : activity;
-    }
-    if (c === 'local') return ({working:'Working',idle:'Idle',waiting:'Waiting'})[a.activity] || 'Token · 本地监控';
-    if (c === 'unknown') return 'Unknown · 待同步';
-    if (c === 'collapsed') return 'Collapsed · 引力坍缩';
-    if (c === 'dormant') return 'Dormant · 5h休眠';
-    return ({ idle:'Idle', working:'Working', waiting:'Waiting', burst:'Burst' })[a.activity] || 'Unknown';
-  }
-
   function formatTagMetrics(a) {
     if (a.id === 'qoder') {
       const remaining = a.creditQuota?.remainingPercent;
@@ -1541,7 +1269,7 @@
     const ids = vis.map(a => a.id).join(',');
     if (host.dataset.slots !== ids) {
       host.dataset.slots = ids;
-      host.innerHTML = vis.map(a => `<button type="button" class="star-tag" data-star="${a.id}" style="--agent-color:${a.dotHex}">
+      host.innerHTML = vis.map(a => `<button type="button" class="star-tag" aria-controls="agentContext" data-star="${a.id}" style="--agent-color:${a.dotHex}">
         <span class="tag-name">${a.shortName}</span>
         <span class="tag-metrics"></span>
         <span class="tag-activity"></span>
@@ -1568,134 +1296,23 @@
     }
   }
 
-  function renderSummaryRows() {
-    const vis = getVisibleAgents();
-    const box = document.getElementById('agentSummaryRows');
-    const card = document.getElementById('agentCard');
-    const detail = document.getElementById('agentDetail');
-    // Cluster redesign: never surface the old left summary / consumption cards.
-    if (card) card.hidden = true;
-    const consumption = document.getElementById('consumptionCard');
-    if (consumption) consumption.hidden = true;
+  function renderAgentUi() {
     renderStarTags();
-    renderQuotaContext();
-    if (!box || !detail) return;
-    const slots = vis.map(a => a.id).join(',');
-    if (box.dataset.slots !== slots) {
-      if (box.contains(detail)) card?.append(detail);
-      box.dataset.slots = slots;
-      box.innerHTML = vis.map(a => `<div class="agent-row" style="--agent-color:${a.dotHex};--agent-tint:${a.dotHex}19">
-          <button type="button" class="agent-line" data-open="${a.id}" aria-controls="agentDetail">
-            <span class="name"><span class="dot"></span>${a.shortName}</span>
-            <strong data-part="1"></strong><strong data-part="2"></strong><strong data-part="3"></strong>
-          </button></div>`).join('');
-    }
-    if (detail) detail.hidden = true;
+    renderAgentContext();
   }
-
   function focusAgent(id) {
-    if (!config.showDetails || !getVisibleAgents().some(a=>a.id===id)) return;
+    if (!config.showDetails || !getVisibleAgents().some(a => a.id === id)) return;
     if (config.focusedId === id) { clearFocus(); return; }
     config.focusedId = id;
     config.hoverPart = 0;
-    renderSummaryRows();
-    document.getElementById('agentDetail').scrollTop = 0;
-    updateAgentDetail();
-    renderConsumptionHistory(null, location.protocol === 'file:' ? '连接本机后台后查看趋势' : '正在读取日统计…');
-    window.dispatchEvent(new CustomEvent('stellar-consumption-selection', {detail:id}));
+    renderAgentUi();
   }
-  function clearFocus() {
-    const selected = config.focusedId !== null;
-    config.focusedId = null; config.hoverPart = 0;
-    renderSummaryRows();
-    if (selected) window.dispatchEvent(new CustomEvent('stellar-consumption-selection', {detail:null}));
-  }
-  function updateAgentDetail() {
-    if (!config.focusedId) return;
-    const a = agentById(config.focusedId);
-    const detail = document.getElementById('agentDetail');
-    detail.style.setProperty('--agent-color', a.dotHex);
-
-    detail.setAttribute('aria-label', `${a.name} 详情`);
-    document.getElementById('consumptionCard').style.setProperty('--agent-color', a.dotHex);
-    document.getElementById('consumptionAgent').textContent = a.name;
-    showTokenValue('pWeekTokens', a.weeklyTotalTokens);
-    showTokenValue('tokenYesterday', a.yesterdayTokens);
-    showTokenValue('tokenMonth', a.monthToDateTokens);
-    showTokenValue('tokenYear', a.yearToDateTokens);
-    const notes = [];
-    const qoder = a.id === 'qoder';
-    document.getElementById('consumptionTitle').textContent = qoder ? '本机 Credits 消耗' : '本机 Token 消耗';
-    if (qoder) {
-      for (const [id,value] of [['tokenYesterday',a.yesterdayCredits],['tokenMonth',a.monthToDateCredits],['tokenYear',a.yearToDateCredits]]) {
-        const el = document.getElementById(id);
-        el.textContent = creditFmt(value);
-        el.title = value == null ? '未知' : '本机可计费积分 · ' + creditFmt(value);
-        el.classList.toggle('metric-unknown', value == null);
-      }
-    }
-    const detailGrid = document.getElementById('agentDetailGrid');
-    detailGrid.querySelector('[data-part="4"] dt').textContent = qoder ? '本机近7日积分' : '本机近7日 Token';
-    detailGrid.querySelector('[data-part="5"]').hidden = qoder;
-    detailGrid.querySelector('[data-part="6"]').hidden = qoder;
-    detailGrid.querySelectorAll('[data-qoder-only]').forEach(el=>el.hidden=!qoder);
-    if (qoder) {
-      const quota = a.creditQuota ?? a.historicalCreditQuota;
-      const pool = b => !b ? '未知' : creditFmt(b.remaining)+' / '+creditFmt(b.total);
-      document.getElementById('pQoderIncluded').textContent = pool(quota?.included);
-      document.getElementById('pQoderAddOn').textContent = pool(quota?.addOn);
-      document.getElementById('pQoderOrg').textContent = pool(quota?.organization);
-      document.getElementById('pQoderOrg').parentElement.hidden = !quota?.organization;
-      document.getElementById('pQoderExpiry').textContent = quota?.expiresAt ? new Date(quota.expiresAt).toLocaleString() : '未知';
-      document.getElementById('pQoderExpiry').title = '套餐到期时间，非已确认的重置时间';
-      document.getElementById('pQoderIncluded').title = (a.creditQuota ? '' : '历史快照 · ') + '套餐剩余 / 总积分';
-      document.getElementById('pQoderAddOn').title = (a.creditQuota ? '' : '历史快照 · ') + '额外积分包剩余 / 总积分';
-    }
-    if (qoder) {
-      const total = document.getElementById('pWeekTokens');
-      total.textContent = creditFmt(a.sevenDayCredits);
-      total.classList.toggle('metric-unknown', a.sevenDayCredits == null);
-      total.title = '本地日志记录，非账户实扣';
-      notes.push(a.qoderEdition === 'cn' ? '国内版' : '国际版');
-      const failure = {
-        'cli-not-installed':'CLI 未安装',
-        'authorization-required':'CLI 未登录',
-        'authorization-expired':'CLI 登录过期',
-        'cli-version-unsupported':'CLI 版本不兼容',
-        'cli-query-capability-unavailable':'CLI 查询不可用',
-        'cli-query-failed':'CLI 查询失败'
-      }[a.quotaFailure];
-      if (failure) notes.push(failure);
-      if (a.creditQuota) {
-        notes.push((a.quotaSource === 'current-cli' ? 'CLI 实时' : '桌面端快照') + ' · 未绑定');
-        if (a.creditQuota.plan) notes.push(a.creditQuota.plan);
-      } else {
-        notes.push(a.creditQuotaStatus === 'stale' ? '额度已过期' : '额度不可用');
-      }
-      if ((a.todayNonBillableCredits ?? 0) > 0 || (a.sevenDayNonBillableCredits ?? 0) > 0)
-        notes.push('非计费 今 '+creditFmt(a.todayNonBillableCredits)+' · 7日 '+creditFmt(a.sevenDayNonBillableCredits));
-    }
-    if (a.id === 'antigravity') {
-      notes.push('Gemini 模型池');
-      if (a.quotaPlan) notes.push(a.quotaPlan);
-      if (a.historicalQuotaObservedAt) notes.push('历史额度 · ' + new Date(a.historicalQuotaObservedAt).toLocaleString());
-      if (a.quotaSource === 'island-cache') notes.push('AgentIsland 缓存');
-      else if (a.quotaSource === 'headless') notes.push('实时查询快照');
-      else if (a.quotaSource === 'statusline') notes.push('AGY 状态栏快照');
-      else if (a.quotaSource === 'current-cli') notes.push('CLI 当前账户');
-      else notes.push(({'cli-not-installed':'未安装 Antigravity CLI','cli-version-unsupported':'Antigravity CLI 版本过旧','headless-query-failed':'CLI /usage 查询失败','authorization-required':'本地额度接口需授权','no-listener':'未发现 Antigravity 监听服务','endpoint-unavailable':'本地额度接口不可读','ambiguous':'多个额度源，请选择安装路径'})[a.quotaFailure] || '额度暂不可用');
-    }
-    if (a.id === 'claude' && a.weeklyRemainingPct === null && a.fiveHourRemainingPct === null) notes.push('本地 Token 模式 · 订阅额度未接入');
-    document.getElementById('orbitLegend').hidden = a.fiveHourRemainingMin === null && a.weeklyRemainingHours === null;
-    if (a.id !== 'antigravity' && a.quotaAccountVerified === false && (a.weeklyRemainingPct !== null || a.fiveHourRemainingPct !== null)) notes.push('本地实时额度 · 账户未验证');
-    if (a.quotaObservedAt) notes.push('更新于 ' + new Date(a.quotaObservedAt).toLocaleTimeString());
-    if (a.accountRecentSevenTokens !== null && a.accountRecentSevenTokens !== undefined)
-      notes.push('账户近7日已报 ' + fmtTokens(a.accountRecentSevenTokens) + (a.accountLastReportedDate ? ' · ' + a.accountLastReportedDate : ''));
-    document.getElementById('quotaSourceNote').textContent = notes.join(' · ');
-    document.getElementById('quotaSourceNote').title = exactTokens(a.accountRecentSevenTokens);
-    document.getElementById('pState').textContent = getLifeLabel(a);
-    document.getElementById('pFiveHReset').textContent = fmtMin(a.fiveHourRemainingMin);
-    document.getElementById('pWeeklyReset').textContent = fmtHr(a.weeklyRemainingHours);
+  function clearFocus(restoreFocus = false) {
+    const selected = config.focusedId;
+    config.focusedId = null;
+    config.hoverPart = 0;
+    renderAgentUi();
+    if (restoreFocus && selected) document.querySelector(`[data-star="${selected}"]`)?.focus();
   }
 
   const quotaFailures = Object.freeze({
@@ -1710,22 +1327,23 @@
     'statusline-no-quota':'Claude Statusline 没有订阅额度', 'statusline-stale':'Claude Statusline 已过期',
     'statusline-invalid':'Claude Statusline 格式不兼容'
   });
-  function renderQuotaContext() {
-    const panel = document.getElementById('quotaContext');
+  function renderAgentContext() {
+    const panel = document.getElementById('agentContext');
     const a = agentById(config.focusedId);
-    panel.hidden = !a || !['antigravity','claude'].includes(a.id);
+    panel.hidden = !a;
     if (panel.hidden) return;
     const isLive = document.body.dataset.live === 'true';
-    panel.querySelector('h2').textContent = a.shortName + ' 额度';
-    panel.querySelector('[data-quota-refresh]').hidden = a.id !== 'antigravity' || !!document.body.dataset.manual;
-    const status = panel.querySelector('[data-quota-refresh-status]');
-    status.hidden = a.id !== 'antigravity' || !!document.body.dataset.manual;
+    const refresh = a.id === 'antigravity' && document.body.dataset.manual !== 'true';
+    panel.style.setProperty('--agent-color', a.dotHex);
+    panel.querySelector('h2').textContent = a.name;
+    panel.querySelector('[data-quota-actions]').hidden = !refresh;
     const current = panel.querySelector('[data-quota-current]');
     current.textContent = formatTagMetrics(a);
+    panel.querySelector('[data-local-usage]').textContent = a.id === 'qoder' ? '' : `本机今日 Token · ${fmtTokens(a.todayTotalTokens)}`;
     const labels = [];
     if (isLive) {
       if (a.quotaObservedAt) labels.push('最近观测 ' + new Date(a.quotaObservedAt).toLocaleString());
-      if (a.quotaSource) labels.push(({ headless:'实时查询快照', 'current-cli':'CLI', statusline:'Statusline', 'island-cache':'AgentIsland 缓存' })[a.quotaSource] || '本机快照');
+      if (a.quotaSource) labels.push(({ headless:'实时查询快照', 'current-cli':'CLI', statusline:'Statusline', 'island-cache':'AgentIsland 缓存', 'desktop-global':'桌面端快照', 'desktop-cn':'桌面端快照' })[a.quotaSource] || '本机快照');
       if (a.quotaAccountVerified === false && a.quotaSource) labels.push('账户未验证');
       if (a.quotaFailure) labels.push(quotaFailures[a.quotaFailure] || '额度查询失败');
       for (const [label, live, historical, at] of [
@@ -1741,7 +1359,7 @@
 
   function refreshAgentSlots() {
     if (config.focusedId && !getVisibleAgents().some(a => a.id === config.focusedId)) clearFocus();
-    renderSummaryRows();
+    renderAgentUi();
   }
   function setAgentSlot(index,id) {
     config.agentSlots = window.STELLAR_TELEMETRY.changeAgentSlot(config.agentSlots,index,id);
@@ -1802,6 +1420,7 @@
     }
   }
   function setDrawer(open) {
+    if (open && config.focusedId) clearFocus();
     if (open && managedWallpaper) {
       prepareEngineControls();
       syncConfigUI();
@@ -1822,7 +1441,6 @@
     byId('vSpeed').textContent = config.animSpeed.toFixed(2)+'x';
     byId('cFps').value = Math.round(config.fpsLimit);
     byId('vFps').textContent = Math.round(config.fpsLimit)+' FPS';
-    byId('cSummary').checked = config.showSummary;
     byId('cDetails').checked = config.showDetails;
     engineSlotMenus.forEach(menu => menu.sync());
     byId('vMouseMode').textContent = {attract:'吸引',repel:'排斥',off:'关闭'}[config.mouseMode];
@@ -1835,8 +1453,7 @@
       b.classList.toggle('active',on); b.setAttribute('aria-pressed',String(on));
     });
   }
-  function setSummary(flag) { config.showSummary=flag; renderSummaryRows(); }
-  function setDetails(flag) { config.showDetails=flag; if(!flag) clearFocus(); else renderSummaryRows(); }
+  function setDetails(flag) { config.showDetails=flag; if(!flag) clearFocus(); else renderAgentUi(); }
   function resetCamera() {
     config.targetRotX = .2;
     config.targetRotY = 0;
@@ -1849,7 +1466,7 @@
     agentSlots:[...config.agentSlots], starScale:config.starScale, offsetY:config.offsetY,
     particleDensity:config.particleDensity, animSpeed:config.animSpeed, mouseMode:config.mouseMode,
     quality:config.quality, fpsLimit:config.fpsLimit, showIcons:config.showIcons,
-    showSummary:config.showSummary, showDetails:config.showDetails
+    showDetails:config.showDetails
   });
   const storageKey='stellar.visual.v3';
   function saveVisual() {
@@ -1870,7 +1487,6 @@
     setQuality(oneOf(v.quality,['low','high','ultra'],d.quality));
     config.fpsLimit=finite(v.fpsLimit,d.fpsLimit,1,60);
     config.showIcons=typeof v.showIcons==='boolean'?v.showIcons:d.showIcons;
-    setSummary(typeof v.showSummary==='boolean'?v.showSummary:d.showSummary);
     setDetails(typeof v.showDetails==='boolean'?v.showDetails:d.showDetails);
     syncConfigUI();
   }
@@ -1899,38 +1515,22 @@
   document.querySelectorAll('#mouseSeg [data-val]').forEach(b=>b.addEventListener('click',()=>updateVisual(()=>{config.mouseMode=b.dataset.val;})));
   document.querySelectorAll('#qualSeg [data-val]').forEach(b=>b.addEventListener('click',()=>updateVisual(()=>setQuality(b.dataset.val))));
   document.querySelectorAll('#iconSeg [data-val]').forEach(b=>b.addEventListener('click',()=>updateVisual(()=>{config.showIcons=b.dataset.val==='1'; document.body.dataset.showIcons=config.showIcons?'true':'false';})));
-  byId('cSummary').addEventListener('change',e=>updateVisual(()=>setSummary(e.target.checked)));
   byId('cDetails').addEventListener('change',e=>updateVisual(()=>setDetails(e.target.checked)));
   byId('btnResetCam').addEventListener('click',resetCamera);
   byId('btnResetSettings').addEventListener('click',()=>{applyVisual(visualDefaults); resetCamera();saveVisual();});
-  byId('agentDetailClose').addEventListener('click', () => {
-    const selected = document.querySelector('#agentSummaryRows .focused');
-    clearFocus();
-    if (config.showSummary) selected?.focus();
-  });
-  byId('agentSummaryRows').addEventListener('click', e => {
-    const row = e.target.closest('[data-open]');
-    if (row && !row.disabled) focusAgent(row.dataset.open);
-  });
-  byId('agentCard').addEventListener('pointerover', e => {
-    const metric = e.target.closest('[data-part]');
-    const row = metric?.closest('[data-open]');
-    config.hoverPart = metric && (!row || row.dataset.open === config.focusedId) ? Number(metric.dataset.part) : 0;
-  });
-  byId('agentCard').addEventListener('pointerleave', () => { config.hoverPart = 0; });
   const starTags = document.getElementById('starTags');
   starTags.addEventListener('click', event => {
     const star = event.target.closest('[data-star]');
-    if (star) focusAgent(star.dataset.star);
+    if (!star || star.disabled) return;
+    focusAgent(star.dataset.star);
+    if (event.detail === 0 && config.focusedId) byId('agentContextClose').focus();
   });
-  document.getElementById('quotaContextClose').addEventListener('click', () => {
-    const selected = config.focusedId;
-    clearFocus();
-    starTags.querySelector(`[data-star="${selected}"]`)?.focus();
-  });
-  window.addEventListener('keydown',e=>{
-    if (e.repeat || e.ctrlKey || e.altKey || e.metaKey || ['INPUT','TEXTAREA','SELECT'].includes(e.target?.tagName)) return;
-    if(e.key==='Escape') { engineSlotMenus.forEach(menu => menu.close()); clearFocus(); }
+  byId('agentContextClose').addEventListener('click', () => clearFocus(true));
+  window.addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
+    if (['INPUT','TEXTAREA','SELECT'].includes(e.target?.tagName)) return;
+    engineSlotMenus.forEach(menu => menu.close());
+    clearFocus(byId('agentContext').contains(document.activeElement));
   });
   syncConfigUI();
   
@@ -2028,7 +1628,6 @@
   canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); config.paused = true; });
   canvas.addEventListener('webglcontextrestored', () => location.reload());
 
-  renderSummaryRows();
   refreshAgentSlots();
   setInterval(() => {
     const now = Date.now();
@@ -2058,7 +1657,7 @@
       a.fiveHourRemainingMin = a.fiveHourResetsAt ? (Date.parse(a.fiveHourResetsAt)-now)/60000 : null;
       a.weeklyRemainingHours = a.weeklyResetsAt ? (Date.parse(a.weeklyResetsAt)-now)/3600000 : null;
     }
-    renderSummaryRows(); updateAgentDetail(); publishFollowData();
+    renderAgentUi(); publishFollowData();
   }, 1000);
 
   // =========================================================================
@@ -2220,60 +1819,24 @@
     const bPal = nVis >= 3
       ? (visible[2]?.palette.mid ?? visible[2]?.palette.outer ?? quietNebula)
       : [ (lPal[0]+rPal[0])*0.5, (lPal[1]+rPal[1])*0.5, (lPal[2]+rPal[2])*0.5 ];
-    // Wallpaper dust: multi-agent cluster keeps a soft tint; single-agent quasar wants deep black.
-    const nebMul = nVis === 1 ? 0.10 : 0.55;
-    const nebBotMul = nVis === 1 ? 0.06 : 0.48;
+    const nebMul = 0.55, nebBotMul = 0.48;
     gl.uniform3f(uBg.uNebLeft, lPal[0] * nebMul, lPal[1] * nebMul, lPal[2] * nebMul);
     gl.uniform3f(uBg.uNebRight, rPal[0] * nebMul, rPal[1] * nebMul, rPal[2] * nebMul);
     gl.uniform3f(uBg.uNebBottom, bPal[0] * nebBotMul, bPal[1] * nebBotMul, bPal[2] * nebBotMul);
-    const clusterEnergy = nVis === 1
-      ? 0.18
-      : (nVis
-        ? visible.reduce((sum, a) => sum + Math.max(a.curWeekly || 0, 0.12) * (0.65 + 0.35 * (a.curFiveH || 0)), 0) / nVis
-        : 0.35);
+    const clusterEnergy = nVis
+      ? visible.reduce((sum, a) => sum + Math.max(a.curWeekly || 0, 0.12) * (0.65 + 0.35 * (a.curFiveH || 0)), 0) / nVis
+      : 0.35;
     gl.uniform1f(uBg.uClusterEnergy, clusterEnergy);
     gl.uniform1f(uBg.uPreDither, useHalfFloatFBO ? 0.0 : 1.0);
-    gl.uniform1f(uBg.uDeepSpace, nVis === 1 ? 1.0 : 0.0);
     gl.bindVertexArray(emptyVao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
-    // PASS 1B: single visible agent → one quasar; 2+ agents keep the star path.
+    // PASS 1B: every visible agent uses the same star path.
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE);
     let maxIgnite = 0;
 
-    if (nVis === 1) {
-      const a = visible[0];
-      const sScale = baseScale * a.curScaleBoost;
-      const highlighted = hoveredAgentId === a.id && config.showDetails && !config.isDragging;
-      const dim = (a.curDim ?? 1.0) * (a.curActivityDim ?? 1.0) * (highlighted ? 1.12 : 1);
-      const igniteNorm  = a.igniteTimer >= 0 ? Math.min(1, a.igniteTimer / 2.2) : 0;
-      const rebirthNorm = a.rebirthTimer >= 0 ? Math.min(1, a.rebirthTimer / 3.2) : 0;
-      maxIgnite = Math.max(maxIgnite, igniteNorm > 0 ? Math.sin(igniteNorm * 3.14) : 0);
-      const tStar = simTime + a.phaseOffset;
-
-      gl.useProgram(progQuasar);
-      gl.uniform2f(uQuasar.uRes, fboScene.w, fboScene.h);
-      gl.uniform1f(uQuasar.uTime, tStar);
-      gl.uniform1f(uQuasar.uWeekly, a.curWeekly);
-      gl.uniform1f(uQuasar.uFiveH, a.curFiveH);
-      gl.uniform1f(uQuasar.uTokens, a.curTokens);
-      gl.uniform1f(uQuasar.uRate, a.curRate);
-      gl.uniform1f(uQuasar.uFlowSpeed, a.curFlowSpeed * config.volumeFlow);
-      gl.uniform1f(uQuasar.uUnknown, a.curUnknown);
-      gl.uniform1f(uQuasar.uDimFactor, dim);
-      gl.uniform1f(uQuasar.uIgnite, igniteNorm);
-      gl.uniform1f(uQuasar.uRebirth, rebirthNorm);
-      gl.uniform1f(uQuasar.uScale, sScale);
-      gl.uniform3fv(uQuasar.uColCore, a.palette.core);
-      gl.uniform3fv(uQuasar.uColMid, a.palette.mid);
-      gl.uniform3fv(uQuasar.uColOut, a.palette.outer);
-      gl.bindVertexArray(emptyVao);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
-    }
-
     for (const a of visible) {
-      if (nVis === 1) break;
       const sScale = baseScale * a.curScaleBoost;
       const rotX = clampPitch(config.rotX + a.localRotX);
       const stageYaw = window.STELLAR_EVENTS?.stageViewYaw(config.stageAngle) || 0;
@@ -2398,7 +1961,7 @@
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, fboBloomA.tex);
     gl.uniform1i(uComp.uBloom, 1);
-    gl.uniform1f(uComp.uBloomStrength, (nVis === 1 ? 0.14 : 0.40) + 0.18 * maxIgnite);
+    gl.uniform1f(uComp.uBloomStrength, 0.40 + 0.18 * maxIgnite);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 

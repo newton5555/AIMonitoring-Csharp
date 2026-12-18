@@ -215,7 +215,10 @@
 
     let state = stateFromSnapshot(bridge.getFollowSnapshot());
     function setOpen(open) {
-      if (open && state.mode === 'follow') syncFollow(bridge.getFollowSnapshot());
+      if (open) {
+        bridge.dismissAgentDetails();
+        if (state.mode === 'follow') syncFollow(bridge.getFollowSnapshot());
+      }
       panel.classList.toggle('open', open);
       document.body.classList.toggle('data-panel-open', open);
       toggle.setAttribute('aria-expanded', String(open));

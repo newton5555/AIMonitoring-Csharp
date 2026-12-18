@@ -18,11 +18,6 @@
     "type": "label",
     "value": "显示"
   },
-  "showsummary": {
-    "type": "checkbox",
-    "value": false,
-    "text": "显示监控摘要"
-  },
   "showicons": {
     "type": "checkbox",
     "value": false,

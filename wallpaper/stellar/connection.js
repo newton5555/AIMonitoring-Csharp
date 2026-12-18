@@ -28,7 +28,7 @@
   const managed = () => window.STELLAR_BRIDGE?.isManagedWallpaper() === true;
   const enabled = () => document.body.dataset.autoConnect === 'true';
   const onHostPage = location.origin === 'http://127.0.0.1:18765' && location.pathname.startsWith('/wallpaper/');
-  const rows = document.getElementById('quotaContext');
+  const quotaActions = document.querySelector('[data-quota-actions]');
   const refreshStatus = document.querySelector('[data-quota-refresh-status]');
   const quotaMessages = new Map([
     ['pending', '正在向 Antigravity 查询额度…'],
@@ -53,7 +53,7 @@
   function showQuotaAttempt(attempt) {
     if (shownAttempt?.status === 'pending' && !refreshPending()) {
       refreshStatus.textContent = '未收到刷新结果，可重新查询';
-      rows.removeAttribute('aria-busy');
+      quotaActions.removeAttribute('aria-busy');
     }
     const startedAt = Date.parse(attempt?.startedAt);
     const message = quotaMessages.get(attempt?.status);
@@ -63,20 +63,20 @@
     if (shownAttempt?.startedAt === startedAt && shownAttempt.status !== 'pending' && attempt.status === 'pending') return true;
     shownAttempt = { startedAt, status:attempt.status };
     refreshStatus.textContent = message;
-    if (attempt.status === 'pending') rows.setAttribute('aria-busy', 'true');
-    else rows.removeAttribute('aria-busy');
+    if (attempt.status === 'pending') quotaActions.setAttribute('aria-busy', 'true');
+    else quotaActions.removeAttribute('aria-busy');
     return true;
   }
 
-  rows.addEventListener('click', async event => {
-    if (!event.target.closest('[data-quota-refresh]') || submittingRefresh || refreshPending()) return;
+  quotaActions.addEventListener('click', async event => {
+    if (quotaActions.hidden || !event.target.closest('[data-quota-refresh]') || submittingRefresh || refreshPending()) return;
     if (!onHostPage || !enabled()) {
       refreshStatus.textContent = '连接本机后台后可刷新额度';
       return;
     }
     submittingRefresh = true;
     const previousAttempt = shownAttempt;
-    rows.setAttribute('aria-busy', 'true');
+    quotaActions.setAttribute('aria-busy', 'true');
     refreshStatus.textContent = '正在向 Antigravity 查询额度…';
     const abort = new AbortController();
     const timer = setTimeout(() => abort.abort(), 4000);
@@ -96,7 +96,7 @@
     }
     finally {
       clearTimeout(timer);
-      if (!refreshPending()) rows.removeAttribute('aria-busy');
+      if (!refreshPending()) quotaActions.removeAttribute('aria-busy');
       submittingRefresh = false;
     }
   });
@@ -141,33 +141,6 @@
   }
   // Host page: show labeled fake data until a real telemetry snapshot arrives.
   window.STELLAR_BRIDGE?.startOfflineDemo();
-  let historySelection;
-  let qoderEdition;
-  async function readConsumptionHistory() {
-    const selection = historySelection;
-    if (!enabled() || !selection || selection.abort || Date.now() - selection.lastReadAt < 30000) return;
-    const abort = new AbortController();
-    selection.abort = abort;
-    selection.lastReadAt = Date.now();
-    const timer = setTimeout(() => abort.abort(), 4000);
-    let days = null;
-    try {
-      const response = await fetch('/wallpaper/consumption/recent/' + selection.provider, {credentials:'same-origin', cache:'no-store',
-        headers:{'X-Stellar-Client':'1'}, signal:abort.signal});
-      if (response.ok) days = await response.json();
-    } catch {
-      // The next eligible telemetry poll can fetch again.
-    } finally {
-      clearTimeout(timer);
-      selection.abort = null;
-    }
-    if (selection === historySelection && enabled()) window.STELLAR_BRIDGE?.applyConsumptionHistory(selection.provider, days);
-  }
-  window.addEventListener('stellar-consumption-selection', ({detail:provider}) => {
-    historySelection?.abort?.abort();
-    historySelection = ['codex','claude','antigravity','qoder'].includes(provider) ? {provider,lastReadAt:-Infinity,abort:null} : null;
-    readConsumptionHistory();
-  });
   let reportPoll = () => {};
   if (location.hash === '#input-debug') {
     const panel = document.createElement('output');
@@ -256,20 +229,11 @@
       }
       const frame = await response.json();
       if (!enabled()) { window.STELLAR_BRIDGE?.disconnect(); return; }
-      const edition = frame.agents?.find(a=>a.provider==='qoder')?.qoderEdition ?? 'global';
-      if (qoderEdition !== edition) {
-        qoderEdition = edition;
-        if (historySelection?.provider === 'qoder') {
-          historySelection.abort?.abort();
-          historySelection = {provider:'qoder',lastReadAt:-Infinity,abort:null};
-        }
-      }
       window.STELLAR_BRIDGE?.applyMonitoringFrame(frame);
       const age = Date.now() - Date.parse(frame.generatedAt);
       const fresh = frame.protocolVersion === 1 && age >= -30000 && age <= window.STELLAR_SETTINGS.maxFrameAgeMs;
       if (fresh) {
         showQuotaAttempt(frame.antigravityRefresh);
-        readConsumptionHistory();
       }
       status(fresh
         ? '在线 · 数据更新于 ' + new Date(frame.generatedAt).toLocaleTimeString()
@@ -290,7 +254,7 @@
         if (shownAttempt.status === 'pending') refreshStatus.textContent = '尚未收到查询结果，可手动重试';
         else refreshStatus.textContent = '';
         shownAttempt = undefined;
-        rows.removeAttribute('aria-busy');
+        quotaActions.removeAttribute('aria-busy');
       }
       setTimeout(poll, delay);
     }

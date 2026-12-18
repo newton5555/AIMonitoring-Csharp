@@ -37,7 +37,7 @@ STELLAR Host reads local Antigravity usage and passive quota sources. It can dis
 
 Quota sources are the existing statusline capture and recent AgentIsland cache (`antigravityStatuslinePath` and `antigravityIslandCachePath`). Expired or missing quota is shown as unknown. Local Token totals are independent of subscription quotas.
 
-The refresh button at the bottom of the expanded Antigravity details checks provider connectivity and runs the CLI's read-only `/usage` query once. The Host returns an acknowledgement immediately. Browser and Wallpaper Engine then read the same result and quota snapshot from telemetry, even if the page that started the query closes. Clicks during a query or within 30 seconds of its start reuse that attempt. There is no automatic retry. An expired CLI login may cause Antigravity to open its sign-in page after a manual click. If a query fails, the most recent valid data remains available until it expires.
+The refresh button in the Antigravity details card checks provider connectivity and runs the CLI's read-only `/usage` query once. The Host returns an acknowledgement immediately. Browser and Wallpaper Engine then read the same result and quota snapshot from telemetry, even if the page that started the query closes. Clicks during a query or within 30 seconds of its start reuse that attempt. There is no automatic retry. An expired CLI login may cause Antigravity to open its sign-in page after a manual click. If a query fails, the most recent valid data remains available until it expires.
 
 ### Enable AGY statusline capture
 
@@ -45,8 +45,10 @@ If no fresh AgentIsland cache is available, run `tools/Install-AgyStatusline.ps1
 
 ## Settings ownership
 
+Single and multiple slots use the same star renderer and Agent details card. The data panel is separate and can preview values without changing the Host.
+
 Wallpaper Engine owns the persistent per-wallpaper user properties. The tray's Show/Hide Wallpaper Settings command toggles an ephemeral service-wide flag, read by connected authorized wallpapers. The drawer applies visual changes to the current wallpaper instance. The visibility flag resets to hidden on Host restart. Ordinary browser preview uses independent local visual preferences. Disabling the Wallpaper Engine local connection stops telemetry and temporary UI-state polling. The package uses a six-second animated `preview.gif` recorded from the wallpaper.
 
-Qoder international monitoring uses the Host's agents.qoderHome setting or legacy automatic discovery. Its independent native CLI, when already logged in, supplies a read-only quota query every five minutes; recent desktop logs are the fallback. Login/renewal is always manual. Local billable Credits are not Token estimates or authoritative subscription deductions. The fourth slot defaults to hidden; select Qoder manually. The four-star wave, five-star ellipse and six-star ring layouts share the existing renderer. Focused Qoder shows Credits including a 15-day trend. Weekly and 5h quotas are not applicable; missing or expired quota remains unknown for live energy. See [Qoder monitoring](../../docs/QODER_MONITORING.md).
+Qoder international monitoring uses the Host's agents.qoderHome setting or legacy automatic discovery. Its independent native CLI, when already logged in, supplies a read-only quota query every five minutes; recent desktop logs are the fallback. Login/renewal is always manual. Local billable Credits are not Token estimates or authoritative subscription deductions. The fourth slot defaults to hidden; select Qoder manually. The four-star wave, five-star ellipse and six-star ring layouts share the existing renderer. Focused Qoder shows the remaining percentage and today’s recorded Credits. Weekly and 5h quotas are not applicable; missing or expired quota remains unknown for live energy. See [Qoder monitoring](../../docs/QODER_MONITORING.md).
 
 The Qoder emblem uses a transparent mark derived from the official Qoder dark-theme image in the desktop installation. The third-party mark retains its original colors and ownership; verify redistribution permission before public release.

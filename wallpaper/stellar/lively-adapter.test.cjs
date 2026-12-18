@@ -50,7 +50,7 @@ test('bare localhost is not a Lively virtual host', () => {
 
 test('adapter is a no-op when Lively property callbacks have no WE listener', () => {
   const x = load({listener:false});
-  assert.doesNotThrow(() => x.context.livelyPropertyListener('showsummary', true));
+  assert.doesNotThrow(() => x.context.livelyPropertyListener('showdetails', false));
   assert.doesNotThrow(() => x.context.livelyWallpaperPlaybackChanged({IsPaused:true}));
   assert.deepEqual(x.applied, []);
   assert.deepEqual(x.paused, []);
@@ -65,7 +65,7 @@ test('Lively Customise values map onto Wallpaper Engine property listeners', () 
   x.context.livelyPropertyListener('starscale', 100);
   x.context.livelyPropertyListener('offsety', -20);
   x.context.livelyPropertyListener('fps', 45);
-  x.context.livelyPropertyListener('showsummary', true);
+  x.context.livelyPropertyListener('showdetails', false);
   const clone = value => JSON.parse(JSON.stringify(value));
   assert.deepEqual(clone(x.applied), [
     {slot1:{value:'claude'}},
@@ -73,7 +73,7 @@ test('Lively Customise values map onto Wallpaper Engine property listeners', () 
     {quality:{value:'low'}},
     {starscale:{value:1}},
     {offsety:{value:-0.2}},
-    {showsummary:{value:true}}
+    {showdetails:{value:false}}
   ]);
   assert.deepEqual(clone(x.general), [{fps:{value:45}}]);
   x.context.livelyWallpaperPlaybackChanged('{"IsPaused":true}');
