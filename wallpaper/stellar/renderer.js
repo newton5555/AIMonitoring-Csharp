@@ -61,7 +61,7 @@
       activity: cfg.activity,
       posX: 0, posY: 0, curPosX: 0, curPosY: 0,
       localRotX: 0, localRotY: 0, targetLocalRotX: 0, targetLocalRotY: 0,
-      curScaleBoost: 1.0, curDim: 1.0,
+      curDim: 1.0,
       curWeekly: (cfg.weekly ?? 62) / 100,
       curFiveH: (cfg.fiveH ?? 45) / 100,
       curTokens: Math.min(1, (cfg.tokens ?? 200000) / 765000),
@@ -138,6 +138,9 @@
     isDragging: false, dragStartX: 0, dragStartY: 0, dragMoved: false
   };
 
+  let lastFocusSlotOrder = '';
+  const leavingStars = new Map();
+  const layoutMotionSeconds = 0.31;
   function getVisibleAgents() {
     return config.agentSlots.map(agentById).filter(Boolean);
   }
@@ -599,6 +602,7 @@
   uniform int uHoverPart;
   uniform float uHoverAmt;
   uniform float uPrismatic;
+  uniform float uClusterOptics;
   uniform float uIgnite;
   uniform float uRebirth;
   uniform vec2 uRot;
@@ -725,7 +729,10 @@
 
     float lumScale = (mix(0.24, 1.0, alive) * lum + rebirthPulse + ignitePulse) * uDimFactor;
     float coreBoost = (uHoverPart == 1) ? (1.0 + 0.55 * uHoverAmt) : (uHoverPart >= 3 ? (1.0 - 0.18 * uHoverAmt) : 1.0);
-    emit = (cHeart * heart * 0.72 * coreBoost + cVeins * veins * 0.78 * coreBoost + cCorona * corona * 0.52
+    // Keep colored filaments distinct when soft volumes from multiple stars overlap.
+    float heartGain = mix(0.72, 0.62, uClusterOptics);
+    float coronaGain = mix(0.52, 0.43, uClusterOptics);
+    emit = (cHeart * heart * heartGain * coreBoost + cVeins * veins * 0.78 * coreBoost + cCorona * corona * coronaGain
           + cCorona * veil * 0.48 + mix(cMid, cCore, 0.4) * polar * 0.55) * lumScale;
   }
 
@@ -791,7 +798,7 @@
 
     float edgeMask = smoothstep(0.50, 0.10, distCenter); edgeMask *= edgeMask;
     float angGlow = gyroid(vec3(uv * 3.5, uTime * 0.08)) * 0.12 + 0.88;
-    col += mix(uColOut, uColMid, 0.28) * exp(-distCenter * 7.5) * (0.020 + 0.040 * uFiveH) * (0.3 + 0.7 * uWeekly) * angGlow * edgeMask * uDimFactor;
+    col += mix(uColOut, uColMid, 0.28) * exp(-distCenter * 7.5) * (0.020 + 0.040 * uFiveH) * (0.3 + 0.7 * uWeekly) * angGlow * edgeMask * uDimFactor * mix(1.0, 0.72, uClusterOptics);
 
     for (int s = 0; s < 2; s++) {
       float orbR = (s == 0) ? (radius * 1.85 + 0.06) : (radius * 2.45 + 0.10);
@@ -1074,7 +1081,7 @@
 
   const getU = (p, ns) => Object.fromEntries(ns.map(n => [n, gl.getUniformLocation(p, n)]));
   const uBg = getU(progBg, ['uRes','uTime','uNebLeft','uNebRight','uNebBottom','uClusterEnergy','uPreDither']);
-  const uStar = getU(progStar, ['uRes','uTime','uStarOffset','uStarScale','uDimFactor','uWeekly','uFiveH','uTokens','uRate','uFlowSpeed','uUnknown','uFiveHProg','uWeeklyProg','uFiveHKnown','uWeeklyKnown','uHoverPart','uHoverAmt','uPrismatic','uIgnite','uRebirth','uRot','uMouse','uMouseActive','uMouseSign','uColCore','uColMid','uColOut','uSteps']);
+  const uStar = getU(progStar, ['uRes','uTime','uStarOffset','uStarScale','uDimFactor','uWeekly','uFiveH','uTokens','uRate','uFlowSpeed','uUnknown','uFiveHProg','uWeeklyProg','uFiveHKnown','uWeeklyKnown','uHoverPart','uHoverAmt','uPrismatic','uClusterOptics','uIgnite','uRebirth','uRot','uMouse','uMouseActive','uMouseSign','uColCore','uColMid','uColOut','uSteps']);
   const uRib = getU(progRib, ['uRes','uTime','uStarOffset','uStarScale','uDimFactor','uWeekly','uFiveH','uFlowSpeed','uUnknown','uHoverPart','uHoverAmt','uIgnite','uRebirth','uRot','uMouse','uMouseActive','uMouseSign','uColCore','uColMid','uColOut']);
   const uPart = getU(progPart, ['uRes','uTime','uStarOffset','uStarScale','uDimFactor','uWeekly','uFiveH','uTokens','uWeekTokens','uRate','uFlowSpeed','uUnknown','uHoverPart','uHoverAmt','uDailyDissipate','uRot','uMouse','uMouseActive','uMouseSign','uDpr','uColCore','uColMid','uColOut']);
   const uBright = getU(progBright, ['uTex']), uBlur = getU(progBlur, ['uTex','uDir']), uComp = getU(progComp, ['uScene','uBloom','uBloomStrength']);
@@ -1358,9 +1365,64 @@
   }
 
   function refreshAgentSlots() {
-    if (config.focusedId && !getVisibleAgents().some(a => a.id === config.focusedId)) clearFocus();
+    const visible = getVisibleAgents();
+    const order = visible.map(a => a.id);
+    const ordered = order.join(',');
+    if (ordered !== lastFocusSlotOrder) {
+      const prev = lastFocusSlotOrder.split(',').filter(Boolean);
+      if (reducedMotion.matches) leavingStars.clear();
+      else for (const id of prev) {
+        const a = agentById(id);
+        if (!order.includes(id) && a.layoutScale != null && (a.layoutAlpha ?? 1) > 0) {
+          leavingStars.set(id, {a, scale:a.layoutScale, alpha:a.layoutAlpha ?? 1});
+        }
+      }
+      for (const a of visible) {
+        if (prev.includes(a.id)) continue;
+        const returning = leavingStars.get(a.id);
+        a.layoutAlpha = reducedMotion.matches ? 1 : (returning?.alpha ?? 0);
+        a.layoutNew = !returning;
+        leavingStars.delete(a.id);
+      }
+      const active = document.activeElement;
+      const previousStar = active?.dataset.star;
+      const focusInsideCard = document.getElementById('agentContext')?.contains(active);
+      const previousFocus = config.focusedId;
+      if (previousFocus) clearFocus();
+      lastFocusSlotOrder = ordered;
+      if (focusInsideCard || previousStar) {
+        renderAgentUi();
+        const preferred = previousStar ?? previousFocus;
+        const next = order.includes(preferred) ? preferred : order[0];
+        const nextControl = next ? document.querySelector(`[data-star="${next}"]`) : document.getElementById('dataPanelToggle');
+        nextControl?.focus();
+      }
+    }
     renderAgentUi();
   }
+
+  function advanceLayout(a, x, y, scale, dt) {
+    if (a.layoutTargetX !== x || a.layoutTargetY !== y || a.layoutTargetScale !== scale) {
+      a.layoutFromX = a.curPosX;
+      a.layoutFromY = a.curPosY;
+      a.layoutFromScale = a.layoutScale ?? scale;
+      a.layoutProgress = 0;
+      a.layoutTargetX = x;
+      a.layoutTargetY = y;
+      a.layoutTargetScale = scale;
+    }
+    if (a.layoutNew || reducedMotion.matches) {
+      a.layoutNew = false;
+      a.layoutProgress = 1;
+    }
+    a.layoutProgress = Math.min(1, (a.layoutProgress ?? 1) + dt / layoutMotionSeconds);
+    const blend = 1 - Math.pow(1 - a.layoutProgress, 3);
+    a.curPosX = lerp(a.layoutFromX ?? x, x, blend);
+    a.curPosY = lerp(a.layoutFromY ?? y, y, blend);
+    a.layoutScale = lerp(a.layoutFromScale ?? scale, scale, blend);
+    a.layoutAlpha = reducedMotion.matches ? 1 : Math.min(1, (a.layoutAlpha ?? 1) + dt / layoutMotionSeconds);
+  }
+
   function setAgentSlot(index,id) {
     config.agentSlots = window.STELLAR_TELEMETRY.changeAgentSlot(config.agentSlots,index,id);
     refreshAgentSlots();
@@ -1545,7 +1607,7 @@
       const dx = (mx - a.curPosX) * (aspect > 1 ? aspect * 0.5 : 0.5);
       const dy = (my - a.curPosY) * (aspect > 1 ? 0.5 : 0.5 / aspect);
       const d = Math.hypot(dx, dy);
-      const hitRadius = 0.24 * baseScale * a.curScaleBoost;
+      const hitRadius = 0.24 * (a.layoutScale ?? baseScale);
       if (d < hitRadius && d < bestD) { bestD = d; hit = a; }
     }
     return hit;
@@ -1562,7 +1624,7 @@
         const mx = (event.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
         const my = 1 - (event.clientY / Math.max(1, window.innerHeight)) * 2;
         const visible = getVisibleAgents();
-        const baseScale = config.starScale * (CONSTELLATION_LAYOUTS[visible.length]?.scale ?? 1) * focused.curScaleBoost;
+        const baseScale = focused.layoutScale ?? config.starScale * (CONSTELLATION_LAYOUTS[visible.length]?.scale ?? 1);
         const part = window.STELLAR_EVENTS?.orbitHoverPartFromPointer(
           mx - focused.curPosX, my - focused.curPosY, baseScale,
           focused.curFiveHOrbKnown, focused.curWeeklyOrbKnown) || 0;
@@ -1701,7 +1763,7 @@
 
     const visible = getVisibleAgents();
     const nVis = visible.length;
-    const preset = CONSTELLATION_LAYOUTS[nVis] || CONSTELLATION_LAYOUTS[1];
+    const preset = window.STELLAR_TELEMETRY.fitConstellation(nVis, window.innerWidth / Math.max(1, window.innerHeight));
     const baseScale = config.starScale * preset.scale;
     const mouseSign = (reducedMotion.matches || dragDeformMute || config.mouseMode === 'off') ? 0.0
       : (config.mouseMode === 'attract' ? 1.0 : (config.mouseMode === 'repel' ? -1.0 : 0.0));
@@ -1723,21 +1785,44 @@
     config.stageAngle = reducedMotion.matches ? 0 : lerp(config.stageAngle, config.targetStageAngle, k * 0.85);
     const arcLift = reducedMotion.matches ? 0 : Math.sin(Math.min(1.0, Math.abs(config.stageAngle - config.targetStageAngle) * 4.5) * 3.14159) * 0.07;
 
+    const layoutDt = Math.max(0, Math.min(dtMs / 1000, 0.10));
+    if (reducedMotion.matches) leavingStars.clear();
+    for (const [id, leaving] of leavingStars) {
+      leaving.alpha = Math.max(0, leaving.alpha - layoutDt / layoutMotionSeconds);
+      if (leaving.alpha <= 0) leavingStars.delete(id);
+    }
     visible.forEach((a, idx) => {
       const pt = preset.pts[idx] || [0, 0];
       let tgtX = pt[0] + drawerShiftX * 0.65, tgtY = pt[1] + config.offsetY, tgtScale = drawerOpen ? 0.92 : 1.0, tgtDim = 1.0;
       if (focusIdx >= 0) {
-        // Wallpaper cluster: keep shared mass; only lift the focused member.
-        if (idx === focusIdx) { tgtScale = drawerOpen || dataOpen ? 1.16 : 1.22; tgtDim = 1.18; }
-        else { tgtScale = 0.86; tgtDim = 0.52; }
+        if (nVis <= window.STELLAR_TELEMETRY.activeSlotCount) {
+          const compact = window.innerWidth <= 560;
+          if (idx === focusIdx) {
+            // Bring the selected star gently inward and above the lower detail card.
+            tgtX = pt[0] * 0.64 + drawerShiftX * 0.65;
+            tgtY = pt[1] * 0.48 + config.offsetY + 0.13;
+            if (compact) tgtY = Math.max(tgtY, 0.30);
+            tgtScale = drawerOpen || dataOpen ? 1.16 : 1.24;
+            tgtDim = 1.17;
+          } else {
+            const focusPt = preset.pts[focusIdx];
+            const dx = pt[0] - focusPt[0], dy = pt[1] - focusPt[1];
+            const distance = Math.hypot(dx, dy) || 1;
+            tgtX += dx / distance * 0.032;
+            tgtY += dy / distance * 0.027;
+            tgtScale = 0.87;
+            tgtDim = 0.58;
+          }
+        } else if (idx === focusIdx) {
+          tgtScale = drawerOpen || dataOpen ? 1.16 : 1.22;
+          tgtDim = 1.18;
+        } else { tgtScale = 0.86; tgtDim = 0.52; }
       } else if (a.id === hoveredAgentId || document.activeElement?.dataset.star === a.id) {
         tgtDim = 1.12;
       }
       // stageAngle is applied as view yaw while drawing — keep layout/hit centers stable.
       a.posX = tgtX; a.posY = tgtY;
-      a.curPosX = lerp(a.curPosX, tgtX, k * 0.9);
-      a.curPosY = lerp(a.curPosY, tgtY, k * 0.9);
-      a.curScaleBoost = lerp(a.curScaleBoost, tgtScale, k * 0.9);
+      advanceLayout(a, tgtX, tgtY, baseScale * tgtScale, layoutDt);
       a.curDim = lerp(a.curDim ?? 1.0, tgtDim, k * 0.9);
       a.localRotX = lerp(a.localRotX, a.targetLocalRotX, k);
       a.localRotY = lerp(a.localRotY, a.targetLocalRotY, k);
@@ -1786,7 +1871,7 @@
         el.style.left = ((a.curPosX * 0.5 + 0.5) * 100) + '%';
         el.style.top  = ((0.5 - a.curPosY * 0.5) * 100) + '%';
         el.style.opacity = (!config.focusedId || config.focusedId === a.id) ? '0.86' : '0.28';
-        el.style.transform = `translate(-50%, -50%) scale(${(0.72 + 0.28 * a.curScaleBoost).toFixed(2)})`;
+        el.style.transform = `translate(-50%, -50%) scale(${(0.72 + 0.28 * (a.layoutScale / config.starScale)).toFixed(2)})`;
       } else {
         el.style.opacity = '0';
       }
@@ -1831,18 +1916,22 @@
     gl.bindVertexArray(emptyVao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
+    const clusterOptics = nVis + leavingStars.size > 1 ? 1 : 0;
     // PASS 1B: every visible agent uses the same star path.
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE);
     let maxIgnite = 0;
 
-    for (const a of visible) {
-      const sScale = baseScale * a.curScaleBoost;
+    const renderStars = [
+      ...visible.map(a => ({a, alpha:a.layoutAlpha, scale:a.layoutScale})),
+      ...leavingStars.values()
+    ];
+    for (const {a, scale: sScale, alpha} of renderStars) {
       const rotX = clampPitch(config.rotX + a.localRotX);
       const stageYaw = window.STELLAR_EVENTS?.stageViewYaw(config.stageAngle) || 0;
       const rotY = config.rotY + a.localRotY + a.phaseOffset * 0.4 + stageYaw;
       const highlighted = hoveredAgentId === a.id && config.showDetails && !config.isDragging;
-      const dim = (a.curDim ?? 1.0) * (a.curActivityDim ?? 1.0) * (highlighted ? 1.16 : 1);
+      const dim = (a.curDim ?? 1.0) * (a.curActivityDim ?? 1.0) * (highlighted ? 1.16 : 1) * alpha;
       const isF = config.focusedId === a.id; const hPart = isF ? config.curHoverPart : 0; const hAmt = isF ? config.curHoverAmt : 0;
       const igniteNorm  = a.igniteTimer >= 0 ? Math.min(1, a.igniteTimer / 2.2) : 0;
       const rebirthNorm = a.rebirthTimer >= 0 ? Math.min(1, a.rebirthTimer / 3.2) : 0;
@@ -1866,6 +1955,7 @@
       gl.uniform1f(uStar.uWeeklyProg, a.curWeeklyProg);
       gl.uniform1f(uStar.uFiveHKnown, a.curFiveHOrbKnown);
       gl.uniform1f(uStar.uWeeklyKnown, a.curWeeklyOrbKnown); gl.uniform1i(uStar.uHoverPart, hPart); gl.uniform1f(uStar.uHoverAmt, hAmt); gl.uniform1f(uStar.uPrismatic, a.id === 'antigravity' ? 1.0 : 0.0);
+      gl.uniform1f(uStar.uClusterOptics, clusterOptics);
       gl.uniform1f(uStar.uIgnite, igniteNorm);
       gl.uniform1f(uStar.uRebirth, rebirthNorm);
       gl.uniform2f(uStar.uRot, rotX, rotY);
@@ -1961,7 +2051,7 @@
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, fboBloomA.tex);
     gl.uniform1i(uComp.uBloom, 1);
-    gl.uniform1f(uComp.uBloomStrength, 0.40 + 0.18 * maxIgnite);
+    gl.uniform1f(uComp.uBloomStrength, (clusterOptics ? 0.27 : 0.40) + 0.18 * maxIgnite);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 

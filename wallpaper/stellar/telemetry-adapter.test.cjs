@@ -132,14 +132,25 @@ test('Credit history preserves decimal, zero and unknown without inventing token
   assert.deepEqual(adaptRecentDays(days,'credits'),days);
   assert.equal(adaptRecentDays(days)[2].totalTokens,null);
 });
-test('cluster layouts stay packed and focused satellites never share a position',()=>{
-  const {constellationLayouts,focusedSatellite,normalizeAgentSlots}=require('./telemetry-adapter.js');
-  assert.deepEqual(constellationLayouts[4].pts,[[-0.07,0.055],[0.065,0.06],[-0.05,-0.055],[0.075,-0.04]]);
-  for(const n of [1,2,3,4,5,6]) {
-    assert.equal(constellationLayouts[n].pts.length,n);
-    // Cluster radius should stay near the shared center, not a wide constellation.
-    assert.ok(constellationLayouts[n].pts.every(([x,y])=>Math.hypot(x,y)<0.22));
+test('constellation layouts follow visible slot count and remain compact across aspect ratios',()=>{
+  const {constellationLayouts,fitConstellation,focusedSatellite,normalizeAgentSlots}=require('./telemetry-adapter.js');
+  assert.deepEqual(constellationLayouts[0].pts,[]);
+  assert.deepEqual(constellationLayouts[1].pts,[[0,0]]);
+  assert.deepEqual(constellationLayouts[4].pts,[[0,0.238],[0.162,0],[0,-0.238],[-0.162,0]]);
+  for(const n of [0,1,2,3,4,5,6]) {
+    const preset=constellationLayouts[n];
+    assert.equal(preset.pts.length,n);
+    assert.ok(preset.pts.every(([x,y])=>Math.hypot(x,y)<0.26));
+    for (const aspect of [390/700,16/9,32/9]) {
+      const fitted=fitConstellation(n,aspect);
+      assert.equal(fitted.pts.length,n);
+      assert.equal(fitted.scale,preset.scale);
+      assert.equal(new Set(fitted.pts.map(p=>p.join(','))).size,n);
+      assert.ok(fitted.pts.every(([x,y])=>Math.hypot(x,y)<0.26));
+    }
   }
+  assert.deepEqual(normalizeAgentSlots(['none','qoder','none','claude']),['none','qoder','none','claude']);
+  assert.deepEqual(normalizeAgentSlots(['antigravity','none','codex','none']),['antigravity','none','codex','none']);
   for(const n of [4,5,6]) {
     for(const drawer of [false,true]){
       const pts=Array.from({length:n-1},(_,i)=>focusedSatellite(n,i,drawer));

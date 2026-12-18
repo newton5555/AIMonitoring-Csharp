@@ -234,16 +234,25 @@
     return unit === 'credits' ? days.map(day => ({date:day.date,totalCredits:credit(day.totalCredits)})) :
       days.map(day => ({date:day.date,totalTokens:nonnegative(day.totalTokens)}));
   }
-  // Tight star-cluster presets: shared center mass, local depth, not a wide constellation.
-  // Packed cluster cores: members sit inside one shared mass, not a wide diamond.
+  // Index by visible count; render in slot order after dropping empty slots.
   const constellationLayouts = Object.freeze({
-    1: { scale:1.05, pts:[[0.00,0.01]] },
-    2: { scale:0.72, pts:[[-0.07,0.03],[0.08,-0.01]] },
-    3: { scale:0.66, pts:[[-0.08,0.05],[0.08,0.04],[0.00,-0.07]] },
-    4: { scale:0.62, pts:[[-0.07,0.055],[0.065,0.06],[-0.05,-0.055],[0.075,-0.04]] },
+    0: { scale:1.0, pts:[] },
+    1: { scale:1.05, pts:[[0.00,0.00]] },
+    2: { scale:0.72, pts:[[-0.128,0.055],[0.128,-0.055]] },
+    3: { scale:0.66, pts:[[-0.165,0.095],[0.165,0.083],[0.00,-0.158]] },
+    4: { scale:0.62, pts:[[0.00,0.238],[0.162,0.00],[0.00,-0.238],[-0.162,0.00]] },
     5: { scale:0.58, pts:[[0.00,0.07],[0.075,0.02],[0.05,-0.06],[-0.055,-0.055],[-0.075,0.025]] },
     6: { scale:0.54, pts:[[-0.02,0.075],[0.065,0.045],[0.075,-0.02],[0.02,-0.07],[-0.07,-0.04],[-0.075,0.02]] }
   });
+  function fitConstellation(count, aspect) {
+    const preset = constellationLayouts[count] || constellationLayouts[0];
+    if (count < 2 || count > activeSlotCount || !Number.isFinite(aspect) || aspect <= 0) return preset;
+    // Keep the cluster compact on ultrawide displays and avoid a stretched column on portrait screens.
+    const xf = Math.max(0.75, Math.min(1.18, (16 / 9) / aspect));
+    const yf = Math.max(0.60, Math.min(1, 0.90 * aspect));
+    if (aspect >= 16 / 9 && xf === 1) return preset;
+    return {scale:preset.scale, pts:preset.pts.map(([x,y])=>[x * xf,y * yf])};
+  }
   function focusedSatellite(count, otherIndex, drawerOpen) {
     if (!Number.isInteger(count) || count < 4 || count > 6 || otherIndex < 0 || otherIndex >= count-1) return null;
     // Keep satellites clear of the focused core while staying near the cluster.
@@ -251,7 +260,7 @@
     const radius = drawerOpen ? 0.46 : 0.54;
     return [Math.cos(angle)*radius+(drawerOpen?0.14:0), Math.sin(angle)*0.48];
   }
-  const api = Object.freeze({constellationLayouts,focusedSatellite,adapt,adaptRecentDays,formatTokens,exactTokens,formatCredits,normalizeCreditAccountQuota,providerIds,maxAgentSlots,activeSlotCount,normalizeAgentSlots,changeAgentSlot});
+  const api = Object.freeze({constellationLayouts,fitConstellation,focusedSatellite,adapt,adaptRecentDays,formatTokens,exactTokens,formatCredits,normalizeCreditAccountQuota,providerIds,maxAgentSlots,activeSlotCount,normalizeAgentSlots,changeAgentSlot});
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.STELLAR_TELEMETRY = api;
 })(typeof window === 'undefined' ? globalThis : window);
