@@ -214,6 +214,7 @@
     if (!panel || !toggle || !bridge) return;
 
     let state = stateFromSnapshot(bridge.getFollowSnapshot());
+    let qoderMonthlyPreview = false;
     function setOpen(open) {
       if (open) {
         if (!window.matchMedia('(min-width: 1024px)').matches) bridge.dismissAgentDetails();
@@ -231,7 +232,7 @@
       fillForm(panel, state);
     }
     function applyManual() {
-      bridge.applyManualSnapshot(buildManualSnapshot(state, Date.now()));
+      bridge.applyManualSnapshot(buildManualSnapshot(state, Date.now()), { qoderMonthlyPreview });
     }
     function beginManual(next) {
       state = { ...next, mode: 'manual' };
@@ -240,6 +241,7 @@
       applyManual();
     }
     function resumeFollow() {
+      qoderMonthlyPreview = false;
       if (state.mode === 'follow') return;
       state.mode = 'follow';
       bridge.resumeFollowData();
@@ -287,6 +289,7 @@
       });
     });
     document.getElementById('dataRestoreDemo')?.addEventListener('click', () => {
+      qoderMonthlyPreview = true;
       beginManual(defaultManualState(bridge.getDemoSnapshot()));
     });
     document.getElementById('dataFollowLive')?.addEventListener('click', resumeFollow);
