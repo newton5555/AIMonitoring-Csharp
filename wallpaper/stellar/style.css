@@ -423,3 +423,7 @@ body:has(.mode-badge:not([hidden])) .atlas-caption{bottom:max(61px,8.2vh)}
 @media(max-width:1023px){
   .data-panel{inset:auto 8px 8px;width:auto;max-height:62vh;max-height:62dvh}
 }
+
+.agent-context .orbit-legend{font:11px/1.35 system-ui,sans-serif;color:#c3cbb9;letter-spacing:.02em}
+
+.agent-context [data-quota-resets]{font-size:11px;color:#bfcac3;font-variant-numeric:tabular-nums}
