@@ -266,7 +266,29 @@
     const radius = drawerOpen ? 0.46 : 0.54;
     return [Math.cos(angle)*radius+(drawerOpen?0.14:0), Math.sin(angle)*0.48];
   }
-  const api = Object.freeze({constellationLayouts,fitConstellation,focusedSatellite,adapt,adaptRecentDays,formatTokens,exactTokens,formatCredits,normalizeCreditAccountQuota,providerIds,maxAgentSlots,activeSlotCount,normalizeAgentSlots,changeAgentSlot});
+  const cliNames = Object.freeze({ antigravity:'Antigravity CLI', qoder:'Qoder CLI' });
+  const sharedQuotaFailures = Object.freeze({
+    'headless-query-failed':'CLI 查询失败', 'authorization-required':'需要重新授权或登录',
+    'authorization-expired':'登录已失效', 'no-listener':'未发现本地监听服务',
+    'endpoint-unavailable':'本地额度接口不可读', 'cache-stale':'缓存已过期',
+    'ambiguous':'有多个额度来源', 'cli-query-capability-unavailable':'CLI 不支持额度查询',
+    'cli-query-failed':'CLI 查询失败', 'preflight-unconfirmed':'无法确认查询能力',
+    'query-timeout':'额度查询超时', 'format-incompatible':'额度格式不兼容'
+  });
+  const claudeQuotaFailures = Object.freeze({
+    'statusline-not-configured':'尚未配置 Claude Statusline', 'statusline-waiting':'等待 Claude Statusline 数据',
+    'statusline-no-quota':'Claude Statusline 没有订阅额度', 'statusline-stale':'Claude Statusline 已过期',
+    'statusline-invalid':'Claude Statusline 格式不兼容'
+  });
+  function formatQuotaFailure(provider, code) {
+    const cli = Object.hasOwn(cliNames, provider) ? cliNames[provider] : 'CLI';
+    if (code === 'cli-not-installed') return '未找到 ' + cli;
+    if (code === 'cli-version-unsupported') return cli + ' 版本不兼容';
+    if (provider === 'qoder' && code === 'desktop-cache-unavailable') return 'Qoder 桌面端额度不可用';
+    if (provider === 'claude' && Object.hasOwn(claudeQuotaFailures, code)) return claudeQuotaFailures[code];
+    return Object.hasOwn(sharedQuotaFailures, code) ? sharedQuotaFailures[code] : '额度查询失败';
+  }
+  const api = Object.freeze({constellationLayouts,fitConstellation,focusedSatellite,adapt,adaptRecentDays,formatQuotaFailure,formatTokens,exactTokens,formatCredits,normalizeCreditAccountQuota,providerIds,maxAgentSlots,activeSlotCount,normalizeAgentSlots,changeAgentSlot});
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.STELLAR_TELEMETRY = api;
 })(typeof window === 'undefined' ? globalThis : window);

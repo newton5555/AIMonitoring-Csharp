@@ -1,6 +1,6 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const {adapt,adaptRecentDays}=require('./telemetry-adapter.js');
+const {adapt,adaptRecentDays,formatQuotaFailure}=require('./telemetry-adapter.js');
 const now=Date.parse('2026-12-01T00:00:00Z'), generatedAt=new Date(now).toISOString();
 const reset=new Date(now+3600000).toISOString();
 const window=(durationSeconds,remainingPercent,limitId='codex')=>({durationSeconds,remainingPercent,limitId,resetsAt:reset});
@@ -253,4 +253,21 @@ test('Claude exposes a failed statusline reason and a time-stamped historical va
   assert.equal(a.historicalWeeklyRemainingPct,0); assert.equal(a.historicalWeeklyObservedAt,at);
   assert.equal(a.quotaFailure,'statusline-stale');
   assert.equal(adapt(f,{},now).agents.claude.historicalWeeklyRemainingPct,null);
+});
+
+
+test('provider-specific details do not label Qoder CLI failures as Antigravity',()=>{
+  const f=fixture();
+  f.quotas=['antigravity','qoder'].map(provider=>({
+    provider,sourceId:provider==='qoder'?'current-cli':'headless',
+    health:{state:'failed',observedAt:generatedAt},failureCode:'cli-not-installed',windows:[]
+  }));
+  const {agents}=adapt(f,{},now);
+  assert.equal(formatQuotaFailure('qoder',agents.qoder.quotaFailure),'未找到 Qoder CLI');
+  assert.equal(formatQuotaFailure('antigravity',agents.antigravity.quotaFailure),'未找到 Antigravity CLI');
+  assert.equal(formatQuotaFailure('qoder','cli-version-unsupported'),'Qoder CLI 版本不兼容');
+  assert.equal(formatQuotaFailure('antigravity','cli-version-unsupported'),'Antigravity CLI 版本不兼容');
+  assert.equal(formatQuotaFailure('qoder','statusline-invalid'),'额度查询失败');
+  assert.equal(formatQuotaFailure('claude','statusline-invalid'),'Claude Statusline 格式不兼容');
+  assert.equal(formatQuotaFailure('codex','cli-not-installed'),'未找到 CLI');
 });

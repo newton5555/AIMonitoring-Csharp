@@ -1355,18 +1355,6 @@
     if (restoreFocus && selected) document.querySelector(`[data-star="${selected}"]`)?.focus();
   }
 
-  const quotaFailures = Object.freeze({
-    'cli-not-installed':'未安装 Antigravity CLI', 'cli-version-unsupported':'Antigravity CLI 版本过旧',
-    'headless-query-failed':'CLI 查询失败', 'authorization-required':'需要重新授权或登录',
-    'authorization-expired':'登录已失效', 'no-listener':'未发现本地监听服务',
-    'endpoint-unavailable':'本地额度接口不可读', 'cache-stale':'缓存已过期',
-    'ambiguous':'有多个额度来源', 'cli-query-capability-unavailable':'CLI 不支持额度查询',
-    'cli-query-failed':'CLI 查询失败', 'preflight-unconfirmed':'无法确认查询能力',
-    'query-timeout':'额度查询超时', 'format-incompatible':'额度格式不兼容',
-    'statusline-not-configured':'尚未配置 Claude Statusline', 'statusline-waiting':'等待 Claude Statusline 数据',
-    'statusline-no-quota':'Claude Statusline 没有订阅额度', 'statusline-stale':'Claude Statusline 已过期',
-    'statusline-invalid':'Claude Statusline 格式不兼容'
-  });
   function renderAgentContext() {
     const panel = document.getElementById('agentContext');
     const a = agentById(config.focusedId);
@@ -1398,7 +1386,8 @@
       if (a.quotaObservedAt) labels.push('最近观测 ' + new Date(a.quotaObservedAt).toLocaleString());
       if (a.quotaSource) labels.push(({ headless:'实时查询快照', 'current-cli':'CLI', statusline:'Statusline', 'island-cache':'AgentIsland 缓存', 'desktop-global':'桌面端快照', 'desktop-cn':'桌面端快照' })[a.quotaSource] || '本机快照');
       if (a.quotaAccountVerified === false && a.quotaSource) labels.push('账户未验证');
-      if (a.quotaFailure) labels.push(quotaFailures[a.quotaFailure] || '额度查询失败');
+      if (a.quotaFailure && !(a.id === 'qoder' && a.creditQuotaStatus === 'fresh'))
+        labels.push(window.STELLAR_TELEMETRY.formatQuotaFailure(a.id, a.quotaFailure));
       for (const [label, live, historical, at] of [
         ['周', a.weeklyRemainingPct, a.historicalWeeklyRemainingPct, a.historicalWeeklyObservedAt],
         ['5h', a.fiveHourRemainingPct, a.historicalFiveHourRemainingPct, a.historicalFiveHourObservedAt]
