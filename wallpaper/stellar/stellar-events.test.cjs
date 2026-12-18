@@ -84,9 +84,13 @@ test('stage view yaw is additive and does not invent NaN', () => {
   assert.equal(stageViewYaw(undefined), 0);
 });
 
-test('orbit ring pick returns 5h/weekly parts near expected radii', () => {
-  assert.equal(orbitHoverPartFromPointer(0.19, 0, 1, 1, 1), 5);
-  assert.equal(orbitHoverPartFromPointer(0.30, 0, 1, 1, 1), 6);
-  assert.equal(orbitHoverPartFromPointer(0, 0, 1, 1, 1), 0);
-  assert.equal(orbitHoverPartFromPointer(0.19, 0, 1, 0, 1), 0);
+test('reset-orbit picking follows the same tilted and rotated tracks as rendering', () => {
+  const angle=-.43, p={c:Math.cos(angle),s:Math.sin(angle),inner:105,outer:132,tilt:.28};
+  const hit=(x,y,f=1,w=1)=>orbitHoverPartFromPointer(x*p.c-y*p.s,x*p.s+y*p.c,p,f,w);
+  assert.equal(hit(p.inner,0),5);
+  assert.equal(hit(0,-p.outer*p.tilt),6);
+  assert.equal(hit(p.inner/Math.SQRT2,p.inner*p.tilt/Math.SQRT2),5);
+  assert.equal(hit(p.inner,0,0,1),0);
+  assert.equal(hit(0,0),0);
+  assert.equal(hit(0,p.outer),0);
 });

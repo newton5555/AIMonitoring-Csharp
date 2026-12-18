@@ -133,25 +133,24 @@
     return Number.isFinite(stageAngle) ? stageAngle : 0;
   }
 
-  /**
-   * Approximate NDC ring pick for focused-star reset orbits (5=5h, 6=weekly).
-   * dx/dy are pointer NDC minus star curPos; starScale includes constellation + boost.
-   */
-  function orbitHoverPartFromPointer(dx, dy, starScale, fiveKnown, weeklyKnown) {
-    const dist = Math.hypot(dx || 0, dy || 0);
-    const s = Math.max(0.15, Number(starScale) || 1);
-    const fiveR = 0.19 * s;
-    const weekR = 0.30 * s;
-    const tol = 0.06 * s;
-    let best = 0;
-    let bestErr = tol;
-    if ((fiveKnown || 0) > 0.15) {
-      const err = Math.abs(dist - fiveR);
-      if (err < bestErr) { bestErr = err; best = 5; }
-    }
-    if ((weeklyKnown || 0) > 0.15) {
-      const err = Math.abs(dist - weekR);
-      if (err < bestErr) { bestErr = err; best = 6; }
+  // Pick the closest projected track in CSS pixels (including narrow, tilted disks).
+  function orbitHoverPartFromPointer(dx,dy,plane,fiveKnown,weeklyKnown) {
+    if (!plane) return 0;
+    const x=dx*plane.c+dy*plane.s, y=-dx*plane.s+dy*plane.c;
+    let best=0, bestSq=16; // 4 CSS px; select the closest if halos overlap.
+    for (const [r,part,known] of [[plane.inner,5,fiveKnown],[plane.outer,6,weeklyKnown]]) {
+      if (!(known>.15) || !(r>0)) continue;
+      const h=r*plane.tilt, X=Math.abs(x), Y=Math.abs(y);
+      // Reflect into one quadrant. Measure distance to short ellipse segments;
+      // normalized-radius tests give distorted hit boxes on nearly edge-on disks.
+      let x0=r,y0=0;
+      for(let i=1;i<=32;i++){
+        const t=Math.PI/2*i/32,x1=r*Math.cos(t),y1=h*Math.sin(t),sx=x1-x0,sy=y1-y0;
+        const u=Math.max(0,Math.min(1,((X-x0)*sx+(Y-y0)*sy)/(sx*sx+sy*sy)));
+        const d=(X-x0-sx*u)**2+(Y-y0-sy*u)**2;
+        if(d<bestSq){bestSq=d;best=part;}
+        x0=x1;y0=y1;
+      }
     }
     return best;
   }
