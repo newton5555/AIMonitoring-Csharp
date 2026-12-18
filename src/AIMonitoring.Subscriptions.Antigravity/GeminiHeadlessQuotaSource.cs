@@ -11,13 +11,16 @@ public sealed class GeminiHeadlessNotInstalledException() : InvalidOperationExce
 public sealed class GeminiHeadlessUnsupportedVersionException() : InvalidOperationException("AGY CLI must support read-only print-mode slash commands (1.1.11+).");
 public sealed class GeminiHeadlessQueryException() : InvalidOperationException("AGY read-only usage command failed or returned an invalid response.");
 
+public sealed class GeminiLegacyPreflightException() : InvalidOperationException("Legacy CLI preflight unavailable.");
+public sealed class GeminiVerificationRequiredException() : InvalidOperationException("Google account verification required.");
 public sealed class GeminiHeadlessTimeoutException() : IOException("AGY quota command timed out.");
 public sealed class GeminiHeadlessFormatException() : IOException("AGY quota output format unsupported.");
 
 /// <summary>Official read-only AGY /usage command. Reuses the CLI login without reading credentials,
 /// changing settings, starting an agent turn or installing a statusline.
 /// An explicit executable wins; automatic discovery prefers the standard per-user installation.</summary>
-public sealed class GeminiHeadlessQuotaSource(string? executable, TimeProvider? clock = null) : IMonitoringSource
+public sealed class GeminiHeadlessQuotaSource(string? executable, TimeProvider? clock = null, bool dedicatedOnly = false,
+    Func<CancellationToken,Task<bool>>? legacyPreflight = null) : IMonitoringSource
 {
     private const int OutputLimit = 1024 * 1024;
     private static readonly Version MinimumVersion = new(1, 1, 11);
@@ -31,7 +34,7 @@ public sealed class GeminiHeadlessQuotaSource(string? executable, TimeProvider? 
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var path = executable ?? GeminiCliQuotaSource.FindInstalledExecutables(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), home,
-            Environment.GetEnvironmentVariable("PATH")).FirstOrDefault();
+            dedicatedOnly ? null : Environment.GetEnvironmentVariable("PATH")).FirstOrDefault();
         if (path is null || !File.Exists(path)) throw new GeminiHeadlessNotInstalledException();
         if (!Path.IsPathFullyQualified(path) || !Path.GetExtension(path).Equals(".exe", StringComparison.OrdinalIgnoreCase))
             throw new GeminiHeadlessNotInstalledException();
@@ -44,8 +47,14 @@ public sealed class GeminiHeadlessQuotaSource(string? executable, TimeProvider? 
             // The official changelog introduced non-interactive read-only slash commands in 1.1.11.
             // Never send /usage as a prompt to an older or unrecognized executable version.
             var version = await RunAsync(path, workingDirectory, ["--version"], budget.Token).ConfigureAwait(false);
-            if (!SupportsReadOnlyUsage(version)) throw new GeminiHeadlessUnsupportedVersionException();
-            var json = await RunAsync(path, workingDirectory, ["--print", "/usage", "--output-format", "json",
+            if (!SupportsReadOnlyUsage(version) || (dedicatedOnly && !SupportsUsageCommand(version))) throw new GeminiHeadlessUnsupportedVersionException();
+            // A public website HEAD request says nothing about the dedicated quota endpoint.
+            var dedicated = SupportsUsageCommand(version);
+            if (!dedicated && legacyPreflight != null && !await legacyPreflight(budget.Token).ConfigureAwait(false))
+                throw new GeminiLegacyPreflightException();
+            var json = await RunAsync(path, workingDirectory, dedicated
+                ? ["usage", "--json"]
+                : ["--print", "/usage", "--output-format", "json",
                 "--print-timeout", "15s", "--settings", SessionSettings], budget.Token).ConfigureAwait(false);
             if (HasStructuredAuthorizationError(json)) throw new GeminiQuotaAuthorizationRequiredException();
             using var doc = JsonDocument.Parse(json);
@@ -66,6 +75,13 @@ public sealed class GeminiHeadlessQuotaSource(string? executable, TimeProvider? 
             }
         }
     }
+
+    public static bool SupportsUsageCommand(string version) =>
+        Version.TryParse(version.Trim(), out var parsed) && parsed >= new Version(1, 5, 22);
+
+    // Match the CLI's explicit first-line diagnostic only. Never forward stderr or its verification URL.
+    public static bool RequiresVerification(string error) =>
+        error.AsSpan().TrimStart().StartsWith("Error: Eligibility check failed: Your current account is not eligible for Antigravity. Verify your account to continue.", StringComparison.Ordinal);
 
     public static bool SupportsReadOnlyUsage(string version) =>
         Version.TryParse(version.Trim(), out var parsed) && parsed >= MinimumVersion;
@@ -152,7 +168,9 @@ public sealed class GeminiHeadlessQuotaSource(string? executable, TimeProvider? 
             if (output.Result is null || error.Result is null) throw new GeminiHeadlessFormatException();
             if (process.ExitCode != 0)
             {
-                if (args.Contains("/usage", StringComparer.Ordinal) && HasStructuredAuthorizationError(output.Result))
+                if (args is ["usage", "--json"] && RequiresVerification(error.Result))
+                    throw new GeminiVerificationRequiredException();
+                if ((args.Contains("/usage", StringComparer.Ordinal) || args is ["usage", "--json"]) && HasStructuredAuthorizationError(output.Result))
                     throw new GeminiQuotaAuthorizationRequiredException();
                 throw new GeminiHeadlessQueryException();
             }

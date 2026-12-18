@@ -53,7 +53,7 @@ public static class LocalStartup
             LocalConfigInitializer.WriteDefaults(path);
             logger.LogInformation("Created default local monitoring configuration.");
         }
-        // AGY can enter its own login flow. This host only uses passive Antigravity sources.
+        // The runtime only schedules passive AGY sources. Explicit queries and opt-in polling share a separate coordinator.
         var options = LocalMonitoringOptions.Load(path, out var qoderHomeSpecified) with
         {
             AntigravityAutoDiscover = false,
@@ -108,11 +108,8 @@ public static class LocalStartup
         {
             var qoderLogs = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
                 QoderEditionPreference.DesktopName(options.Agents.QoderEdition), "logs");
-            if (Directory.Exists(qoderLogs))
-            {
-                options = (options with { QoderDesktopLogsRoot = qoderLogs }).Validate();
-                logger.LogInformation("Qoder: selected-edition desktop account-usage log source discovered.");
-            }
+            // Register even before the desktop client creates its first log directory.
+            options = (options with { QoderDesktopLogsRoot = qoderLogs }).Validate();
         }
         if (options.ClaudeStatuslinePath is null && options.Agents.ClaudeHome is { } claudeHome)
         {
@@ -168,7 +165,7 @@ public static class LocalStartup
         {
             Agents = options.Agents with { QoderHome = selectedHome, QoderEdition = edition },
             QoderCurrentExecutable = null, QoderAutoDiscover = true,
-            QoderDesktopLogsRoot = Directory.Exists(logs) ? logs : null
+            QoderDesktopLogsRoot = logs
         }).Validate();
     }
 

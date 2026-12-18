@@ -5,10 +5,10 @@ namespace AIMonitoring.Service;
 
 public sealed record AntigravityQuotaAttempt(DateTimeOffset StartedAt, string Status);
 
-/// <summary>Runs one explicit quota query. This service is never registered as a scheduled monitoring source.</summary>
+/// <summary>Single flight shared by manual and opt-in automatic quota checks.</summary>
 public sealed class AntigravityQuotaRefresh(IMonitoringSource query, TimeProvider clock,
-    Func<CancellationToken, Task<bool>> canReachProvider, bool enabled = true,
-    CancellationToken applicationStopping = default, ILogger<AntigravityQuotaRefresh>? logger = null, AntigravityQuotaArchive? archive = null)
+    Func<CancellationToken, Task<bool>>? canReachProvider, bool enabled = true,
+    CancellationToken applicationStopping = default, ILogger<AntigravityQuotaRefresh>? logger = null, AntigravityQuotaArchive? archive = null, string? pauseFile = null)
 {
     private static readonly HttpClient Connectivity = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
     {
@@ -17,10 +17,27 @@ public sealed class AntigravityQuotaRefresh(IMonitoringSource query, TimeProvide
     private readonly object _gate = new();
     private long? _lastStart;
     private SourceSnapshot? _latest;
-    private AntigravityQuotaAttempt? _attempt;
+    private AntigravityQuotaAttempt? _attempt = pauseFile != null && File.Exists(pauseFile)
+        ? new(clock.GetUtcNow(), "paused") : null;
+    private bool _paused = pauseFile != null && File.Exists(pauseFile);
+    private int _failures;
 
     public SourceSnapshot? Latest => Volatile.Read(ref _latest);
     public AntigravityQuotaAttempt? Attempt => Volatile.Read(ref _attempt);
+
+    public bool AutomaticAllowed => enabled && !Volatile.Read(ref _paused) &&
+        Attempt?.Status is not ("cli-not-installed" or "cli-version-unsupported" or "pending");
+
+    public void TryAutomatic()
+    {
+        lock (_gate)
+        {
+            if (!AutomaticAllowed) return;
+            var interval = TimeSpan.FromMinutes(3 * (1 << Math.Min(Volatile.Read(ref _failures), 3)));
+            if (_lastStart is { } last && clock.GetElapsedTime(last) < interval) return;
+            BeginRefresh();
+        }
+    }
 
     public AntigravityQuotaAttempt BeginRefresh()
     {
@@ -45,7 +62,7 @@ public sealed class AntigravityQuotaRefresh(IMonitoringSource query, TimeProvide
         string status;
         try
         {
-            if (!await canReachProvider(applicationStopping)) status = "preflight-unconfirmed";
+            if (canReachProvider != null && !await canReachProvider(applicationStopping)) status = "preflight-unconfirmed";
             else if (await query.CollectAsync(applicationStopping) is SubscriptionObservation quota &&
                 quota.Quotas.Any(w => w.UsedPercent is not null))
             {
@@ -56,8 +73,10 @@ public sealed class AntigravityQuotaRefresh(IMonitoringSource query, TimeProvide
             }
             else status = "no-quota";
         }
+        catch (GeminiLegacyPreflightException) { status = "preflight-unconfirmed"; }
         catch (GeminiHeadlessTimeoutException) { status = "query-timeout"; }
         catch (GeminiHeadlessFormatException) { status = "format-incompatible"; }
+        catch (GeminiVerificationRequiredException) { status = "verification-required"; }
         catch (GeminiQuotaAuthorizationRequiredException) { status = "authorization-required"; }
         catch (GeminiHeadlessNotInstalledException) { status = "cli-not-installed"; }
         catch (GeminiHeadlessUnsupportedVersionException) { status = "cli-version-unsupported"; }
@@ -65,8 +84,24 @@ public sealed class AntigravityQuotaRefresh(IMonitoringSource query, TimeProvide
         catch (OperationCanceledException) when (applicationStopping.IsCancellationRequested) { status = "unavailable"; }
         catch (Exception error)
         {
-            logger?.LogWarning("Manual AGY quota query failed: {ErrorType}.", error.GetType().Name);
+            logger?.LogWarning("AGY quota query failed: {ErrorType}.", error.GetType().Name);
             status = "query-failed";
+        }
+        Volatile.Write(ref _failures, status == "updated" ? 0 : Math.Min(_failures + 1, 3));
+        if (status is "verification-required" or "authorization-required" or "updated")
+        {
+            bool pause = status != "updated";
+            Volatile.Write(ref _paused, pause);
+            if (pauseFile != null)
+            {
+                try
+                {
+                    if (pause && !File.Exists(pauseFile)) File.Open(pauseFile, FileMode.CreateNew, FileAccess.Write).Dispose();
+                    if (!pause && File.Exists(pauseFile)) File.Delete(pauseFile);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                { logger?.LogWarning("AGY pause state not persisted ({Type}).", ex.GetType().Name); }
+            }
         }
         Volatile.Write(ref _attempt, attempt with { Status = status });
     }

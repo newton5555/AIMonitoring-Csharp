@@ -251,6 +251,7 @@ public sealed class SnapshotPublisher(IMonitoringReader reader, ConsumptionStati
                     "GeminiHeadlessNotInstalledException" => "cli-not-installed",
                     "GeminiHeadlessUnsupportedVersionException" => "cli-version-unsupported",
                     "GeminiHeadlessQueryException" => "headless-query-failed",
+                    "GeminiVerificationRequiredException" => "verification-required",
                     "GeminiHeadlessTimeoutException" => "query-timeout",
                     "GeminiHeadlessFormatException" => "format-incompatible",
                     "GeminiQuotaAuthorizationRequiredException" => "authorization-required",

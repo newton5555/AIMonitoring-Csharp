@@ -8,7 +8,7 @@ namespace AIMonitoring.Tray;
 internal static class Program
 {
     [STAThread]
-    private static void Main()
+    private static void Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
         using var instance = new Mutex(true, @"Local\STELLAR.Host.Tray", out var first);
@@ -18,6 +18,15 @@ internal static class Program
             return;
         }
         using var context = new TrayContext();
+        if (args is ["--agent-settings"])
+        {
+            void OpenOnce(object? sender, EventArgs e)
+            {
+                Application.Idle -= OpenOnce;
+                context.ShowAgentSettings();
+            }
+            Application.Idle += OpenOnce;
+        }
         Application.Run(context);
     }
 }
@@ -322,12 +331,28 @@ internal sealed class TrayContext : ApplicationContext
         }
     }
 
-    private void ShowAgentSettings()
+    private async Task<Dictionary<string,string>> ReadQuotasAsync(string? provider)
+    {
+        if (provider is "antigravity" or "qoder" or "claude")
+        {
+            using var trigger = Request(HttpMethod.Post, $"/api/v1/quotas/{provider}/refresh");
+            using var started = await _http.SendAsync(trigger);
+            started.EnsureSuccessStatusCode();
+        }
+        using var request = Request(HttpMethod.Get, "/api/v1/snapshot");
+        using var response = await _http.SendAsync(request);
+        response.EnsureSuccessStatusCode();
+        using var frame = System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync());
+        return QuotaStatus.Describe(frame.RootElement);
+    }
+
+    internal void ShowAgentSettings()
     {
         if (_closing || _pairing) return;
         try
         {
             var selected = AIMonitoring.Configuration.QoderEditionPreference.Read(State);
+            bool explicitEdition = selected != null;
             if (selected is null)
             {
                 var path = Path.Combine(State, "monitoring.local.json");
@@ -348,9 +373,22 @@ internal sealed class TrayContext : ApplicationContext
             }
             if (!AIMonitoring.Configuration.QoderEditionPreference.IsValid(selected))
                 selected = AIMonitoring.Configuration.QoderEditionPreference.Global;
-            using var dialog = new QoderEditionDialog(selected!);
+            var marker = Path.Combine(State, "agy-auto-refresh");
+            var automatic = File.Exists(marker);
+            using var dialog = new QoderEditionDialog(selected!, automatic, ReadQuotasAsync, State, explicitEdition);
             if (dialog.ShowDialog() != DialogResult.OK || _closing) return;
-            AIMonitoring.Configuration.QoderEditionPreference.Save(State, dialog.Edition);
+            if (dialog.ClaudeInstalled)
+            {
+                StopChild();
+                StartChild();
+                return;
+            }
+            if (selected != dialog.Edition || dialog.EnableQoder) AIMonitoring.Configuration.QoderEditionPreference.Save(State, dialog.Edition);
+            if (automatic != dialog.Automatic)
+            {
+                if (dialog.Automatic) File.Open(marker, FileMode.CreateNew, FileAccess.Write).Dispose();
+                else File.Delete(marker);
+            }
             StopChild();
             StartChild();
         }

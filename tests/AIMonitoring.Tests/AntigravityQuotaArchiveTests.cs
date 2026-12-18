@@ -77,6 +77,7 @@ public sealed class AntigravityQuotaArchiveTests : IDisposable
     [Theory]
     [InlineData("query-timeout")]
     [InlineData("format-incompatible")]
+    [InlineData("verification-required")]
     [InlineData("authorization-required")]
     [InlineData("query-failed")]
     public async Task ManualFailureKindsAreDistinct(string expected)
@@ -86,6 +87,7 @@ public sealed class AntigravityQuotaArchiveTests : IDisposable
         {
             "query-timeout" => new GeminiHeadlessTimeoutException(),
             "format-incompatible" => new GeminiHeadlessFormatException(),
+            "verification-required" => new GeminiVerificationRequiredException(),
             "authorization-required" => new GeminiQuotaAuthorizationRequiredException(),
             _ => new GeminiHeadlessQueryException()
         };
@@ -94,6 +96,7 @@ public sealed class AntigravityQuotaArchiveTests : IDisposable
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         while (refresh.Attempt?.Status == "pending") await Task.Delay(10, timeout.Token);
         Assert.Equal(expected, refresh.Attempt?.Status);
+        Assert.Equal(expected is not ("authorization-required" or "verification-required"), refresh.AutomaticAllowed);
     }
 
     [Fact]
@@ -134,6 +137,49 @@ public sealed class AntigravityQuotaArchiveTests : IDisposable
         Assert.Equal(at, new AntigravityQuotaArchive(path, clock).Latest?.ObservedAt);
 
         async Task Wait()
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            while (refresh.Attempt?.Status == "pending") await Task.Delay(10, timeout.Token);
+        }
+    }
+
+    [Fact]
+    public async Task AutomaticQueriesPauseAcrossRestartsAndRecoverOnlyAfterSuccess()
+    {
+        Directory.CreateDirectory(_dir);
+        var marker = Path.Combine(_dir, "paused");
+        var clock = new FakeTimeProvider();
+        var denied = new FakeQuery(clock, new GeminiVerificationRequiredException());
+        var first = new AntigravityQuotaRefresh(denied, clock, _ => Task.FromResult(true), pauseFile: marker);
+        first.TryAutomatic();
+        await Wait(first);
+        Assert.True(File.Exists(marker));
+        clock.Advance(TimeSpan.FromHours(1));
+        first.TryAutomatic();
+        Assert.Equal(1, denied.Calls);
+        var query = new FakeQuery(clock);
+        var online = false;
+        var next = new AntigravityQuotaRefresh(query, clock, _ => Task.FromResult(online), pauseFile: marker);
+        next.TryAutomatic();
+        Assert.Equal("paused", next.Attempt?.Status);
+        next.BeginRefresh();
+        await Wait(next);
+        Assert.False(next.AutomaticAllowed);
+        Assert.True(File.Exists(marker));
+        online = true;
+        clock.Advance(TimeSpan.FromMinutes(1));
+        next.BeginRefresh();
+        await Wait(next);
+        Assert.True(next.AutomaticAllowed);
+        Assert.False(File.Exists(marker));
+        next.TryAutomatic();
+        Assert.Equal(1, query.Calls);
+        clock.Advance(TimeSpan.FromMinutes(3));
+        next.TryAutomatic();
+        await Wait(next);
+        Assert.Equal(2, query.Calls);
+
+        static async Task Wait(AntigravityQuotaRefresh refresh)
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             while (refresh.Attempt?.Status == "pending") await Task.Delay(10, timeout.Token);

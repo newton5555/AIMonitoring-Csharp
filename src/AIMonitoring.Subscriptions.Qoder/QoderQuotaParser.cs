@@ -15,11 +15,13 @@ public static class QoderQuotaParser
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
         if (root.ValueKind != JsonValueKind.Object) return null;
+        if (root.TryGetProperty("region", out _) && Text(root, "region") != edition) return null;
         // The SDK exposes the direct UsageInfo object. Its control response can wrap it as usage.
         if (root.TryGetProperty("usage", out var wrapped))
         {
             if (wrapped.ValueKind != JsonValueKind.Object) return null;
             root = wrapped;
+            if (root.TryGetProperty("region", out _) && Text(root, "region") != edition) return null;
         }
         var plan = ReadBucket(root, "userQuota", "total", format);
         var addOn = ReadBucket(root, "addOnQuota", "total", format);

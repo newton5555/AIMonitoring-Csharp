@@ -345,12 +345,16 @@ body.data-panel-open .data-panel-toggle { opacity: 0.55; }
 .atlas-mast-sub{display:block;font:9px/2 ui-monospace,Consolas,monospace;letter-spacing:.24em;color:#b2beaf}
 .atlas-caption{left:4.5vw;bottom:5.3vh;display:flex;gap:11px;align-items:center;font-size:10px;letter-spacing:.13em;color:#b6c0b7}
 .atlas-rule{width:34px;height:1px;background:#92a396}
-.star-tag,.star-tag.is-hot,.star-tag.is-focused{transform:translate(calc(-12% + 7px),var(--label-gap,55px));opacity:.92;text-align:left;pointer-events:auto;white-space:nowrap}
+.star-tag,.star-tag.is-hot,.star-tag.is-focused{transform:translate(calc(-12% + 7px),var(--label-gap,55px));opacity:1;max-width:none;padding:5px 9px;background:radial-gradient(ellipse,rgba(3,9,17,.76),transparent 74%);text-align:left;pointer-events:auto;white-space:nowrap}
 .star-tag:not(:disabled):focus-visible{outline:1px solid #d4d7c4;outline-offset:3px;border-radius:0}
 .star-tag.is-dim,.star-tag.is-focused{opacity:0;pointer-events:none}
 .star-tag .tag-index{font-size:9px;letter-spacing:.02em;color:#a4b0aa;padding-right:6px}
 .star-tag .tag-name{display:inline;font:italic 17px/1.12 Georgia,serif;color:#ebe9dc;letter-spacing:0}
-.star-tag .tag-metrics{font:10px/1.35 system-ui,sans-serif;letter-spacing:.02em;color:#bfcbc7;margin:3px 0 0 19px}
+.star-tag .tag-usage,.star-tag .tag-metrics{display:block;font:12px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums;color:#d6e2e0;margin:2px 0 0 19px}
+.star-tag .tag-usage{color:#fff;font-weight:500}
+.agent-context [data-quota-history]{font-size:11px;color:#9babae}
+.agent-context [data-credit-details]{font-size:13px;color:#d8eae1;line-height:1.5}
+.agent-context [data-credit-details]:empty,.agent-context [data-quota-history]:empty{display:none}
 .star-tag .tag-activity{display:none}
 .agent-context{top:40%;left:62%;bottom:auto;width:min(31vw,370px);max-height:53vh;padding:0 6px 5px 0;border:0;border-radius:0;background:linear-gradient(90deg,rgba(8,16,20,.55),transparent);box-shadow:none;backdrop-filter:none}
 .atlas-kicker{font-size:9px;line-height:1.25;letter-spacing:.16em;color:#bec6ae;margin-bottom:12px}

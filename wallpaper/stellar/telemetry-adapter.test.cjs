@@ -71,8 +71,8 @@ test('Qoder keeps decimal credits separate from tokens and never assumes weekly 
   assert.equal(get().todayCredits,1.25);assert.equal(get().sevenDayCredits,23.125);
   assert.equal(get().todayNonBillableCredits,0.4);assert.equal(get().todayTotalTokens,null);
   assert.equal(get().weeklyRemainingPct,null);assert.equal(get().fiveHourRemainingPct,null);
-  f.agents[1].creditUsage.complete=false;assert.equal(get().todayCredits,null);
-  f.agents[1].creditUsage.complete=true;f.agents[1].consumption.state='stale';assert.equal(get().todayCredits,null);
+  f.agents[1].creditUsage.complete=false;assert.equal(get().todayCredits,null);assert.equal(get().creditUsageIncomplete,true);
+  f.agents[1].creditUsage.complete=true;f.agents[1].consumption.state='stale';assert.equal(get().creditUsageIncomplete,false);assert.equal(get().todayCredits,null);
 });
 test('slot capacity remains six and current active count four; Qoder swaps without duplication',()=>{
  const {normalizeAgentSlots,changeAgentSlot,activeSlotCount,maxAgentSlots}=require('./telemetry-adapter.js');
@@ -270,4 +270,32 @@ test('provider-specific details do not label Qoder CLI failures as Antigravity',
   assert.equal(formatQuotaFailure('qoder','statusline-invalid'),'额度查询失败');
   assert.equal(formatQuotaFailure('claude','statusline-invalid'),'Claude Statusline 格式不兼容');
   assert.equal(formatQuotaFailure('codex','cli-not-installed'),'未找到 CLI');
+});
+
+test('AGY cache warning requires both failed caches and no usable live source',()=>{
+  const f=fixture();
+  const agy=()=>adapt(f,{},now).agents.antigravity;
+  f.quotas.push({provider:'antigravity',sourceId:'statusline',health:{state:'failed'}});
+  assert.equal(agy().agyCachesFailed,false);
+  f.quotas.push({provider:'antigravity',sourceId:'island-cache',health:{state:'failed'}});
+  assert.equal(agy().agyCachesFailed,true);
+  f.quotas.push(source('antigravity','headless'));
+  assert.equal(agy().agyCachesFailed,false);
+});
+
+test('credit details keep account pools separate and hide unavailable organization credits',()=>{
+  const {creditDetails}=require('./telemetry-adapter.js');
+  const quota={included:{unit:'credits',total:0,remaining:0},addOn:{unit:'credits',total:400,used:100},
+    organization:{unit:'credits',available:false,remaining:900}};
+  assert.deepEqual(creditDetails(quota),['附加剩余 300 Cr / 400 Cr']);
+  quota.organization.available=true;
+  assert.equal(creditDetails(quota)[1],'组织剩余 900 Cr');
+  assert.deepEqual(creditDetails(null),[]);
+});
+test('AGY verification remains actionable after a transient notification',()=>{
+  const f=fixture();
+  f.antigravityRefresh={status:'verification-required'};
+  assert.match(formatQuotaFailure('antigravity',adapt(f,{},now).agents.antigravity.quotaFailure),/验证/);
+  f.antigravityRefresh={status:'updated'};
+  assert.equal(adapt(f,{},now).agents.antigravity.quotaFailure,null);
 });

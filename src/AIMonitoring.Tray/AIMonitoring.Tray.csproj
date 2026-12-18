@@ -9,6 +9,7 @@
     <ApplicationIcon>../../assets/icons/stellar.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="../../tools/Install-ClaudeStatusline.ps1;../../tools/ClaudeStatuslineCapture.ps1" LogicalName="Stellar.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../../assets/icons/stellar-*.ico" LogicalName="Stellar.Icons.%(Filename)%(Extension)" />
   </ItemGroup>
   <ItemGroup>

@@ -104,6 +104,18 @@ public sealed class GeminiQuotaTests
             """);
         Assert.Empty(GeminiStatuslineQuotaSource.Parse(expired.RootElement, Now)!.Quotas);
     }
+    [Fact]
+    public void DedicatedUsageRequiresKnownVersionAndExplicitVerificationMessage()
+    {
+        Assert.False(GeminiHeadlessQuotaSource.SupportsUsageCommand("1.5.21"));
+        Assert.False(GeminiHeadlessQuotaSource.SupportsUsageCommand("unknown"));
+        Assert.True(GeminiHeadlessQuotaSource.SupportsUsageCommand("1.5.22"));
+        Assert.True(GeminiHeadlessQuotaSource.SupportsUsageCommand("1.6.0"));
+        Assert.True(GeminiHeadlessQuotaSource.RequiresVerification(
+            "Error: Eligibility check failed: Your current account is not eligible for Antigravity. Verify your account to continue.\n"));
+        Assert.False(GeminiHeadlessQuotaSource.RequiresVerification("Network timeout. Verify your account to continue."));
+    }
+
     private const string Headless = """
         {"conversation_id":"","status":"SUCCESS","response":"ignored display text","num_turns":0,
          "usage":{"input_tokens":0,"output_tokens":0,"thinking_tokens":0,"cache_read_tokens":0,"total_tokens":0},

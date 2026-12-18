@@ -86,6 +86,60 @@ public sealed class QoderQuotaTests
         Assert.Null(QoderQuotaParser.Parse(Encoding.UTF8.GetBytes("""{"totalUsagePercentage":101}"""), QoderPercentageFormat.Points));
     }
 
+    [Fact]
+    public void ExplicitRegionMismatchCannotBeRelabelled()
+    {
+        var wrong = Encoding.UTF8.GetBytes("""{"usage":{"region":"cn","totalUsagePercentage":40}}""");
+        Assert.Null(QoderQuotaParser.Parse(wrong, QoderPercentageFormat.Points, "global"));
+        Assert.Equal(40m, QoderQuotaParser.Parse(wrong, QoderPercentageFormat.Points, "cn")?.OverallUsedPercent);
+    }
+
+    [Fact]
+    public async Task DomesticDesktopReadsNewDirectoryAndRejectsInternationalSource()
+    {
+        var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var source = new QoderDesktopQuotaSource(root, edition: "cn");
+        await Assert.ThrowsAsync<QoderDesktopQuotaUnavailableException>(async () => await source.CollectAsync());
+        try
+        {
+            Directory.CreateDirectory(root);
+            var file = Path.Combine(root, "main.log");
+            var at = DateTimeOffset.UtcNow.AddMinutes(-1);
+            await File.WriteAllTextAsync(file, DesktopLine(at, DesktopResponse.Replace("global", "cn")));
+            var observation = Assert.IsType<SubscriptionObservation>(await source.CollectAsync());
+            Assert.Equal("cn", observation.CreditQuota?.Edition);
+            Assert.Equal(4m, observation.CreditQuota?.AddOn?.Remaining);
+            Assert.Equal("desktop-cn",source.Key.Subject);
+            await File.AppendAllTextAsync(file, DesktopLine(at.AddSeconds(1)));
+            await Assert.ThrowsAsync<QoderDesktopQuotaUnavailableException>(async () => await source.CollectAsync());
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Theory]
+    [InlineData("global")]
+    [InlineData("cn")]
+    public async Task RotationPreservesOriginalTimeButNeverOverridesANewerFailure(string edition)
+    {
+        var root = Directory.CreateTempSubdirectory("qoder-rotation-");
+        try
+        {
+            var at = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds()-120);
+            var response = DesktopResponse.Replace("global", edition);
+            var previous = Path.Combine(root.FullName, "main.1.log");
+            var current = Path.Combine(root.FullName, "main.log");
+            await File.WriteAllTextAsync(previous, DesktopLine(at,response));
+            await File.WriteAllTextAsync(current, "new log\n");
+            var source = new QoderDesktopQuotaSource(root.FullName, edition: edition);
+            var observed = Assert.IsType<SubscriptionObservation>(await source.CollectAsync());
+            Assert.Equal(at, observed.ObservedAt);
+            Assert.Equal(edition, observed.CreditQuota?.Edition);
+            await File.AppendAllTextAsync(current, DesktopLine(at.AddMinutes(1),response.Replace(":200", ":401")));
+            await Assert.ThrowsAsync<QoderDesktopQuotaUnavailableException>(async () => await source.CollectAsync());
+        }
+        finally { root.Delete(true); }
+    }
+
     private const string DesktopPrefix = " [INFO] [main] [Auth] [AccountUsage] \u7528\u91cf\u54cd\u5e94\u6458\u8981 ";
     private const string DesktopResponse = """
         {"operation":"account.getQuotaUsage","status":200,"environment":"prod","region":"global","displayMode":"qoder",

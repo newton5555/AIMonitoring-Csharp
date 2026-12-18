@@ -37,6 +37,7 @@
     ['preflight-unconfirmed', '未确认 Antigravity 网络连通性，没有启动额度查询'],
     ['query-timeout', 'Antigravity 额度查询超时，请稍后重试'],
     ['format-incompatible', '无法识别当前 Antigravity CLI 返回的额度格式'],
+    ['verification-required', 'Google 要求验证账号，请在终端运行 agy usage 并完成浏览器验证后重试'],
     ['authorization-required', 'Antigravity 明确要求验证或登录，请在 CLI 中处理后重试'],
     ['query-failed', '额度查询失败，原因未确认'],
     ['cli-not-installed', '未检测到 Antigravity CLI'],

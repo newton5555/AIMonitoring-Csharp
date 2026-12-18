@@ -68,12 +68,30 @@
       expiresAt:expires !== null && new Date(expires).getUTCFullYear() < 9999 ? new Date(expires).toISOString() : null,
       prorated:typeof q.prorated === 'boolean' ? q.prorated : null};
   }
+  function creditDetails(quota) {
+    const lines = [];
+    for (const [label,b] of [['套餐',quota?.included],['附加',quota?.addOn],['组织',quota?.organization]]) {
+      if (!b || b.unit !== 'credits' || (label === '组织' && b.available !== true)) continue;
+      const total = credit(b.total), used = credit(b.used);
+      if (total === 0) continue;
+      const left = credit(b.remaining) ?? (total !== null && used !== null && total >= used ? total - used : null);
+      if (left !== null) lines.push(label + '剩余 ' + formatCredits(left) + (total !== null ? ' / ' + formatCredits(total) : ''));
+      else if (used !== null) lines.push(label + '已用 ' + formatCredits(used));
+      else if (pct(b.usedPercent) !== null) lines.push(label + '已用 ' + b.usedPercent + '%');
+      else if (total !== null) lines.push(label + '总量 ' + formatCredits(total));
+    }
+    return lines;
+  }
+
   function adapt(frame, settings = {}, now = Date.now()) {
     if (!frame || frame.protocolVersion !== 1 || !Array.isArray(frame.agents) || !Array.isArray(frame.quotas)) return null;
     const generated = time(frame.generatedAt);
     const maxAge = typeof settings.maxFrameAgeMs === 'number' && settings.maxFrameAgeMs > 0 ? Math.min(75000, Math.max(1000, settings.maxFrameAgeMs)) : 20000;
     if (generated === null || generated > now + 30000 || generated < now - maxAge) return null;
     const agents = Object.create(null);
+    const agyIssue = ['paused','authorization-required','verification-required','cli-version-unsupported','cli-not-installed',
+      'query-timeout','format-incompatible','preflight-unconfirmed','query-failed','no-quota'].includes(frame.antigravityRefresh?.status)
+      ? frame.antigravityRefresh.status : null;
     for (const provider of providerIds) {
       const matches = frame.agents.filter(a => a && a.provider === provider);
       const a = matches.length === 1 ? matches[0] : null;
@@ -200,12 +218,15 @@
         creditQuotaObservedAt:time(creditHealth?.observedAt) !== null ? creditHealth.observedAt : null,
         quotaFailure: provider === 'qoder' ? (cliCandidates.length === 1 ? cliCandidates[0].failureCode ?? null : null) :
           provider === 'antigravity' && sources.length === 0
-          ? ((frame.quotas.find(q=>q?.provider==='antigravity' && q.sourceId==='headless') ?? frame.quotas.find(q=>q?.provider==='antigravity' && q.sourceId==='current-cli'))?.failureCode ?? null) : claudeFailure,
+          ? agyIssue ?? ((frame.quotas.find(q=>q?.provider==='antigravity' && q.sourceId==='headless') ?? frame.quotas.find(q=>q?.provider==='antigravity' && q.sourceId==='current-cli'))?.failureCode ?? null) : claudeFailure,
         quotaPlan: sources.length === 1 && typeof sources[0].plan === 'string' ? sources[0].plan.slice(0,100) : null,
         quotaSource: sources.length === 1 ? sources[0].sourceId : null,
         quotaObservedAt: sources.length === 1 && time(sources[0].health?.observedAt) !== null ? sources[0].health.observedAt : null,
         quotaAccountVerified:sources.length === 1 && (windows.length > 0 || creditQuota !== null) ? sources[0].accountVerified === true : null,
         localDate:typeof (credits?.localDate ?? stats?.localDate) === 'string' ? (credits?.localDate ?? stats?.localDate) : null,
+        creditUsageIncomplete:provider === 'qoder' && fresh && a.creditUsage?.edition === qoderEdition && a.creditUsage.complete === false,
+        agyCachesFailed:provider === 'antigravity' && !sources.length &&
+          ['statusline','island-cache'].every(id=>frame.quotas.some(q=>q?.provider===provider && q.sourceId===id && q.health?.state==='failed')),
         todayCredits:credit(credits?.today?.billableCredits),
         sevenDayCredits:credit(credits?.lastSevenDays?.billableCredits),
         yesterdayCredits:credit(credits?.yesterday?.billableCredits),
@@ -268,6 +289,8 @@
   }
   const cliNames = Object.freeze({ antigravity:'Antigravity CLI', qoder:'Qoder CLI' });
   const sharedQuotaFailures = Object.freeze({
+    'verification-required':'Google 要求账号验证，请在终端运行 agy usage',
+    'paused':'自动查询暂停，请完成验证后手动刷新', 'no-quota':'当前账号未返回额度窗口',
     'headless-query-failed':'CLI 查询失败', 'authorization-required':'需要重新授权或登录',
     'authorization-expired':'登录已失效', 'no-listener':'未发现本地监听服务',
     'endpoint-unavailable':'本地额度接口不可读', 'cache-stale':'缓存已过期',
@@ -288,7 +311,7 @@
     if (provider === 'claude' && Object.hasOwn(claudeQuotaFailures, code)) return claudeQuotaFailures[code];
     return Object.hasOwn(sharedQuotaFailures, code) ? sharedQuotaFailures[code] : '额度查询失败';
   }
-  const api = Object.freeze({constellationLayouts,fitConstellation,focusedSatellite,adapt,adaptRecentDays,formatQuotaFailure,formatTokens,exactTokens,formatCredits,normalizeCreditAccountQuota,providerIds,maxAgentSlots,activeSlotCount,normalizeAgentSlots,changeAgentSlot});
+  const api = Object.freeze({constellationLayouts,fitConstellation,focusedSatellite,adapt,adaptRecentDays,formatQuotaFailure,formatTokens,exactTokens,formatCredits,creditDetails,normalizeCreditAccountQuota,providerIds,maxAgentSlots,activeSlotCount,normalizeAgentSlots,changeAgentSlot});
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.STELLAR_TELEMETRY = api;
 })(typeof window === 'undefined' ? globalThis : window);

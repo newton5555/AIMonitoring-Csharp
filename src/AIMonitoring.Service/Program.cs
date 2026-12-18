@@ -73,14 +73,21 @@ try
     builder.Services.AddSingleton(sp => new AntigravityQuotaArchive(
         options.Agents.IsEnabled("antigravity") ? options.Agents.DatabasePath + ".agy-quota-snapshot.json" : null,
         sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<AntigravityQuotaArchive>>()));
+    var autoAgy = automatic && options.Agents.IsEnabled("antigravity") &&
+        File.Exists(Path.Combine(LocalStartup.StateDirectory, "agy-auto-refresh"));
     builder.Services.AddSingleton(sp =>
     {
         var clock = sp.GetRequiredService<TimeProvider>();
-        return new AntigravityQuotaRefresh(new GeminiHeadlessQuotaSource(null, clock), clock,
-            AntigravityQuotaRefresh.CanReachProviderAsync, options.Agents.IsEnabled("antigravity"),
+        return new AntigravityQuotaRefresh(new GeminiHeadlessQuotaSource(null, clock, dedicatedOnly: autoAgy,
+            legacyPreflight: AntigravityQuotaRefresh.CanReachProviderAsync), clock,
+            null, options.Agents.IsEnabled("antigravity"),
             sp.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping,
-            sp.GetRequiredService<ILogger<AntigravityQuotaRefresh>>(), sp.GetRequiredService<AntigravityQuotaArchive>());
+            sp.GetRequiredService<ILogger<AntigravityQuotaRefresh>>(), sp.GetRequiredService<AntigravityQuotaArchive>(),
+            autoAgy ? Path.Combine(LocalStartup.StateDirectory, "agy-auto-paused") : null);
     });
+    if (autoAgy)
+        builder.Services.AddHostedService<AutomaticQuotaRefresh>();
+    builder.Services.AddSingleton<LocalQuotaRefresh>();
     builder.Services.AddSingleton<SnapshotPublisher>();
     builder.Services.AddHostedService(sp => sp.GetRequiredService<SnapshotPublisher>());
     builder.Services.AddSingleton<SnapshotStream>();
@@ -101,6 +108,11 @@ try
     });
     app.MapGet("/api/v1/snapshot", (SnapshotPublisher publisher) =>
         publisher.Latest is { } snapshot ? Results.Ok(snapshot) : Results.StatusCode(503));
+    app.MapPost("/api/v1/quotas/{provider}/refresh", (HttpContext context, string provider, LocalQuotaRefresh local) =>
+        local.Begin(context, provider));
+    app.MapPost("/api/v1/quotas/antigravity/refresh", (HttpContext context, AntigravityQuotaRefresh refresh) =>
+        context.Request.Headers.ContainsKey("Origin") || context.Request.QueryString.HasValue
+            ? (IResult)Results.StatusCode(403) : Results.Json(refresh.BeginRefresh()));
     app.MapGet("/api/v1/consumption/{provider}/days", (HttpContext context, HistoryEndpoint history,
         string provider, string? from, string? to) => history.ReadAsync(context, provider, from, to));
     app.MapGet("/api/v1/quotas/history", (HttpContext context, QuotaHistoryEndpoint history) =>

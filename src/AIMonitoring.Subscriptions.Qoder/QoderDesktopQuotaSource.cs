@@ -39,10 +39,20 @@ public sealed class QoderDesktopQuotaSource : IMonitoringSource
             .Append(new FileInfo(Path.Combine(root.FullName, "main.log")))
             .Where(f => f.Exists && !f.Attributes.HasFlag(FileAttributes.ReparsePoint))
             .OrderByDescending(f => f.LastWriteTimeUtc).ThenByDescending(f => f.FullName, StringComparer.Ordinal)
-            .Take(2).ToArray();
+            .Take(1).ToArray();
         if (candidates.Length == 0) throw new QoderDesktopQuotaUnavailableException();
 
-        var latest = await ReadLatestAsync(candidates[0].FullName, _edition, cancellationToken).ConfigureAwait(false);
+        var current = candidates[0];
+        var latest = await ReadLatestAsync(current.FullName, _edition, cancellationToken).ConfigureAwait(false);
+        // Qoder rotates main.log at 10 MiB. Only consult its immediate predecessor when
+        // the complete current file was scanned and contained no account response.
+        if (latest is null && current.Length <= TailBytes)
+        {
+            var rotated = new FileInfo(Path.Combine(current.DirectoryName!, "main.1.log"));
+            if (rotated.Exists && !rotated.Attributes.HasFlag(FileAttributes.ReparsePoint) &&
+                rotated.LastWriteTimeUtc <= current.LastWriteTimeUtc)
+                latest = await ReadLatestAsync(rotated.FullName, _edition, cancellationToken).ConfigureAwait(false);
+        }
         if (latest is null || latest.Value.Quota is null || latest.Value.At > _clock.GetUtcNow())
             throw new QoderDesktopQuotaUnavailableException();
         var quota = latest.Value.Quota;
@@ -82,7 +92,7 @@ public sealed class QoderDesktopQuotaSource : IMonitoringSource
                 continue;
             if (latest is not null && at < latest.Value.At) continue;
             var jsonStart = line.IndexOf('{', close + 1);
-            if (jsonStart < 0) continue;
+            if (jsonStart < 0) { latest = (at, null); continue; }
             try
             {
                 using var doc = JsonDocument.Parse(line[jsonStart..]);

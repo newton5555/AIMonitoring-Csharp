@@ -7,6 +7,7 @@ if (-not (Test-Path -LiteralPath $ClaudeHome -PathType Container)) { throw 'Clau
 $settingsPath = Join-Path $ClaudeHome 'settings.json'
 $scriptPath = Join-Path $ClaudeHome 'aimonitoring-statusline.ps1'
 $source = Join-Path $PSScriptRoot 'ClaudeStatuslineCapture.ps1'
+if ($scriptPath.IndexOfAny([char[]]'$%!&^|<>`') -ge 0) { throw 'Unsupported script path.' }
 if ($scriptPath -match '["\r\n]') { throw 'Unsupported script path.' }
 $command = 'powershell.exe -NoProfile -NonInteractive -File "' + $scriptPath.Replace('\','/') + '"'
 $exists = Test-Path -LiteralPath $settingsPath -PathType Leaf
@@ -15,7 +16,12 @@ $settings = $original | ConvertFrom-Json
 if ($null -eq $settings -or $settings -isnot [pscustomobject]) { throw 'Expected a JSON settings object.' }
 $existing = $settings.PSObject.Properties['statusLine']
 if ($null -ne $existing) {
-    if ($existing.Value.type -eq 'command' -and $existing.Value.command -eq $command -and (Test-Path -LiteralPath $scriptPath -PathType Leaf)) {
+    if ($existing.Value.type -eq 'command' -and $existing.Value.command -eq $command) {
+        if (-not (Test-Path -LiteralPath $scriptPath)) {
+            [IO.File]::Copy($source,$scriptPath,$false)
+            Write-Output 'Missing AIMonitoring statusline script restored.'
+            return
+        }
         Write-Output 'AIMonitoring statusline already installed. No changes made.'
         return
     }
