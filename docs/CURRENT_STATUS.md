@@ -1,5 +1,12 @@
 # STELLAR 当前开发进度
 
+## 2026-12-19 · STELLAR 0.0.3
+
+- [安装与升级](RELEASE-0.0.3.md)涵盖 Windows x64 便携包、单独的 Wallpaper Engine 工程和托盘操作。[发布流程](RELEASING.md)以 GitHub 标签和附件校验为准。
+- 已合并四槽星图、分离的 5h 与周轨道、用量与额度分行显示及 Qoder 套餐到期提示。[近 15 天用量面板](STELLAR-RECENT-USAGE-PLAN.zh-CN.md)留待后续版本。
+- [后台实测记录](BACKEND-ACCOUNT-PLAN.zh-CN.md)涵盖 Codex、Claude、AGY 与 Qoder。上次 Windows 回归通过 203 项 .NET 测试和 77 项 JS 测试。Claude 真实额度、AGY 账号验证后的自动刷新、Qoder 国内版真实账号和 Wallpaper Engine 长时间运行仍待验证。
+- 本次发布目标是 GitHub Release。Steam 条目需单独授权更新。
+
 ## 2026-12-03：0.0.2 发布候选
 
 - Qoder Global 与 CN 已合入 GitHub `main`（`231126e`）。本地工作区中的 AGY 最近有效额度快照归档、过期后历史展示及相关测试纳入 0.0.2 候选，避免历史值驱动实时能量状态。

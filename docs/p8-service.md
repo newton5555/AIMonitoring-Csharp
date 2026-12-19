@@ -2,7 +2,9 @@
 
 ## Scope
 
-Codex and Claude Code only. AgentIsland integration remains deferred. No wallpaper/UI changes.
+The Windows Host serves Codex, Claude Code, Antigravity and one selected Qoder edition. See [0.0.3 setup](RELEASE-0.0.3.md) for the portable build.
+
+The native tray sends authenticated POST requests to `/api/v1/quotas/{provider}/refresh` for `claude`, `qoder` or `antigravity`. These routes reject browser Origin headers and query strings. Claude re-reads the status-line capture. Qoder checks configured sources. AGY starts a read-only CLI query when enabled. Requests within 30 seconds reuse the previous AGY attempt or return a cooldown for Claude and Qoder. Read the next snapshot for the result.
 
 ## Run
 

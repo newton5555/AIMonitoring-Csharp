@@ -36,6 +36,12 @@ The [Steam Workshop listing](https://steamcommunity.com/sharedfiles/filedetails/
 
 For versioning and automated builds, see [the release process](docs/RELEASING.md).
 
+## Monitoring in 0.0.3
+
+Open **Agent 监控设置** in the tray to diagnose Claude Code’s status line, query Antigravity, or choose Qoder Global or CN. AGY polling is optional and disabled by default. Local usage and subscription quota can be available independently. See [upgrade and troubleshooting steps](docs/RELEASE-0.0.3.md) and [Qoder sources](docs/QODER_MONITORING.md).
+
+To run this exact wallpaper version, import `Wallpaper/index.html` from the Windows ZIP or `index.html` from the Workshop ZIP. Steam distribution follows its own update schedule.
+
 ## Codex local consumption (experimental)
 
 ```sh
@@ -127,7 +133,7 @@ For optional Codex account-bound quotas add `codexAccounts` (same object as acco
 dotnet run --project src/AIMonitoring.Service -- /absolute/local/monitoring.local.json
 ````
 
-Authenticated GET `http://127.0.0.1:18765/api/v1/snapshot` with `Authorization: Bearer <secret>`. Loopback IPv4 only, exact Host, Origin headers rejected by default, no write API. Explicit loopback browser origins may be enabled as described below. Do not expose the port or share the secret. The frame is refreshed every five seconds; 503 until initial publication. Local agents and subscription quotas are separate arrays. Health states are pending/fresh/failed/stale/disabled; last-good observations are retained, not proof of current availability. AccountVerified describes the last successful identity-bound quota sample. Coverage counters are current scan coverage, not a guarantee of complete historical data. Statistics are event-time half-open periods in an explicit time zone (local default), Monday week start, UTC storage. Late imports may revise historical totals. Recent tokens are event-time sums, not measured instantaneous throughput. Each period is a separate ledger read; lifetime is the previous collected ledger total. No project paths or session IDs are returned. Wallpaper Engine compatibility, long-duration acceptance and real Claude quota validation remain open.
+Authenticated GET `http://127.0.0.1:18765/api/v1/snapshot` with `Authorization: Bearer <secret>`. Loopback IPv4 only, exact Host, Origin headers rejected by default. The [native tray controls](docs/p8-service.md) also require authentication. Explicit loopback browser origins may be enabled as described below. Do not expose the port or share the secret. The frame is refreshed every five seconds; 503 until initial publication. Local agents and subscription quotas are separate arrays. Health states are pending/fresh/failed/stale/disabled; last-good observations are retained, not proof of current availability. AccountVerified describes the last successful identity-bound quota sample. Coverage counters are current scan coverage, not a guarantee of complete historical data. Statistics are event-time half-open periods in an explicit time zone (local default), Monday week start, UTC storage. Late imports may revise historical totals. Recent tokens are event-time sums, not measured instantaneous throughput. Each period is a separate ledger read; lifetime is the previous collected ledger total. No project paths or session IDs are returned. Wallpaper Engine compatibility, long-duration acceptance and real Claude quota validation remain open.
 
 The snapshot includes explicit remaining percentage, used percentage, reset timestamps and duration seconds for each reported quota window. Session activity is an inference and becomes Unknown when its source is not fresh. An old successful quota sample can still have AccountVerified=true while its health is stale or failed; consumers must use both fields. The service removes its API token from the process environment after hashing it, before starting provider subprocesses.
 

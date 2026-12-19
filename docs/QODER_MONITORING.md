@@ -18,7 +18,7 @@ Session activity uses bounded tail reads of meaningful JSONL records, ignoring s
 
 ## STELLAR
 
-The first three slots remain the defaults; manually select Qoder in slot 4. Four visible stars form a wave, five an ellipse, six a hexagonal ring. Only four providers are available now. Focused stars enlarge and satellites occupy separate positions. Qoder uses its own green palette, credit energy and credit radiation; no fictional weekly/5h reset or collapse on zero paid credits. The same statistics card renders Credits instead of Tokens.
+Select Qoder in any of the four slots. If desktop data expires, open the matching edition’s usage panel, then click 重新读取 in the tray. The Host checks the current main.log and, after rotation, its same-session main.1.log when the new file has no account response. Re-reading preserves the original observation time. Focused stars enlarge and satellites occupy separate positions. Qoder uses its own green palette, credit energy and credit radiation; no fictional weekly/5h reset or collapse on zero paid credits. The same statistics card renders Credits instead of Tokens.
 
 The transparent Qoder mark is a third-party brand asset derived from the installed dark-theme icon. For STELLAR 0.0.3, the maintainer chose to retain the mark as a provider identifier and removed it from the internal release checklist. Ownership remains with Qoder; the mark does not imply affiliation or endorsement. The Host and Workshop remain separately released, with loopback authorization unchanged.
 

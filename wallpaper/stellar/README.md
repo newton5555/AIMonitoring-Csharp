@@ -35,11 +35,9 @@ AGY first-stage support is local Token-only monitoring: automatic startup discov
 
 ## Gemini-only AGY quota
 
-STELLAR Host reads local Antigravity usage and passive quota sources. It can discover an existing statusline capture or AgentIsland cache in automatic mode. Host never schedules Antigravity CLI quota queries, including when an older Host configuration lists a CLI executable or discovery flag.
+The Host discovers existing Statusline and AgentIsland cache observations. Use the Antigravity details card or the tray to request a read-only quota check. CLI 1.5.22 and newer use `agy usage --json`. Older supported versions retain the manual print-mode fallback. Requests within 30 seconds share an attempt. The original observation time determines freshness.
 
-Quota sources are the existing statusline capture and recent AgentIsland cache (`antigravityStatuslinePath` and `antigravityIslandCachePath`). Expired or missing quota is shown as unknown. Local Token totals are independent of subscription quotas.
-
-The refresh button in the Antigravity details card checks provider connectivity and runs the CLI's read-only `/usage` query once. The Host returns an acknowledgement immediately. Browser and Wallpaper Engine then read the same result and quota snapshot from telemetry, even if the page that started the query closes. Clicks during a query or within 30 seconds of its start reuse that attempt. There is no automatic retry. An expired CLI login may cause Antigravity to open its sign-in page after a manual click. If a query fails, the most recent valid data remains available until it expires.
+Automatic polling is off by default. Enable it in **Agent 监控设置** with a standard installation of AGY CLI 1.5.22 or newer. Successful checks repeat every three minutes. Transient failures back off to 6, 12 and 24 minutes. Authorization or eligibility errors pause polling across restarts. Complete any required verification in the official client and retry manually. A successful query clears the pause.
 
 ### Enable AGY statusline capture
 
