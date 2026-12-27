@@ -152,6 +152,18 @@
   // Full normalized snapshots replace, never merge, telemetry. No fake quota recovery.
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   let dataPanel, latestFollowFrame, followSlots;
+  let recentUsage, recentReader, recentFrameValid = false;
+  function invalidateRecent() {
+    recentFrameValid = false;
+    recentUsage?.sync(null,null);
+  }
+  function syncRecent() {
+    const a = agentById(config.focusedId);
+    const active = a && recentReader && recentFrameValid && document.body.dataset.autoConnect === 'true' &&
+      document.body.dataset.live === 'true' && !config.paused && !document.hidden &&
+      Date.now() - config.lastGeneratedAt <= finite(settings.maxFrameAgeMs,20000,1000,75000);
+    recentUsage?.sync(active ? a.id : null, active ? a.recentContext : null);
+  }
   let hoveredAgentId = null;
   function publishFollowData() {
     if (document.body.dataset.manual !== 'true')
@@ -222,6 +234,7 @@
       if (a.localDate && newDay && newDay > a.localDate && a.todayTotalTokens !== null && a.todayTotalTokens > 0)
         a.dailyDissipateTimer = 0;
       a.localDate = newDay;
+      a.recentContext = src.recentContext ?? null;
       a.todayTotalTokens = a.id !== 'qoder' && Number.isSafeInteger(src.todayTotalTokens) ? number(src.todayTotalTokens, Number.MAX_SAFE_INTEGER) : null;
       a.todayTokenScope = src.todayTokenScope === 'account' ? 'account' : 'local';
       a.accountRecentSevenTokens = Number.isSafeInteger(src.accountRecentSevenTokens) && src.accountRecentSevenTokens >= 0 ? src.accountRecentSevenTokens : null;
@@ -284,7 +297,10 @@
   }
 
   window.STELLAR_BRIDGE = {
+    setRecentReader(read) { recentReader = read; },
+    invalidateRecent,
     setConnectionBadge(mode, message) {
+      if (mode) invalidateRecent();
       const badge = document.getElementById('connectionBadge');
       document.body.dataset.live = String(!mode && document.body.dataset.manual !== 'true');
       const panelStatus = document.getElementById('dataPanelStatus');
@@ -369,7 +385,7 @@
       return {
         agentSlots: [...config.agentSlots],
         agents: Object.fromEntries(AGENTS.map(a => [a.id, {
-          activity:a.activity, todayTotalTokens:a.todayTotalTokens, weeklyRemainingPct:a.weeklyRemainingPct,
+          activity:a.activity, todayTotalTokens:a.todayTotalTokens, todayTokenScope:a.todayTokenScope, weeklyRemainingPct:a.weeklyRemainingPct,
           fiveHourRemainingPct:a.fiveHourRemainingPct, weeklyRemainingHours:a.weeklyRemainingHours,
           fiveHourResetsAt:a.fiveHourResetsAt, weeklyResetsAt:a.weeklyResetsAt,
           fiveHourRemainingHours:a.fiveHourRemainingMin == null ? null : a.fiveHourRemainingMin / 60,
@@ -411,7 +427,10 @@
     applySnapshot: applyBackendSnapshot,
     applyMonitoringFrame(frame) {
       const adapted = window.STELLAR_TELEMETRY?.adapt(frame, settings);
-      if (!adapted || Date.parse(frame.generatedAt) < Date.parse(latestFollowFrame?.generatedAt)) return false;
+      if (!adapted || Date.parse(frame.generatedAt) < Date.parse(latestFollowFrame?.generatedAt)) {
+        invalidateRecent();
+        return false;
+      }
       latestFollowFrame = frame;
       if (document.body.dataset.manual === 'true') return false;
       if (document.body.dataset.live !== 'true') {
@@ -419,9 +438,11 @@
         for (const a of AGENTS) { a._telemetrySeen = false; a._eventGuard = null; }
       }
       window.STELLAR_BRIDGE.setConnectionBadge(null);
+      recentFrameValid = true;
       return applyBackendSnapshot(adapted);
     },
     disconnect() {
+      invalidateRecent();
       latestFollowFrame = null;
       // Keep the manual preview, but never restore a disconnected Host frame on exit.
       if (document.body.dataset.manual === 'true') return;
@@ -448,7 +469,10 @@
       beginNativeUpdate(props);
       const val = k => props[k]?.value;
       if (props.showhoststatus) document.getElementById('hostStatusPanel').hidden = !val('showhoststatus');
-      if (props.connectlocalhost) document.body.dataset.autoConnect = String(val('connectlocalhost') === true);
+      if (props.connectlocalhost) {
+        document.body.dataset.autoConnect = String(val('connectlocalhost') === true);
+        if (!val('connectlocalhost')) invalidateRecent();
+      }
       if (slotKeys.some(k=>props[k])) {
         const specified = slotKeys.filter(k=>props[k]);
         if (specified.length === 1) {
@@ -479,7 +503,7 @@
       if (props.fps) { config.fpsLimit = finite(Number(props.fps.value),45,1,60); nativeProps.fps={value:config.fpsLimit}; }
       syncConfigUI();
     },
-    setPaused(isPaused) { config.paused = Boolean(isPaused); resetRenderClock(); }
+    setPaused(isPaused) { config.paused = Boolean(isPaused); resetRenderClock(); syncRecent(); }
   };
 
   const GLSL_COMMON = `
@@ -1211,7 +1235,7 @@
       const el = host.querySelector(`[data-star="${a.id}"]`);
       if (!el) continue;
       const usage = el.querySelector('.tag-usage');
-      const nextUsage = formatUsage(a);
+      const nextUsage = (a.todayTokenScope === 'account' ? '账号' : '') + formatUsage(a);
       if (usage.textContent !== nextUsage) usage.textContent = nextUsage;
       const metrics = el.querySelector('.tag-metrics');
       const activity = el.querySelector('.tag-activity');
@@ -1256,6 +1280,7 @@
     const a = agentById(config.focusedId);
     document.body.dataset.orbitFocus = a ? a.id : '';
     panel.hidden = !a;
+    syncRecent();
     if (panel.hidden) return;
     const isLive = document.body.dataset.live === 'true';
     const refresh = a.id === 'antigravity' && document.body.dataset.manual !== 'true';
@@ -1281,7 +1306,9 @@
     panel.querySelector('[data-quota-resets]').textContent = resets.length ? '预计重置 · ' + resets.join(' ／ ') : planExpiry;
     const current = panel.querySelector('[data-quota-current]');
     current.textContent = formatTagMetrics(a);
-    panel.querySelector('[data-local-usage]').textContent = '本机' + formatUsage(a);
+    panel.querySelector('[data-local-usage]').textContent = a.id === 'qoder' && a.todayCredits != null
+      ? '本机今日 ' + window.STELLAR_TELEMETRY.recentAmount([a.todayCredits]) + ' 计费积分'
+      : (a.todayTokenScope === 'account' ? '账号' : '本机') + formatUsage(a);
     const labels = [];
     const history = [];
     const details = panel.querySelector('[data-credit-details]');
@@ -1545,6 +1572,7 @@
     if (e.key !== 'Escape' || e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
     if (['INPUT','TEXTAREA','SELECT'].includes(e.target?.tagName)) return;
     engineSlotMenus.forEach(menu => menu.close());
+    if (recentUsage?.collapse(true)) return;
     clearFocus(byId('agentContext').contains(document.activeElement));
   });
   syncConfigUI();
@@ -1638,7 +1666,7 @@
   window.addEventListener('blur', endDrag);
   window.addEventListener('pointerleave', () => { config.mouseTargetActive = 0.0; });
   window.addEventListener('pointercancel', () => { endDrag(); config.mouseTargetActive = 0; });
-  canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); config.paused = true; });
+  canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); config.paused = true; syncRecent(); });
   canvas.addEventListener('webglcontextrestored', () => location.reload());
 
   refreshAgentSlots();
@@ -1689,6 +1717,8 @@
   sideBySide.addEventListener('change', onLayoutModeChange);
   function resetRenderClock() { lastFrameMs = 0; }
   document.addEventListener('visibilitychange', resetRenderClock);
+  document.addEventListener('visibilitychange', syncRecent);
+  window.addEventListener('pagehide', invalidateRecent);
   // The projected planes are computed once per star/frame for dust, clocks and pointer picking.
   function localDisk(a,k,scale) {
     const idx=AGENTS.indexOf(a), phase=atlas.surveyTime*(.088+idx*.008)+a.phaseOffset;
@@ -2098,6 +2128,7 @@
 
   // Data control panel: preview-only manual overrides, separate from visual drawer.
   dataPanel = window.STELLAR_DATA_PANEL?.initDataPanel(window.STELLAR_BRIDGE);
+  recentUsage = window.STELLAR_DATA_PANEL?.initRecentUsage((provider,signal) => recentReader(provider,signal), syncRecent);
 
   requestAnimationFrame(frame);
 })();

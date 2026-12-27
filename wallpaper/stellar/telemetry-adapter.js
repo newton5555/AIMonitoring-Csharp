@@ -243,6 +243,8 @@
         quotaObservedAt: sources.length === 1 && time(sources[0].health?.observedAt) !== null ? sources[0].health.observedAt : null,
         quotaAccountVerified:sources.length === 1 && (windows.length > 0 || creditQuota !== null) ? sources[0].accountVerified === true : null,
         localDate:typeof (credits?.localDate ?? stats?.localDate) === 'string' ? (credits?.localDate ?? stats?.localDate) : null,
+        // History must never inherit the display fallback to the global edition.
+        recentContext:recentContext(provider, credits ?? stats, a?.qoderEdition),
         creditUsageIncomplete:provider === 'qoder' && fresh && a.creditUsage?.edition === qoderEdition && a.creditUsage.complete === false,
         agyCachesFailed:provider === 'antigravity' && !sources.length &&
           ['statusline','island-cache'].every(id=>frame.quotas.some(q=>q?.provider===provider && q.sourceId===id && q.health?.state==='failed')),
@@ -264,15 +266,61 @@
         recentRateNorm:typeof rate === 'number' && Number.isFinite(rate) && rate >= 0 ? Math.min(1,Math.log1p(rate)/Math.log1p(ceiling)) : null,
         activity:a?.sessions?.state === 'fresh' ? ({Working:'working',Idle:'idle',NeedsUser:'waiting',Unknown:'unknown'})[a.activity] || 'unknown' : 'unknown'};
     }
+    // Token statistics are calculated at publication. Qoder's last complete scan
+    // can still refer to yesterday for one scan interval after Host midnight.
+    const qoder = agents.qoder.recentContext;
+    if (qoder && Object.values(agents).some(({recentContext:other}) =>
+        other?.timeZoneId === qoder.timeZoneId && other.localDate > qoder.localDate)) {
+      agents.qoder.recentContext = null;
+    }
     return {generatedAt:frame.generatedAt,agents};
   }
-  function adaptRecentDays(days, unit = 'tokens') {
-    if (!Array.isArray(days) || days.length !== 15 || !/^\d{4}-\d{2}-\d{2}$/.test(days[0]?.date ?? '')) return [];
-    const start = time(days[0].date);
-    // Treat calendar labels as UTC dates to avoid daylight-saving gaps in the browser.
-    if (start === null || days.some((day, index) => day?.date !== new Date(start + index * 86400000).toISOString().slice(0,10))) return [];
-    return unit === 'credits' ? days.map(day => ({date:day.date,totalCredits:credit(day.totalCredits)})) :
-      days.map(day => ({date:day.date,totalTokens:nonnegative(day.totalTokens)}));
+  function recentContext(provider, source, edition) {
+    const {localDate, timeZoneId} = source ?? {};
+    if (typeof timeZoneId !== 'string' || !timeZoneId.trim() || typeof localDate !== 'string' ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(localDate) || time(localDate) === null ||
+        new Date(localDate).toISOString().slice(0,10) !== localDate) return null;
+    if (provider === 'qoder' && (!['global','cn'].includes(edition) || source.edition !== edition)) return null;
+    return {provider,localDate,timeZoneId,edition:provider === 'qoder' ? edition : null};
+  }
+
+  function adaptRecentDays(days, context) {
+    if (!Array.isArray(days) || days.length !== 15 || !providerIds.includes(context?.provider) ||
+        !recentContext(context.provider,context,context.edition)) return [];
+    const credits = context.provider === 'qoder';
+    const key = credits ? 'totalCredits' : 'totalTokens';
+    // Host DateOnly labels, never instants in the browser's time zone.
+    const last = time(context.localDate);
+    const result = [];
+    for (const [i, day] of days.entries()) {
+      if (day?.date !== new Date(last - (14-i)*86400000).toISOString().slice(0,10)) return [];
+      if (credits ? day.edition !== context.edition || 'totalTokens' in day :
+          'edition' in day || 'totalCredits' in day) return [];
+      const value = day[key];
+      if (value !== null && ((credits ? credit(value) : nonnegative(value)) === null ||
+          value > Number.MAX_SAFE_INTEGER)) return [];
+      result.push(credits ? {date:day.date,totalCredits:value,edition:day.edition} :
+        {date:day.date,totalTokens:value});
+    }
+    return result;
+  }
+
+  // Add the decimal representations received from JSON without binary sum noise
+  // or rounding each day to the two places used by the compact credit badge.
+  function recentAmount(values) {
+    const known = values.filter(v => v !== null);
+    if (!known.length) return '未知';
+    const parts = known.map(v => {
+      const [digits, exponent = 0] = String(v).split('e');
+      const [whole,fraction = ''] = digits.split('.');
+      return {integer:BigInt(whole + fraction), scale:fraction.length - Number(exponent)};
+    });
+    const scale = Math.max(0, ...parts.map(p => p.scale));
+    const total = parts.reduce((n,p) => n + p.integer * 10n ** BigInt(scale-p.scale),0n);
+    const raw = String(total).padStart(scale+1,'0');
+    const split = raw.length-scale;
+    const fraction = raw.slice(split).replace(/0+$/,'');
+    return BigInt(raw.slice(0,split)).toLocaleString('en-US') + (fraction ? '.'+fraction : '');
   }
   // Index by visible count; render in slot order after dropping empty slots.
   const constellationLayouts = Object.freeze({
@@ -330,7 +378,7 @@
     if (provider === 'claude' && Object.hasOwn(claudeQuotaFailures, code)) return claudeQuotaFailures[code];
     return Object.hasOwn(sharedQuotaFailures, code) ? sharedQuotaFailures[code] : '额度查询失败';
   }
-  const api = Object.freeze({constellationLayouts,fitConstellation,focusedSatellite,adapt,adaptRecentDays,formatQuotaFailure,formatQoderPlanExpiry,formatTokens,exactTokens,formatCredits,creditDetails,normalizeCreditAccountQuota,providerIds,maxAgentSlots,activeSlotCount,normalizeAgentSlots,changeAgentSlot});
+  const api = Object.freeze({constellationLayouts,fitConstellation,focusedSatellite,adapt,adaptRecentDays,recentAmount,formatQuotaFailure,formatQoderPlanExpiry,formatTokens,exactTokens,formatCredits,creditDetails,normalizeCreditAccountQuota,providerIds,maxAgentSlots,activeSlotCount,normalizeAgentSlots,changeAgentSlot});
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.STELLAR_TELEMETRY = api;
 })(typeof window === 'undefined' ? globalThis : window);

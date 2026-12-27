@@ -19,6 +19,7 @@ function start({managed=true, enabled=true, file=false, lively=false, httpsRemot
   const attemptStartedAt=new Date().toISOString();
   let currentResult=panelResult, currentStatus=panelStatus;
   const bridge={
+    setRecentReader:read=>bridge.read=read,
     startOfflineDemo:()=>demos++,
     isManagedWallpaper:()=>managed,
     wallpaperFragment:()=> '#we=1&props=%7B%7D',
@@ -35,7 +36,7 @@ function start({managed=true, enabled=true, file=false, lively=false, httpsRemot
     location:{protocol,hostname,origin,pathname,hash:'',
       replace:value=>navigated=value},
     document:{body,getElementById:id=>id==='drawerClose'?drawerClose:panel,querySelector:selector=>selector==='[data-quota-actions]'?quotaActions:refreshStatus,querySelectorAll:()=>[]},
-    window:{STELLAR_BRIDGE:bridge,STELLAR_SETTINGS:{maxFrameAgeMs:75000},addEventListener:(type,handler)=>{events[type]=handler;}},
+    window:{STELLAR_BRIDGE:bridge,STELLAR_TELEMETRY:require('./telemetry-adapter.js'),STELLAR_SETTINGS:{maxFrameAgeMs:75000},addEventListener:(type,handler)=>{events[type]=handler;}},
     setTimeout(fn,ms){const timer={fn,ms,cleared:false};timers.push(timer);return timer;},
     clearTimeout(timer){if(timer)timer.cleared=true;},
     fetch:async (url, options)=>{
@@ -53,7 +54,7 @@ function start({managed=true, enabled=true, file=false, lively=false, httpsRemot
   };
   vm.runInNewContext(script,context);
   return {calls,applied,body,frames:()=>frames,demos:()=>demos,disconnected:()=>disconnected,navigated:()=>navigated,
-    quotaActions, refresh:()=>quotaActions.click({target:{closest:()=>true}}), refreshStatus,
+    read:bridge.read, quotaActions, refresh:()=>quotaActions.click({target:{closest:()=>true}}), refreshStatus,
     closeDrawer:()=>drawerClose.close(),
     setManualQuotaAttempt(status, startedAt=attemptStartedAt) {
       frame.antigravityRefresh={status,startedAt};
@@ -63,6 +64,31 @@ function start({managed=true, enabled=true, file=false, lively=false, httpsRemot
     async tick(ms){const timer=timers.find(t=>!t.cleared&&t.ms===ms);assert.ok(timer,'timer '+ms);timer.cleared=true;timer.fn();await settle();}
   };
 }
+
+test('history is opt-in, same-origin, GET only and never adds a version or edition query',async()=>{
+  for (const source of [{file:true},{lively:true},{staticPreview:true},{httpsRemote:true}])
+    assert.equal(start(source).read,undefined);
+  const x=start();
+  const history=()=>x.calls.filter(c=>c.url.includes('/recent/'));
+  assert.equal(history().length,0);
+  const {signal}=new AbortController();
+  for (const provider of ['codex','claude','antigravity','qoder']) {
+    await x.read(provider,signal);
+    const {url,options}=history().at(-1);
+    assert.equal(url,'/wallpaper/consumption/recent/'+provider);
+    assert.equal(options.method??'GET','GET');
+    assert.equal(options.credentials,'same-origin');
+    assert.equal(options.mode,'same-origin');
+    assert.equal(options.redirect,'error');
+    assert.equal(options.cache,'no-store');
+    assert.equal(options.signal,signal);
+    assert.deepEqual({...options.headers},{'X-Stellar-Client':'1'});
+  }
+  await assert.rejects(x.read('qoder?edition=cn',signal));
+  x.body.dataset.autoConnect='false';
+  await assert.rejects(x.read('codex',signal));
+  assert.equal(history().length,4);
+});
 
 test('a hidden refresh action cannot start an AGY query', async () => {
   const x = start();

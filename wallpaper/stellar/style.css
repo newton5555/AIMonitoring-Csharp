@@ -394,3 +394,62 @@ body:has(.mode-badge:not([hidden])) .atlas-caption{bottom:max(61px,8.2vh)}
 .agent-context .orbit-legend{font:clamp(12px,1.4vh,15px)/1.6 system-ui,sans-serif;color:#bccbe1;letter-spacing:.02em}
 
 .agent-context [data-quota-resets]{font-size:clamp(12px,1.4vh,15px);color:#becde3;font-variant-numeric:tabular-nums}
+
+/* Local calendar in the existing spectrum column. No additional canvas pass. */
+.recent { margin-top:12px; border-top:1px solid #bbcfdf38; font-size:13px; font-variant-numeric:tabular-nums; container-type:inline-size }
+.recent [hidden] { display:none!important }
+.recent button { background:none; color:#d8e5f4; border:0; font:inherit; cursor:pointer; text-shadow:inherit }
+.recent button:hover:not(:disabled),.recent button:focus-visible { color:var(--agent-color) }
+.recent button:focus-visible { outline:1px solid var(--agent-color); outline-offset:1px }
+.recent button:disabled { opacity:.34; cursor:default }
+#recentToggle { display:flex; align-items:center; justify-content:space-between; width:100%; min-height:36px; font-weight:600; letter-spacing:.06em }
+#recentToggle::after { content:""; width:7px; height:7px; margin:0 6px 4px; border:solid var(--agent-color); border-width:0 1.5px 1.5px 0; transform:rotate(45deg) }
+#recentToggle span { display:none; font-size:12px; font-weight:400; margin:0 8px 0 auto }
+#recentToggle[aria-expanded=true]::after { transform:rotate(225deg); margin-bottom:-4px }
+.recent-state,.recent-meta,.recent-total,.recent-axis,.recent-day,.recent-day output { display:flex; align-items:center; justify-content:space-between; gap:6px }
+.recent-state,.recent-meta,.recent-axis { font-size:12px; color:#b9cadf }
+.recent-state [data-retry] { flex:none; padding:4px; text-decoration:underline }
+.recent-total { justify-content:flex-start; align-items:baseline; margin:1px 0 8px; color:var(--agent-color) }
+.recent-total strong { font:500 clamp(19px,2.45vh,26px)/1.25 system-ui,sans-serif; color:#f2f5fb; overflow-wrap:anywhere }
+.recent-total span { flex:none }
+.recent-bars { display:grid; grid-template-columns:repeat(15,minmax(0,1fr)); height:clamp(50px,7.6vh,88px); border-bottom:1px solid #d6e9ff40; background:linear-gradient(#c7d8ed1f,#c7d8ed1f) center/100% 1px no-repeat }
+.recent-bars button { display:flex; align-items:flex-end; justify-content:center; height:100%; min-width:0 }
+.recent-bars button::before { content:""; width:56%; max-width:18px; border-radius:2px 2px 0 0; background:var(--agent-color); opacity:.56 }
+.recent-bars .positive::before { height:var(--height); min-height:3px }
+.recent-bars .zero::before { height:2px; background:#dce3ef; opacity:1 }
+.recent-bars .unknown::before { height:4px; margin-bottom:5px; border:1px solid #bfcee1; background:none; opacity:.8 }
+.recent-bars .reading { background:#c9dfff14; box-shadow:0 2px var(--agent-color) }
+.recent-bars .reading::before { opacity:1 }
+.recent-axis { margin:5px 0 4px; font-size:11px }
+.recent-axis span { flex:1 }
+.recent-axis :nth-child(2) { text-align:center }
+.recent-axis :last-child { text-align:right }
+.recent-day { border-top:1px solid #bbcfdf24; padding-top:3px }
+.recent-day button { width:28px; font:22px/30px Georgia,serif }
+.recent-day output { flex:1; flex-wrap:wrap; gap:0 6px; font-size:12px }
+.recent-day b { font-size:13px; font-weight:550; color:#f2f5fb; overflow-wrap:anywhere }
+@container (max-width:330px) {
+  .recent-day output { flex-direction:column }
+  .recent-day b { font-size:12px }
+}
+@media(min-width:561px) {
+  .agent-context.recent-open { top:clamp(28vh,calc(94vh - 480px),34vh); max-height:66vh }
+}
+@media(max-width:900px),(max-height:710px) {
+  .agent-context:not([hidden]):has(.recent:not([hidden])) { display:flex; flex-direction:column }
+  .agent-context > * { flex-shrink:0 }
+  .agent-context .atlas-kicker,.agent-context header { order:-2 }
+  .agent-context .recent { order:-1; margin-top:5px }
+  .agent-context.recent-open > :not(header,.recent) { display:none }
+  #recentToggle { min-height:30px }
+  #recentToggle[aria-expanded=true] span { display:inline }
+  .agent-context.recent-open .recent-total { margin:0 0 5px }
+  .recent-bars { height:46px }
+}
+@media(max-width:560px) {
+  .agent-context.recent-open { top:max(46%,calc(91% - 245px)); max-height:45vh }
+}
+@media(prefers-reduced-motion:no-preference) {
+  .recent [data-series] { animation:recentReveal .2s ease-out }
+  @keyframes recentReveal { from {opacity:0; transform:translateY(4px)} }
+}

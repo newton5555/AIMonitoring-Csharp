@@ -35,9 +35,10 @@ test('recent chart accepts fifteen consecutive dates across the year boundary an
     date:new Date(Date.UTC(2026,11,23+index)).toISOString().slice(0,10),
     totalTokens:index===0 ? null : index===1 ? 0 : 40
   }));
-  assert.deepEqual(adaptRecentDays(days),days);
-  assert.deepEqual(adaptRecentDays(days.slice(1)),[]);
-  assert.deepEqual(adaptRecentDays([days[1],...days.slice(1)]),[]);
+  const context={provider:'codex',localDate:'2027-01-06',timeZoneId:'China Standard Time'};
+  assert.deepEqual(adaptRecentDays(days,context),days);
+  assert.deepEqual(adaptRecentDays(days.slice(1),context),[]);
+  assert.deepEqual(adaptRecentDays([days[1],...days.slice(1)],context),[]);
 });
 test('ambiguous accounts require explicit selection',()=>{let f=fixture();f.quotas.push(source('codex','b'));assert.equal(adapt(f,{},now).agents.codex.weeklyRemainingPct,null);assert.equal(adapt(f,{quotaSelection:{codex:{sourceId:'a'}}},now).agents.codex.weeklyRemainingPct,0)});
 test('ambiguous limit buckets require explicit selection',()=>{let f=fixture();f.quotas[0].windows.push(window(604800,90,'other'));assert.equal(adapt(f,{},now).agents.codex.weeklyRemainingPct,null);assert.equal(adapt(f,{quotaSelection:{codex:{limitId:'other'}}},now).agents.codex.weeklyRemainingPct,90)});
@@ -129,8 +130,11 @@ test('Qoder CLI is the single preferred source, fallback retains CLI failure and
 });
 test('Credit history preserves decimal, zero and unknown without inventing token totals',()=>{
   const days=Array.from({length:15},(_,i)=>({date:new Date(Date.UTC(2026,11,1+i)).toISOString().slice(0,10),totalCredits:i===0?null:i===1?0:1.125}));
-  assert.deepEqual(adaptRecentDays(days,'credits'),days);
-  assert.equal(adaptRecentDays(days)[2].totalTokens,null);
+  const context={provider:'qoder',edition:'global',localDate:'2026-12-15',timeZoneId:'UTC'};
+  assert.deepEqual(adaptRecentDays(days,context),[]);
+  days.forEach(d=>d.edition='global');
+  assert.deepEqual(adaptRecentDays(days,context),days);
+  assert.deepEqual(adaptRecentDays(days,{...context,provider:'codex'}),[]);
 });
 test('constellation layouts follow visible slot count and retain spacing and safe margins across aspect ratios',()=>{
   const {constellationLayouts,fitConstellation,focusedSatellite,normalizeAgentSlots}=require('./telemetry-adapter.js');

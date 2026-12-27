@@ -142,6 +142,15 @@
   }
   // Host page: show labeled fake data until a real telemetry snapshot arrives.
   window.STELLAR_BRIDGE?.startOfflineDemo();
+  window.STELLAR_BRIDGE?.setRecentReader?.(async (provider, signal) => {
+    if (!enabled() || !window.STELLAR_TELEMETRY.providerIds.includes(provider)) throw Error('Unavailable');
+    const response = await fetch('/wallpaper/consumption/recent/' + provider, {
+      mode:'same-origin', credentials:'same-origin', cache:'no-store', redirect:'error',
+      headers:{'X-Stellar-Client':'1'}, signal
+    });
+    if (!response.ok) throw Object.assign(Error('History unavailable'), {status:response.status});
+    return response.json();
+  });
   let reportPoll = () => {};
   if (location.hash === '#input-debug') {
     const panel = document.createElement('output');
@@ -241,6 +250,7 @@
         : '在线 · 等待有效监控数据');
       delay = 5000;
     } catch (error) {
+      window.STELLAR_BRIDGE?.invalidateRecent?.();
       if (error.message !== 'Unavailable') {
         reportPoll(error.name);
         status(error instanceof SyntaxError ? '在线 · 数据格式异常' : '连接中断 · 正在重试');

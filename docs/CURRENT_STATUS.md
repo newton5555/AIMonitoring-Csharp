@@ -1,5 +1,9 @@
 # STELLAR 当前开发进度
 
+## 候选分支 · 近 15 天本机用量
+
+在动画候选 `ed63f90` 上增加按需展开的逐日用量。见[交互、数据边界和本机验收](STELLAR-RECENT-USAGE-PLAN.zh-CN.md)。尚未合并或发布。
+
 ## 2026-12-19 · STELLAR 0.0.3
 
 - [安装与升级](RELEASE-0.0.3.md)涵盖 Windows x64 便携包、单独的 Wallpaper Engine 工程和托盘操作。[发布流程](RELEASING.md)以 GitHub 标签和附件校验为准。

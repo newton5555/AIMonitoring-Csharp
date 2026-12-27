@@ -39,7 +39,7 @@
     <div class="data-grid">
       <label>周剩余 %<input data-field="weeklyRemainingPct" type="range" min="0" max="100" value="78"><output data-out="weeklyRemainingPct">78</output></label>
       <label>5h 剩余 %<input data-field="fiveHourRemainingPct" type="range" min="0" max="100" value="66"><output data-out="fiveHourRemainingPct">66</output></label>
-      <label>今日 Token<input data-field="todayTotalTokens" type="number" min="0" step="100000" value="4200000"></label>
+      <label><span data-today-label>今日 Token</span><input data-field="todayTotalTokens" type="number" min="0" step="100000" value="4200000"></label>
       <label>5h 重置剩余 h<input data-field="fiveHourRemainingHours" type="number" min="0" max="5" step="0.1" value="2.2"></label>
       <label>周重置剩余 h<input data-field="weeklyRemainingHours" type="number" min="0" max="168" step="1" value="80"></label>
       <label>活动<select data-field="activity"><option value="working">working</option><option value="waiting">waiting</option><option value="idle">idle</option><option value="unknown">unknown</option></select></label>
@@ -101,6 +101,23 @@
     <button type="button" class="mini-btn" data-quota-refresh>刷新额度</button>
     <p data-quota-refresh-status role="status"></p>
   </div>
+  <section class="recent" id="recentUsage" hidden>
+    <button type="button" id="recentToggle" aria-expanded="false" aria-controls="recentBody">近 15 天用量<span>返回详情</span></button>
+    <div id="recentBody" hidden>
+      <div class="recent-state"><span role="status"></span><button type="button" data-retry hidden>重试</button></div>
+      <div data-series hidden>
+        <div class="recent-meta"><span data-source></span><span data-known></span></div>
+        <div class="recent-total"><strong></strong><span></span></div>
+        <div class="recent-bars" role="group" aria-label="逐日用量，左右键切换日期"></div>
+        <div class="recent-axis" aria-hidden="true"><span></span><span></span><span>今天</span></div>
+        <div class="recent-day">
+          <button type="button" data-step="-1" aria-label="前一天">‹</button>
+          <output aria-live="polite"><span></span><b></b></output>
+          <button type="button" data-step="1" aria-label="后一天">›</button>
+        </div>
+      </div>
+    </div>
+  </section>
 </aside>
 
   <div class="drawer" id="drawer">

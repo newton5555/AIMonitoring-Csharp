@@ -81,6 +81,7 @@
         includedUsed: a.creditQuota?.included?.used ?? null, overallUsedPercent: a.creditQuota?.overallUsedPercent ?? null
       });
       else Object.assign(agents[id], {
+        todayTokenScope: a.todayTokenScope,
         todayTotalTokens: a.todayTotalTokens ?? null, weeklyRemainingPct: a.weeklyRemainingPct ?? null,
         fiveHourRemainingPct: a.fiveHourRemainingPct ?? null, fiveHourRemainingHours: a.fiveHourRemainingHours ?? null,
         weeklyRemainingHours: a.weeklyRemainingHours ?? null,
@@ -187,6 +188,8 @@
       const block = rootEl.querySelector(`[data-agent="${id}"]`);
       const a = state.agents?.[id];
       if (!block || !a) continue;
+      const source = block.querySelector('[data-today-label]');
+      if (source) source.textContent = mode === 'follow' && a.todayTokenScope === 'account' ? '账号今日 Token' : '今日 Token';
       for (const [field, value] of Object.entries(a)) {
         if (field === 'enabled') continue;
         const el = block.querySelector(`[data-field="${field}"]`);
@@ -293,11 +296,182 @@
     return { syncFollow, setOpen };
   }
 
+  // The focused star owns this view. Telemetry may refresh every few seconds,
+  // but only a changed source/calendar or an explicit action replaces the series.
+  function initRecentUsage(read, checkContext) {
+    const section = document.getElementById('recentUsage');
+    const panel = section.parentElement;
+    const find = selector => section.querySelector(selector);
+    const toggle = find('#recentToggle'), body = find('#recentBody');
+    const status = find('[role=status]'), retry = find('[data-retry]');
+    const series = find('[data-series]'), bars = find('.recent-bars');
+    const prev = find('[data-step="-1"]'), next = find('[data-step="1"]');
+    const {adaptRecentDays,recentAmount} = root.STELLAR_TELEMETRY;
+    let identity, context, pending, expiry, cooldown, retryAt = 0;
+    let rows = [], selected = 14;
+
+    function reset() {
+      pending?.abort();
+      pending = null;
+      clearTimeout(expiry);
+      clearTimeout(cooldown);
+      body.removeAttribute('aria-busy');
+      series.hidden = retry.hidden = true;
+      rows = [];
+      bars.replaceChildren();
+      for (const el of series.querySelectorAll('span,strong,b')) el.textContent = '';
+      status.textContent = '';
+    }
+    function collapse(restoreFocus = false) {
+      if (body.hidden) return false;
+      reset();
+      body.hidden = true;
+      toggle.setAttribute('aria-expanded','false');
+      panel.classList.remove('recent-open');
+      panel.scrollTop = 0;
+      if (restoreFocus) toggle.focus();
+      return true;
+    }
+    function sync(provider, current) {
+      const key = JSON.stringify([provider,current?.edition,current?.localDate,current?.timeZoneId]);
+      if (key === identity) return;
+      identity = key;
+      collapse();
+      context = current;
+      section.hidden = !provider;
+      if (provider) panel.scrollTop = 0;
+    }
+    function reveal() {
+      // Scroll the detail area only, never pan the wallpaper or move keyboard focus.
+      if (panel.scrollHeight > panel.clientHeight) panel.scrollTop = panel.scrollHeight;
+    }
+    function message(text, canRetry = false) {
+      status.textContent = text;
+      retry.hidden = !canRetry;
+      retry.disabled = retryAt > Date.now();
+      if (retry.disabled) cooldown = setTimeout(() => { retry.disabled = false; },retryAt-Date.now());
+      reveal();
+    }
+    function showDay(index, commit = false) {
+      if (!rows[index]) return;
+      if (commit) selected = index;
+      const day = rows[index];
+      find('output span').textContent = day.label;
+      find('output b').textContent = day.amount;
+      Array.from(bars.children).forEach((button,i) => {
+        button.tabIndex = i === selected ? 0 : -1;
+        button.setAttribute('aria-pressed',String(i === selected));
+        button.classList.toggle('reading',i === index);
+      });
+      prev.disabled = selected === 0;
+      next.disabled = selected === 14;
+    }
+    function render(days) {
+      const credits = context.provider === 'qoder';
+      const unit = credits ? '计费积分' : 'Token';
+      const edition = context.edition === 'cn' ? '国内版' : '国际版';
+      const values = days.map(day => credits ? day.totalCredits : day.totalTokens);
+      const known = values.filter(v => v !== null);
+      const peak = Math.max(0,...known);
+      const source = credits ? '本机 · ' + edition : '本机';
+      find('[data-source]').textContent = credits ? source + ' · 已记录' : '本机已记录用量';
+      find('[data-known]').textContent = '已知 ' + known.length + ' / 15 天';
+      find('strong').textContent = recentAmount(values);
+      find('.recent-total span').textContent = unit;
+      rows = days.map(({date},i) => {
+        const label = date + (i === 14 ? ' · 截至目前' : '');
+        const v = values[i];
+        const amount = v === null ? '未知' : recentAmount([v]) + ' ' + unit;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = v === null ? 'unknown' : v === 0 ? 'zero' : 'positive';
+        button.setAttribute('aria-label',source + ' ' + label + ' ' + amount);
+        if (v > 0) button.style.setProperty('--height',(100*v/peak)+'%');
+        button.addEventListener('pointermove', e => {
+          if (e.pointerType === 'mouse' && !button.classList.contains('reading')) showDay(i);
+        });
+        button.addEventListener('click', () => showDay(i,true));
+        button.addEventListener('focus', () => showDay(i,true));
+        bars.append(button);
+        return {label,amount};
+      });
+      const axis = section.querySelectorAll('.recent-axis span');
+      axis[0].textContent = days[0].date.slice(5).replace('-','/');
+      axis[1].textContent = days[7].date.slice(5).replace('-','/');
+      axis[2].textContent = '今天';
+      showDay(14,true);
+      status.textContent = '';
+      series.hidden = false;
+      reveal();
+      expiry = setTimeout(() => {
+        reset();
+        message('用量快照已超过 5 分钟，请重新读取',true);
+      },300000);
+    }
+    async function load() {
+      checkContext();
+      if (body.hidden || pending) return;
+      reset();
+      if (!context) return message('等待本机用量与日期更新，请稍后重新展开');
+      if (Date.now() < retryAt) return message('本机后台繁忙，请稍后重试',true);
+      const request = pending = new AbortController();
+      const timer = setTimeout(() => {
+        if (pending !== request) return;
+        reset();
+        message('读取超时',true);
+      },5000);
+      body.setAttribute('aria-busy','true');
+      message('正在读取本机用量…');
+      try {
+        const data = await read(context.provider, request.signal);
+        checkContext();
+        if (pending !== request) return;
+        const days = adaptRecentDays(data,context);
+        if (!days.length) return message('用量格式、日期或版别不匹配，请稍后重试',true);
+        render(days);
+      } catch (error) {
+        checkContext();
+        if (pending !== request) return;
+        if (error.status === 429) retryAt = Date.now()+3000;
+        const errors = {
+          401:'请先重新授权连接本机后台', 403:'壁纸请求未通过本机校验',
+          404:'此来源未启用或后台未支持历史用量', 429:'本机后台繁忙，请稍后重试',
+          503:'本机用量暂不可用，请稍后重试'
+        };
+        message(errors[error.status] ?? (error instanceof SyntaxError ? '用量格式异常' : '读取本机用量失败'),true);
+      } finally {
+        clearTimeout(timer);
+        if (pending === request) {
+          pending = null;
+          body.removeAttribute('aria-busy');
+        }
+      }
+    }
+    toggle.addEventListener('click', () => {
+      if (collapse()) return;
+      body.hidden = false;
+      toggle.setAttribute('aria-expanded','true');
+      panel.classList.add('recent-open');
+      load();
+    });
+    retry.addEventListener('click', () => { toggle.focus(); load(); });
+    bars.addEventListener('pointerleave', () => showDay(selected));
+    bars.addEventListener('keydown', e => {
+      const target = {ArrowLeft:selected-1, ArrowRight:selected+1, Home:0, End:14}[e.key];
+      if (!Number.isInteger(target)) return;
+      e.preventDefault();
+      bars.children[target]?.focus();
+    });
+    prev.addEventListener('click', () => showDay(selected-1,true));
+    next.addEventListener('click', () => showDay(selected+1,true));
+    return {sync,collapse};
+  }
+
   const api = {
     AGENTS, ACTIVITIES,
     clampPct, clampNonNeg, hoursFromNow, creditBucket,
     defaultManualState, stateFromSnapshot,
-    buildManualSnapshot, collectStateFromForm, fillForm, initDataPanel
+    buildManualSnapshot, collectStateFromForm, fillForm, initDataPanel, initRecentUsage
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.STELLAR_DATA_PANEL = api;
