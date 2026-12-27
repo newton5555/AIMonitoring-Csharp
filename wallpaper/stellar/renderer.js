@@ -479,7 +479,7 @@
       if (props.fps) { config.fpsLimit = finite(Number(props.fps.value),45,1,60); nativeProps.fps={value:config.fpsLimit}; }
       syncConfigUI();
     },
-    setPaused(isPaused) { config.paused = Boolean(isPaused); }
+    setPaused(isPaused) { config.paused = Boolean(isPaused); resetRenderClock(); }
   };
 
   const GLSL_COMMON = `
@@ -503,13 +503,18 @@
     }
     return sum;
   }
-  vec3 smoothCurl(vec3 p, float t) {
-    vec3 q = p * 1.1;
-    return vec3(
-      sin(q.y * 1.35 + t * 0.52) * cos(q.z * 1.15 - t * 0.34),
-      sin(q.z * 1.25 - t * 0.40) * cos(q.x * 1.35 + t * 0.46),
-      sin(q.x * 1.15 + t * 0.36) * cos(q.y * 1.25 - t * 0.48)
-    );
+  float nebulaRadius(float weekly) { return .087+.091*sqrt(weekly); }
+  float diskHeight(float pitch) { return .61+.19*pitch; }
+  float spiralAngle(float r,float t,float yaw) {
+    return yaw+.155*t-3.65*log(.18+r)+.14*sin(5.*r-.92*t);
+  }
+  float shellReach(float t) { return 1.+.12*sin(1.85*t); }
+  float wingAngle(float yaw,float t) { return .13+.11*sin(yaw)+.064*sin(1.28*t); }
+  float wingHeight(float x,float t,float pitch) {
+    return (.39+.06*pitch)*(.77+.23*smoothstep(.0,.48,x))*(1.+.11*sin(1.72*t-3.25*x));
+  }
+  float ringRadius(float a,float yaw,float t) {
+    return .65+.084*sin(2.*a+yaw+.36*t)+.034*sin(4.*a-1.14*t);
   }
   mat2 rot2(float a) { float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
   `;
@@ -685,72 +690,101 @@
     return color * max(spikes * 0.85, core * 0.92);
   }
 
-  // Project each nebula into its own inclined plane. The reset clocks
-  // stay in screen space so dragging the gas never changes their reading.
+  // Advect two scales of density in each provider's own flow coordinates.
+  // Gas and particles share the projected axes, never the reset clock phase.
   vec3 nebula(vec2 uv) {
     float power = uShape > 2.5 ? .24+.73*sqrt(uWeekly)
                  : mix(.19,1.,sqrt(uFiveH)) * mix(.42,1.,smoothstep(0.,.28,uWeekly));
-    float radius = .087+.091*sqrt(uWeekly);
+    float radius = nebulaRadius(uWeekly);
     vec2 p = vec2(dot(uv,vec2(uResetPlane.x,-uResetPlane.y)),
                   dot(uv,uResetPlane.yx))/radius;
     if(uMouseActive>.01) {
       vec2 m = (uMouse-uStarOffset)/max(uStarScale,.18);
       p -= m * exp(-length(m)*5.) * uMouseSign * uMouseActive;
     }
-    float t = uTime*uFlowSpeed*.041;
+    float t = uTime*uFlowSpeed;
     float yaw = uRot.y;
     float pitch = sin(uRot.x);
-    vec2 q = p;
-    q.y /= .61+.19*pitch;
+    vec2 q = p / vec2(1., diskHeight(pitch));
     float r = length(q);
     float a = atan(q.y,q.x+.00001);
-    vec2 gas = rot2(yaw+t)*q;
-    float f = clouds(gas*3.7+uShape*8.);
-    float g = clouds(gas*11.+f*2.+t*.35);
-    float ridge, haze;
+    float f, g, ridge, haze, current;
+    vec2 gas;
     if (uShape < .5) {
-      // Codex: a barred spiral, with dense knots along the leading edges.
-      float spiral = a-yaw-t + 3.65*log(.18+r) + f*.85;
-      float arm = abs(sin(spiral)+.22*g);
-      ridge = exp(-arm*5.) + .36*exp(-abs(arm-.46)*14.);
-      haze = exp(-r*2.3)*(.35+2.9*ridge)*(1.-smoothstep(.87,1.48,r));
+      // Slow spiral density wave. The inner material overtakes the arm;
+      // two independent, bounded flows avoid winding the texture into aliasing.
+      float armPhase = a - spiralAngle(r,t,yaw);
+      gas = rot2(yaw+.53*t+.86*r)*q;
+      f = clouds(gas*3.1);
+      g = clouds(rot2(yaw+.32*t-1.3*r)*q*9.7+f*1.5);
+      float arm = abs(sin(armPhase+.58*f)+.15*g);
+      ridge = exp(-arm*5.)+.28*exp(-abs(arm-.41)*16.);
+      current = .5+.5*cos(3.*(a-yaw)+3.9*r-1.95*t+f*3.);
+      haze = exp(-r*2.15)*(.23+ridge*(1.8+1.23*current))
+           * (1.-smoothstep(.88,1.45,r));
     } else if (uShape < 1.5) {
-      // Claude: ragged, radially expanding sheets of hot ejecta.
-      q.y *= .78; r = length(q);
+      // Ejecta move out along persistent rays. Two soft fronts overlap:
+      // the next shell is already forming when the previous one dissolves.
+      q.y *= .78;
+      r = length(q);
       vec2 dir = q/max(.025,r);
-      float rays = clouds(dir*7.+f*.64+vec2(t,yaw));
-      float shell = r-.56-.59*rays-.23*f;
-      ridge = exp(-abs(shell)*19.) + .65*exp(-abs(shell+.18)*35.);
-      haze = (.22+ridge+.9*max(0.,rays)) * exp(-r*1.65)
-           * (1.-smoothstep(.64,1.16,r-rays)) * (.9+2.7*rays);
+      float rays = clouds(rot2(yaw*.32)*dir*6.1 + .1*sin(t));
+      float reach = shellReach(t) + .58*rays;
+      float depth = r / max(.48,reach);
+      gas = dir*(2.6+depth*1.5) - vec2(.24,.39)*t;
+      f = clouds(gas*1.25);
+      g = clouds(dir*11.+vec2(1.,-.67)*(depth*6.-t*1.64)+f);
+      float front = depth-.065*f-.035*g;
+      ridge = exp(-abs(front-.63)*19.)+.54*exp(-abs(front-.43)*26.);
+      current = pow(.5+.5*cos(16.*front-3.65*t+2.*rays),3.);
+      haze = (.15+ridge+.54*current+.8*max(0.,rays))*exp(-r*1.72)
+           * (1.-smoothstep(.69,1.16,depth)) * max(.14,.84+3.*rays);
     } else if (uShape < 2.5) {
-      // Antigravity: two swept, hollow lobes with a narrow waist.
-      vec2 wing = rot2(.16+.12*sin(yaw))*p;
-      float x = abs(wing.x+f*.16);
-      float y = abs(wing.y-.14*sin(wing.x*4.+t)+g*.09);
-      float edge = y-.43*sin(min(3.14,x*2.8))-.09*f;
-      ridge = exp(-abs(edge)*24.)+.53*exp(-abs(edge+.15)*35.);
-      haze = (.21+ridge*.78)*(.37+.63*exp(-x))*(1.-smoothstep(.84,1.26,x))
-           * (1.-smoothstep(.0,.36,edge));
+      // Opposite sides of a figure eight. A crest leaves the waist on
+      // the upper rim, rounds the tip and folds back below the central jet.
+      vec2 wing = rot2(wingAngle(yaw,t))*p;
+      float side = wing.x<0. ? -1. : 1.;
+      vec2 lobe = vec2(abs(wing.x)-.55,wing.y*side);
+      lobe.y /= wingHeight(abs(wing.x),t,pitch);
+      vec2 stream = vec2(lobe.x/.55,lobe.y);
+      float dist = length(stream);
+      gas = rot2(.92*t)*stream;
+      f = clouds(gas*1.74+side*7.);
+      g = clouds(rot2(1.37*t)*stream*4.2+f);
+      float edge = dist-1.+.17*f+.065*g;
+      float path = atan(stream.y,stream.x+.00001);
+      current = .5+.5*cos(2.*path-2.35*t+side+f*2.);
+      ridge = exp(-abs(edge)*9.)+.55*exp(-abs(edge+.33)*12.);
+      haze = (.12+ridge*(.42+.51*current))*(.61+.39*exp(-abs(wing.x)))
+           * (1.-smoothstep(.08,.64,edge));
+      haze += .17*exp(-abs(wing.y)*15.-abs(wing.x)*1.25);
     } else {
-      // Qoder: an eccentric annulus with an unlit central cavity.
-      q.y *= .92; r = length(q);
-      float edge = r-.62-.12*sin(2.*a+yaw+t)-.2*f-.09*g;
-      ridge = exp(-abs(edge)*23.)+.65*exp(-abs(edge+.14)*31.);
-      haze = (.12+ridge)*exp(-abs(edge)*3.)*(.74+.42*cos(a-.6));
+      // Two speeds within a hollow torus. Material slides past the
+      // slowly flexing rim without dragging the aperture round with it.
+      q.y *= .92;
+      r = length(q);
+      a = atan(q.y,q.x+.00001);
+      float edge = r-ringRadius(a,yaw,t);
+      gas = rot2(-t*.64-yaw)*q;
+      f = clouds(gas*3.4);
+      g = clouds(rot2(-t*.93-yaw)*q*8.7+f*1.8);
+      edge -= .125*f+.055*g;
+      ridge = exp(-abs(edge)*23.)+.62*exp(-abs(edge+.13)*34.);
+      current = .5+.5*cos(3.*(a+yaw)+2.18*t+f*2.+edge*6.);
+      haze = (.085+ridge)*exp(-abs(edge)*2.7)*(.49+.68*current)
+           * smoothstep(.19,.41,r);
     }
-    float knots = max(0.,.54+f*1.45+g*1.86);
-    float grit = noise2(gas*155.);
-    float light = max(0.,haze)*(.14+knots*knots*(.77+grit*.59));
-    vec3 color = mix(uColOut,uColMid,clamp(.42+g+ridge*.36,0.,1.));
-    color = mix(color,uColCore,clamp(light*.84,0.,.84));
-    vec3 cloud = color*light*(.64+.36*uTokens);
+    float knots = max(0.,.57+f*1.26+g*1.55);
+    float light = max(0.,haze)*(.18+knots*knots*(.81+.27*noise2(gas*93.)));
+    vec3 color = mix(uColOut,uColMid,clamp(.31+g+ridge*.38+.19*current,0.,1.));
+    color = mix(color,uColCore,clamp(light*.68,0.,.74));
+    vec3 cloud = color*light*(.71+.29*uTokens);
     float d = length(p);
     vec2 ray = abs(rot2(.09)*p);
     float spikes = exp(-min(ray.x,ray.y)*172.)*exp(-d*4.);
     float nucleus = 2.6*exp(-d*39.)+.41*spikes+.29*exp(-d*8.);
     vec3 core = uColCore*nucleus + uColMid*.15*exp(-d*3.8);
-    vec3 col = cloud*(.85+.15*uRate) + core*(uShape>2.5 ? .24 : 1.);
+    vec3 col = cloud*(.85+.15*uRate) + core*(uShape>2.5 ? .032 : .90);
     float hover = uHoverPart==1 || uHoverPart==2 ? 1.+uHoverAmt*.42 : 1.;
     col = mix(col*power, (cloud*.19+core*.018)*vec3(.66,.77,.85),uUnknown);
     return col*uDimFactor*hover*(1.-smoothstep(1.32,1.68,d));
@@ -773,7 +807,7 @@
 
     vec3 col = distCenter < .30 ? nebula(uv) : vec3(0.);
 
-    // A short front travels through the cloud on a confirmed reset.
+    // Only the event detector can trigger a transient front.
     float age = max(uIgnite, uRebirth);
     if (age > 0.) {
       float wave = (distCenter - (.015 + age*.24))*34.;
@@ -843,72 +877,94 @@
   uniform float uWeekly; uniform float uFiveH; uniform float uTokens; uniform float uWeekTokens; uniform float uRate; uniform float uFlowSpeed; uniform float uDailyDissipate;
   uniform int uHoverPart; uniform float uHoverAmt;
   uniform vec2 uRot; uniform vec2 uMouse; uniform float uMouseActive; uniform float uMouseSign; uniform float uDpr;
-  out float vAlpha; out float vTemp; out float vBokeh;
+  uniform vec2 uPlane;
+  uniform float uShape;
+  out float vAlpha; out float vTemp; out float vBokeh; out vec2 vDrift;
   ${GLSL_COMMON}
   void main() {
     float a0 = aSeed.x, a1 = aSeed.y, rSeed = aSeed.z, kind = aSeed.w;
-    float radius = mix(0.075, 0.30, pow(clamp(uWeekly, 0.0, 1.0), 0.68));
-    float animT = uTime * uFlowSpeed;
-    float alive = smoothstep(0.02, 0.25, uWeekly);
-    bool isJet = (kind >= 0.78);
-    vec3 p; float vis = 1.0;
-    if (isJet) {
-      float life = fract(rSeed + animT * (0.11 + 0.24 * uRate));
-      float dist = radius * (0.62 + life * (2.05 + 1.15 * uRate));
-      float spread = dist * 0.36 * (0.20 + 0.80 * fract(a1 * 3.17));
-      float ang = a1 + animT * 0.32 + life * 1.4;
-      p = vec3(cos(ang) * spread, (a0 > 1.5707963 ? 1.0 : -1.0) * dist, sin(ang) * spread);
-      p.yz = rot2(-0.38) * p.yz; p.xy = rot2(0.14) * p.xy;
-      vis = smoothstep(0.0, 0.14, life) * (1.0 - smoothstep(0.32, 1.0, life)) * uRate * alive;
-      vTemp = 0.88 - life * 0.48;
-    } else if (kind < 0.40) {
-      // Inner Ring: Daily Tokens
-      float dissFade = 1.0 - smoothstep(0.15, 0.95, uDailyDissipate);
-      float effTok = max(uTokens, (uDailyDissipate > 0.01 ? 0.65 * dissFade : 0.0));
-      vis = smoothstep(fract(kind * 29.31) - 0.14, fract(kind * 29.31) + 0.08, 0.06 + 0.96 * effTok) * step(0.00001, effTok);
-      if (uDailyDissipate > 0.01) vis *= dissFade;
-      float phi = a1 + animT * (0.095 + 0.075 * (1.0 - rSeed));
-      float shellBase = mix(0.55, 1.05, pow(clamp(uWeekly, 0.0, 1.0), 0.55));
-      float ringR = shellBase * (0.21 + pow(rSeed, 1.15) * (0.69 + 0.20 * effTok) + uDailyDissipate * (1.1 + 0.8 * rSeed));
-      p = vec3(cos(phi) * ringR, cos(a0) * 0.16 * shellBase, sin(phi) * ringR);
-      p.yz = rot2(-0.36) * p.yz; p.xy = rot2(0.14) * p.xy;
-      p += smoothCurl(p * 1.0, animT * 0.28) * 0.08;
-      vTemp = 0.62 + (1.0 - rSeed) * 0.36;
-    } else {
-      // Outer Ring: Weekly Tokens
-      vis = smoothstep(fract((kind - 0.40) * 31.17) - 0.14, fract((kind - 0.40) * 31.17) + 0.08, 0.06 + 0.96 * uWeekTokens) * step(0.00001, uWeekTokens);
-      float phi = a1 - animT * (0.032 + 0.030 * (1.0 - rSeed));
-      float shellBase = mix(0.55, 1.05, pow(clamp(uWeekly, 0.0, 1.0), 0.55));
-      float ringR = shellBase * (1.03 + pow(rSeed, 1.25) * (0.84 + 0.25 * uWeekTokens));
-      p = vec3(cos(phi) * ringR, cos(a0) * (kind > 0.62 ? 0.46 : 0.18) * shellBase, sin(phi) * ringR);
-      p.yz = rot2(0.28) * p.yz; p.xy = rot2(-0.12) * p.xy;
-      p += smoothCurl(p * 0.65, animT * 0.16) * 0.13;
-      vTemp = 0.14 + (1.0 - rSeed) * 0.34;
+    float t = uTime * uFlowSpeed;
+    float yaw = uRot.y, pitch = sin(uRot.x);
+    bool isJet = kind >= .78;
+    bool daily = kind < .40;
+    // Preserve daily / seven-day mass and reserve the brightest moving
+    // knots for observed activity. No rate enters a trajectory's phase.
+    float amount = daily ? uTokens : uWeekTokens;
+    float fade = 1.;
+    if (daily && uDailyDissipate>0.) {
+      fade = 1.-smoothstep(.15,.95,uDailyDissipate);
+      amount = max(amount,.65*fade);
     }
-    p.xz = rot2(-uRot.y) * p.xz; p.yz = rot2(-uRot.x) * p.yz;
-    float camZ = 5.5 - p.z;
-    float aspect = uRes.x / uRes.y;
-    vec2 ndc = (p.xy * 1.78) / max(camZ, 0.5);
-    if (aspect > 1.0) ndc.x /= aspect; else ndc.y *= aspect;
-    ndc = ndc * uStarScale + uStarOffset;
+    float threshold = fract(kind*31.17);
+    float vis = isJet ? uRate*smoothstep(.02,.25,uWeekly)
+      : step(.00001,amount)*smoothstep(threshold-.14,threshold+.08,amount)*fade;
+    float depth = cos(a0);
+    float spread = (daily ? .14 : .28)*depth;
+    float lane = (daily ? -.08 : .12)+spread;
+    float speed = .84+.32*fract(a1*2.9);
+    vec2 q, tangent;
+    float h = diskHeight(pitch);
+    if (uShape < .5) {
+      // An inward logarithmic streamline follows the tangent of an arm.
+      float life = fract(rSeed+t*.115*speed);
+      float r = 1.31-1.18*life+lane*.4;
+      float phi = spiralAngle(r,t,yaw)+step(3.14159,a1)*3.14159+spread*2.;
+      q = r*vec2(cos(phi),sin(phi)*h);
+      tangent = vec2(-sin(phi),cos(phi)*h)-.28*q;
+      vis *= sin(life*3.14159);
+    } else if (uShape < 1.5) {
+      float life = fract(rSeed+t*.225*speed);
+      float phi = a1+yaw*.32+.043*sin(2.*t+a1*7.);
+      float r = (.09+life*(1.02+lane))*shellReach(t);
+      q = r*vec2(cos(phi),sin(phi)*h/.78);
+      tangent = q;
+      vis *= sin(life*3.14159);
+    } else if (uShape < 2.5) {
+      float phi = a1+t*(1.05+.24*rSeed);
+      float side = rSeed<.5 ? -1. : 1.;
+      float x = .55+.55*cos(phi)*(1.+lane);
+      float y = sin(phi)*wingHeight(abs(x),t,pitch)*(1.+lane);
+      mat2 bend = rot2(-wingAngle(yaw,t));
+      q = bend*vec2(x,y)*side;
+      tangent = bend*vec2(-.55*sin(phi),wingHeight(abs(x),t,pitch)*cos(phi))*side;
+    } else {
+      float phi = a1-yaw-t*(.98-.38*rSeed);
+      float r = ringRadius(phi,yaw,t)+.64*lane;
+      q = r*vec2(cos(phi),sin(phi)*h/.92);
+      tangent = vec2(sin(phi),-cos(phi)*h/.92);
+    }
+    float z = depth*.26+sin(t+a1)*.08;
+    float camZ = 5.5-z;
+    float radius = nebulaRadius(uWeekly)*(daily ? 1.+uDailyDissipate : 1.);
+    q.y += z*.29;
+    mat2 project = mat2(uPlane.x,-uPlane.y,uPlane.y,uPlane.x);
+    vec2 uv = project*q*radius*(5.5/camZ);
+    vec2 ndc = uv*2.*min(uRes.x,uRes.y)/uRes*uStarScale+uStarOffset;
+    vTemp = isJet ? .94 : (daily ? .69 : .34)+.24*depth;
     if (uMouseActive > 0.01 && abs(uMouseSign) > 0.1) {
       vec2 toM = uMouse - ndc;
       float pull = exp(-length(toM) * 3.8) * 0.11 * uMouseActive;
       ndc += (toM * 0.65 * uMouseSign + vec2(-toM.y, toM.x) * 0.55) * pull;
     }
     gl_Position = vec4(ndc, 0.0, 1.0);
-    float dof = clamp(abs(camZ - 5.3) * 0.45, 0.0, 1.0);
+    float dof = abs(z)*1.8;
     vBokeh = dof;
     float inHi = (uHoverPart == 3) ? uHoverAmt : 0.0; float outHi = (uHoverPart == 4) ? uHoverAmt : 0.0;
     float sizeHi = isJet ? 1.0 : (kind < 0.40 ? (1.0 + 0.36 * inHi) : (1.0 + 0.36 * outHi));
-    gl_PointSize = clamp(((isJet ? 2.4 : 2.0) * sizeHi + dof * .56) * (0.55 + 0.85 * fract(a0 * 7.3)) * clamp(4.6 / max(camZ, 1.5), 0.35, 1.75) * (0.65 + 0.35 * uStarScale) * uDpr, 1.0, 8.2);
-    float ringBoost = isJet ? (0.24 + 0.76 * uFiveH) : (kind < 0.40 ? (0.86 + 0.85 * inHi - 0.42 * outHi) : (0.68 + 0.90 * outHi - 0.42 * inHi));
-    vAlpha = vis * (0.80 + 0.20 * sin(uTime * (.65 + rSeed * .84) + a1 * 12.0)) * (1.0 - dof * 0.35) * clamp(1.22 - (camZ - 4.0) * 0.22, 0.14, 1.0) * ringBoost * uDimFactor;
+    float bright = pow(fract(a0*7.3),5.);
+    // Only the near, bright grains elongate along the local tangent.
+    float streak = smoothstep(.35,.99,bright)*smoothstep(-.18,.26,z);
+    vDrift = vec2(1.,-1.)*(project*normalize(tangent))*streak;
+    gl_PointSize = clamp((1.24+bright*2.5+streak*2.+dof*.45)*sizeHi*(.72+.37*uStarScale)*uDpr,1.,8.);
+    float ringBoost = isJet ? (uShape>2.5 ? .85 : .22+.68*uFiveH)
+      : (daily ? .66+.85*inHi-.42*outHi : .49+.90*outHi-.42*inHi);
+    float twinkle = .79+.21*sin(uTime*(.65+rSeed*.84)+a1*12.);
+    vAlpha = vis*twinkle*(.53+1.02*bright)*(.81+z)*ringBoost*uDimFactor;
   }`;
 
   const PARTICLE_FS = `#version 300 es
   precision highp float; precision highp int;
-  in float vAlpha; in float vTemp; in float vBokeh; out vec4 fragColor;
+  in float vAlpha; in float vTemp; in float vBokeh; in vec2 vDrift; out vec4 fragColor;
   uniform float uUnknown; uniform vec3 uColCore; uniform vec3 uColMid; uniform vec3 uColOut;
   void main() {
     vec2 c = gl_PointCoord - 0.5; float r2 = dot(c, c);
@@ -917,7 +973,9 @@
     vec3 cMid  = mix(uColMid,  vec3(0.28, 0.34, 0.44), uUnknown * 0.58);
     vec3 cOut  = mix(uColOut,  vec3(0.10, 0.13, 0.20), uUnknown * 0.62);
     vec3 col = mix(mix(cOut, cMid, clamp(vTemp * 1.25, 0.0, 1.0)), cCore, smoothstep(0.52, 1.0, vTemp) * 0.78);
-    float a = exp(-r2 * mix(22.0, 10.0, vBokeh)) * vAlpha * 0.44;
+    float along = dot(c,vDrift);
+    float falloff = r2*mix(20.,12.,vBokeh) + (r2*dot(vDrift,vDrift)-along*along)*58.;
+    float a = exp(-falloff+along*2.) * vAlpha * .52;
     fragColor = vec4(col * a, a);
   }`;
 
@@ -973,7 +1031,7 @@
   const getU = (p, ns) => Object.fromEntries(ns.map(n => [n, gl.getUniformLocation(p, n)]));
   const uBg = getU(progBg, ['uRes','uTime','uViewCam','uDustPhase','uNebLeft','uNebRight','uNebBottom','uClusterEnergy','uPreDither']);
   const uStar = getU(progStar, ['uRes','uTime','uStarOffset','uStarScale','uDimFactor','uWeekly','uFiveH','uTokens','uRate','uFlowSpeed','uUnknown','uFiveHProg','uWeeklyProg','uFiveHKnown','uWeeklyKnown','uResetPlane','uResetRadii','uHoverPart','uHoverAmt','uShape','uIgnite','uRebirth','uRot','uMouse','uMouseActive','uMouseSign','uColCore','uColMid','uColOut']);
-  const uPart = getU(progPart, ['uRes','uTime','uStarOffset','uStarScale','uDimFactor','uWeekly','uFiveH','uTokens','uWeekTokens','uRate','uFlowSpeed','uUnknown','uHoverPart','uHoverAmt','uDailyDissipate','uRot','uMouse','uMouseActive','uMouseSign','uDpr','uColCore','uColMid','uColOut']);
+  const uPart = getU(progPart, ['uPlane','uShape','uRes','uTime','uStarOffset','uStarScale','uDimFactor','uWeekly','uFiveH','uTokens','uWeekTokens','uRate','uFlowSpeed','uUnknown','uHoverPart','uHoverAmt','uDailyDissipate','uRot','uMouse','uMouseActive','uMouseSign','uDpr','uColCore','uColMid','uColOut']);
   const uBright = getU(progBright, ['uTex']), uBlur = getU(progBlur, ['uTex','uDir']), uComp = getU(progComp, ['uScene','uBloom','uBloomStrength']);
 
   const emptyVao = gl.createVertexArray();
@@ -1834,16 +1892,22 @@
       const quotaUnknown = a.id === 'qoder' ? accountEnergy === null :
         a.weeklyRemainingPct === null && a.fiveHourRemainingPct === null;
       a.curUnknown = lerp(a.curUnknown, quotaUnknown ? 1.0 : 0.0, k);
-      a.curFlowSpeed = lerp(a.curFlowSpeed, actLook.flow, k);
+      // Camera drift slows down in focus. The selected gas retains its
+      // own velocity, including while idle or waiting for the next task.
+      const background = config.focusedId && config.focusedId !== a.id;
+      const velocity = (.48 + .58 * actLook.flow) * (background ? .45 : 1);
+      a.curFlowSpeed = lerp(a.curFlowSpeed, velocity, k);
       // Integrate velocity. Multiplying elapsed time by a new activity rate
       // would jump the whole pattern when a long-running session goes idle.
-      if (!still) a.flowTime += dt * config.animSpeed * atlas.idleWeight * a.curFlowSpeed;
+      if (!still) a.flowTime += dt * config.animSpeed * a.curFlowSpeed;
       a.curVeil = lerp(a.curVeil ?? 1, actLook.veil, k);
       a.curActivityDim = lerp(a.curActivityDim ?? 1, actLook.dimPulse, k);
 
       const fKnown = a.fiveHourRemainingMin > 0, wKnown = a.weeklyRemainingHours > 0;
-      if (fKnown) a.curFiveHProg = lerp(a.curFiveHProg, Math.max(0, Math.min(0.999, 1.0 - a.fiveHourRemainingMin / 300)), a.curFiveHOrbKnown ? k : 1);
-      if (wKnown) a.curWeeklyProg = lerp(a.curWeeklyProg, Math.max(0, Math.min(0.999, 1.0 - a.weeklyRemainingHours / 168)), a.curWeeklyOrbKnown ? k : 1);
+      // The two clocks use wall time alone, even in focus, after pause or
+      // with reduced motion. Don't animate through a reset or cap the last 0.1%.
+      if (fKnown) a.curFiveHProg = Math.max(0, 1 - a.fiveHourRemainingMin / 300);
+      if (wKnown) a.curWeeklyProg = Math.max(0, 1 - a.weeklyRemainingHours / 168);
       a.curFiveHOrbKnown = fKnown && a.id!=='qoder' ? lerp(a.curFiveHOrbKnown, 1, k) : 0;
       a.curWeeklyOrbKnown = wKnown && a.id!=='qoder' ? lerp(a.curWeeklyOrbKnown, 1, k) : 0;
 
@@ -1930,7 +1994,6 @@
       const dailyNorm   = !still && a.dailyDissipateTimer >= 0 ? Math.min(1, a.dailyDissipateTimer / 3.5) : 0;
       maxIgnite = Math.max(maxIgnite, igniteNorm > 0 ? Math.sin(igniteNorm * 3.14) : 0);
       const tStar = a.flowTime + a.phaseOffset;
-      const tParticles = a.flowTime*(.91+AGENTS.indexOf(a)*.072) + a.phaseOffset + 16;
 
       gl.useProgram(progStar);
       gl.uniform2f(uStar.uRes, fboScene.w, fboScene.h);
@@ -1969,7 +2032,9 @@
 
       gl.useProgram(progPart);
       gl.uniform2f(uPart.uRes, fboScene.w, fboScene.h);
-      gl.uniform1f(uPart.uTime, tParticles);
+      gl.uniform1f(uPart.uShape, a.shape);
+      gl.uniform2f(uPart.uPlane,plane.c,plane.s);
+      gl.uniform1f(uPart.uTime, tStar);
       gl.uniform2f(uPart.uStarOffset, a.curPosX, a.curPosY);
       gl.uniform1f(uPart.uStarScale, sScale);
       gl.uniform1f(uPart.uDimFactor, dim);

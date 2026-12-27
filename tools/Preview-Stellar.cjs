@@ -1,5 +1,5 @@
 'use strict';
-// node tools/Preview-Stellar.cjs <Workshop folder> <capture folder> [quick|baseline]
+// node tools/Preview-Stellar.cjs <Workshop folder> <capture folder> [quick|baseline|motion]
 const {chromium} = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -50,6 +50,7 @@ async function review(browser) {
       return draw.apply(this,args);
     };
   });
+  if(mode==='motion') await page.addInitScript(require('./Stellar-Motion.cjs').observe);
   await page.goto(pathToFileURL(path.resolve(source,'index.html')).href);
   assert.equal(await page.locator('#fallbackNotice').isVisible(),false);
   const tags = page.locator('.star-tag');
@@ -91,6 +92,13 @@ async function review(browser) {
   });
   console.log(report.gpu);
   const four=()=>slots('codex','claude','antigravity','qoder');
+  if(mode==='motion') {
+    await require('./Stellar-Motion.cjs').motion({page,report,output,four,focus,checkFocus});
+    assert(report.probes>0);
+    assert.deepEqual(report.errors,[]);
+    fs.writeFileSync(path.join(output,'motion.json'),JSON.stringify(report,null,2));
+    return;
+  }
   await four();
   await shot('four-1366', mode!=='quick');
   if (mode!=='quick') {
