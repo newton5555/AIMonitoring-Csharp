@@ -277,10 +277,10 @@
   // Index by visible count; render in slot order after dropping empty slots.
   const constellationLayouts = Object.freeze({
     0: { scale:1.0, pts:[] },
-    1: { scale:1.44, pts:[[0,0.06]] },
-    2: { scale:1.05, pts:[[-0.34,-0.13],[0.38,0.20]] },
-    3: { scale:0.91, pts:[[-0.55,-0.18],[0.025,0.32],[0.52,-0.04]] },
-    4: { scale:0.76, pts:[[-0.63,-0.17],[-0.23,0.35],[0.19,-0.26],[0.61,0.19]] },
+    1: { scale:1.54, pts:[[0,0.06]] },
+    2: { scale:1.10, weights:[1.12,.94], pts:[[-.35,-.08],[.36,.26]] },
+    3: { scale:.95, weights:[1.04,.91,1], pts:[[-.54,-.10],[.01,.40],[.54,-.08]] },
+    4: { scale:.78, weights:[1.13,.91,1.02,.93], pts:[[-.61,-.11],[-.22,.42],[.18,-.21],[.61,.25]] },
     5: { scale:0.58, pts:[[0.00,0.07],[0.075,0.02],[0.05,-0.06],[-0.055,-0.055],[-0.075,0.025]] },
     6: { scale:0.54, pts:[[-0.02,0.075],[0.065,0.045],[0.075,-0.02],[0.02,-0.07],[-0.07,-0.04],[-0.075,0.02]] }
   });
@@ -290,14 +290,14 @@
     if (aspect < 1) {
       const pts = [[],[[0,0.06]], [[-.28,.24],[.28,-.31]],
         [[-.38,.27],[.34,.02],[-.17,-.42]],
-        [[-.36,.34],[.35,.15],[-.36,-.20],[.27,-.44]]][count];
-      return {scale:preset.scale*.83,pts};
+        [[-.43,.46],[.43,.33],[-.43,-.16],[.43,-.29]]][count];
+      return {scale:preset.scale*.84,pts};
     }
     // Keep the cluster compact on ultrawide displays and avoid a stretched column on portrait screens.
-    const xf = Math.max(0.75, Math.min(1.18, (16 / 9) / aspect));
+    const xf = Math.max(0.75, Math.min(1.04, (16 / 9) / aspect));
     const yf = Math.max(0.60, Math.min(1, 0.90 * aspect));
     if (aspect >= 16 / 9 && xf === 1) return preset;
-    return {scale:preset.scale, pts:preset.pts.map(([x,y])=>[x * xf,y * yf])};
+    return {...preset, scale:preset.scale*Math.min(1,aspect/1.48), pts:preset.pts.map(([x,y])=>[x * xf,y * yf])};
   }
   function focusedSatellite(count, otherIndex, drawerOpen) {
     if (!Number.isInteger(count) || count < 4 || count > 6 || otherIndex < 0 || otherIndex >= count-1) return null;

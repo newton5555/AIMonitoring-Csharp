@@ -136,7 +136,7 @@ test('constellation layouts follow visible slot count and retain spacing and saf
   const {constellationLayouts,fitConstellation,focusedSatellite,normalizeAgentSlots}=require('./telemetry-adapter.js');
   assert.deepEqual(constellationLayouts[0].pts,[]);
   assert.deepEqual(constellationLayouts[1].pts,[[0,0.06]]);
-  assert.deepEqual(constellationLayouts[4].pts,[[-.63,-.17],[-.23,.35],[.19,-.26],[.61,.19]]);
+  assert.deepEqual(constellationLayouts[4].pts,[[-.61,-.11],[-.22,.42],[.18,-.21],[.61,.25]]);
   for(const n of [0,1,2,3,4,5,6]) {
     const preset=constellationLayouts[n];
     assert.equal(preset.pts.length,n);
@@ -339,5 +339,25 @@ test('Qoder plan expiry hides stale, missing, invalid, mismatched and undocument
     const frame=qoderPlanFrame();
     change(frame);
     assert.equal(formatQoderPlanExpiry(adapt(frame,{acceptUnboundQoderQuota:true},now).agents.qoder,now),'',change.toString());
+  }
+});
+
+test('visible count determines depth and layout after gaps or reordering', () => {
+  const {normalizeAgentSlots,fitConstellation} = require('./telemetry-adapter.js');
+  for (const slots of [
+    ['none','codex','none','qoder'], ['qoder','none','claude','none'],
+    ['codex','claude','antigravity','none'], ['codex','claude','qoder','antigravity']
+  ]) {
+    const visible = normalizeAgentSlots(slots).filter(id=>id!=='none');
+    const {pts,weights,scale} = fitConstellation(visible.length,16/9);
+    assert.equal(pts.length,visible.length);
+    assert.equal(weights.length,visible.length);
+    assert(weights[0]>weights[1]);
+    for (const [i,[x,y]] of pts.entries()) {
+      const radius = scale * weights[i] * 1.3 * .174 * 1.288;
+      assert((1-Math.abs(x))*8/9 > radius,'max size clock must fit horizontally');
+      assert((1-Math.abs(y))*.5 > radius,'clock must fit vertically');
+    }
+    assert(fitConstellation(visible.length,1.15).scale < scale);
   }
 });

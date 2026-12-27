@@ -47,19 +47,9 @@ test('classic browser scripts can load events and demo data in one realm', () =>
   assert.equal(ctx.STELLAR_DEMO_DATA.shouldUseInstanceDemo({protocol:'http:', hostname:'127.0.0.1'}, {}), true);
 });
 
-test('Qoder demo billing orbit uses elapsed time between explicit sample boundaries', () => {
-  const {exampleMonthlyCycle, monthlyCycleState} = require('./stellar-demo-data.js');
-  const now = Date.parse('2026-12-18T03:15:00.000Z');
-  const example = exampleMonthlyCycle(now);
-  const sample = monthlyCycleState(example, now);
-  assert.equal(sample.progress, 12 / 31);
-  assert.equal(sample.percent, 38);
-  assert.equal(monthlyCycleState(example, Date.parse(example.startsAt)).progress, 0);
-  assert.equal(monthlyCycleState(example, Date.parse(example.endsAt)), null);
-  assert.equal(monthlyCycleState(example, Date.parse(example.startsAt) - 1), null);
-  assert.equal(monthlyCycleState({startsAt: example.endsAt, endsAt: example.startsAt}, now), null);
-  assert.equal(monthlyCycleState({endsAt: example.endsAt}, now), null);
-  assert.equal(monthlyCycleState({expiresAt: example.endsAt, usedPercent: 38}, now), null);
-  const actualBoundaries = {startsAt:'2024-02-14T12:00:00Z', endsAt:'2024-03-14T12:00:00Z'};
-  assert.equal(monthlyCycleState(actualBoundaries, Date.parse('2024-02-15T12:00:00Z')).progress, 1 / 29);
+test('Qoder plan expiry never produces a demo reset clock', () => {
+  const {agents:{qoder}} = buildInstanceDemoSnapshot(Date.parse('2026-12-18T03:15:00Z'));
+  assert.ok(qoder.creditQuota.expiresAt);
+  assert.equal(qoder.creditQuota.overallUsedPercent,28);
+  assert.deepEqual(Object.keys(qoder).filter(k=>/cycle|reset|remainingpct/i.test(k)),[]);
 });
