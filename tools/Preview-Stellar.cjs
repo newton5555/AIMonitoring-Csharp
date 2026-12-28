@@ -104,14 +104,16 @@ async function review(browser) {
   if (mode!=='quick') {
     if (mode!=='baseline') {
       const tracks=await page.evaluate(()=>window.tracks);
-      assert.equal(tracks.length,6);
-      for(let i=0;i<6;i+=2) assert(tracks[i+1][1]/tracks[i+1][0]>tracks[i][1]/tracks[i][0]);
+      // Codex has reset markers but no drawn tracks; Claude and AGY each keep two.
+      assert.equal(tracks.length,4);
+      for(let i=0;i<4;i+=2) assert(tracks[i+1][1]/tracks[i+1][0]>tracks[i][1]/tracks[i][0]);
     }
     await slots('none','codex','none','claude');
     await shot('two-1366');
     assert.deepEqual(await tags.evaluateAll(els=>els.map(el=>el.dataset.star)),['codex','claude']);
     await slots('codex');
     await shot('one-1366');
+    if (mode!=='baseline') assert.equal(await page.evaluate(()=>window.tracks.length),0);
     await page.setViewportSize({width:1920,height:1080});
     await slots('none','codex','none','claude');
     await shot('two-1920');
@@ -120,6 +122,10 @@ async function review(browser) {
     await focus('codex');
     await checkFocus('codex');
     await shot('focus');
+    if (mode!=='baseline') {
+      assert.equal(await page.evaluate(()=>window.tracks.length),4);
+      assert.match(await page.locator('[data-orbit-legend]').textContent(),/内侧 5h.*外侧 周/);
+    }
     await page.locator('#agentContext button').first().click();
     await shot('return');
     await checkFocus('');
@@ -137,7 +143,7 @@ async function review(browser) {
     assert.match(await metrics('codex'),/8%.*3%/);
     assert.match(await metrics('antigravity'),/5h 余 0%/);
     if (mode!=='baseline') {
-      assert.equal(await page.evaluate(()=>window.tracks.length),4);
+      assert.equal(await page.evaluate(()=>window.tracks.length),2);
       await focus('qoder');
       await shot('qoder');
       assert.equal(await page.locator('[data-orbit-legend]').isVisible(),false);
@@ -188,7 +194,7 @@ async function review(browser) {
         assert.match(await metrics('claude'),/未知.*22%/);
         assert.match(await metrics('antigravity'),/未知.*0%/);
         assert.equal(await metrics('qoder'),edition==='cn'?'积分剩余 30%':'积分剩余 40%');
-        assert.equal(await page.evaluate(()=>window.tracks.length),3);
+        assert.equal(await page.evaluate(()=>window.tracks.length),2);
       }
       await slots('none');
       await page.waitForTimeout(150);

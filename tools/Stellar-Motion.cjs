@@ -107,7 +107,7 @@ async function motion({page,report,output,four,focus,checkFocus}) {
     }
     if(id===3) assert(star.every(s=>s.inner===0 && s.outer===0));
   }
-  assert.equal(await page.evaluate(()=>window.tracks.length),4);
+  assert.equal(await page.evaluate(()=>window.tracks.length),2);
   const last=()=>page.evaluate(()=>window.trace.at(-1).time);
   await pause(true);
   const frozen=await last();
@@ -142,7 +142,7 @@ async function motion({page,report,output,four,focus,checkFocus}) {
   const clock=(await trace()).filter(s=>s.id===0).at(-1);
   assert.equal(clock.five,.75);
   assert.equal(clock.week,.25);
-  assert.equal(await page.evaluate(()=>window.tracks.length),6);
+  assert.equal(await page.evaluate(()=>window.tracks.length),4);
   report.motion={resume,reducedFramesIdentical:true,observations:moving.length,clock};
   assert.equal(await page.evaluate(()=>document.getElementById('gl').getContext('webgl2').getError()),0);
 }

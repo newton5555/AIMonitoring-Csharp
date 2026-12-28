@@ -850,7 +850,7 @@
       vec3 resetCol = mix(uColMid, uColCore, 0.42);
       float nearReset = known * smoothstep(0.86, 0.995, prog);
       float orbitHi = ((s == 0 && uHoverPart == 5) || (s == 1 && uHoverPart == 6)) ? uHoverAmt : 0.0;
-      if (orbitHi > 0.01) {
+      if (orbitHi > 0.01 && uShape >= .5) { // Codex keeps its reset markers without a guide ring
         for (int j = 0; j < 24; j++) {
           float guideSoft;
           float guideCore = rayPointGlow(orbitPoint(orbR, trackTilt, float(j) / 24.0), ro, rd, 95.0, 30.0, guideSoft);
@@ -1291,7 +1291,7 @@
     const planExpiry = a.id === 'qoder' && isLive ? window.STELLAR_TELEMETRY.formatQoderPlanExpiry(a, resetNow) : '';
     const legend = panel.querySelector('[data-orbit-legend]');
     legend.hidden = a.id === 'qoder' || (!a.fiveHourResetsAt && !a.weeklyResetsAt);
-    const clocks = [a.fiveHourResetsAt && '内轨 5h', a.weeklyResetsAt && '外轨 周'].filter(Boolean);
+    const clocks = [a.fiveHourResetsAt && (a.id === 'codex' ? '内侧 5h' : '内轨 5h'), a.weeklyResetsAt && (a.id === 'codex' ? '外侧 周' : '外轨 周')].filter(Boolean);
     legend.textContent = clocks.length ? clocks.join(' · ') + ' · 光点表示重置周期进度' : '';
     const shortDate = time => new Date(time).toLocaleString('zh-CN', {
       month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'
@@ -1601,7 +1601,7 @@
     canvasOrbitHover = false;
     if (config.showDetails && !config.isDragging && config.focusedId) {
       const focused = agentById(config.focusedId);
-      if (focused) {
+      if (focused && focused.id !== 'codex') {
         const rect=canvas.getBoundingClientRect();
         const dx=event.clientX-rect.left-(1+focused.curPosX)*rect.width/2;
         const dy=event.clientY-rect.top-(1-focused.curPosY)*rect.height/2;
@@ -1613,6 +1613,8 @@
         } else if (wasOrbitHover) {
           config.hoverPart = 0;
         }
+      } else if (wasOrbitHover) {
+        config.hoverPart = 0;
       }
     } else if (wasOrbitHover) {
       config.hoverPart = 0;
@@ -1756,7 +1758,7 @@
         const height=outer*Math.hypot(Math.sin(angle),weeklyTilt*Math.cos(angle));
         tag.style.setProperty('--label-gap',Math.round(Math.max(30,height+8,outer*(a.id === 'antigravity' ? .76 : .68)))+'px');
       }
-      if(a.id==='qoder' || inner<1) continue;
+      if(a.id==='codex' || a.id==='qoder' || inner<1) continue; // Codex's spiral needs no drawn orbit lines
       c.save();
       c.translate(x,y);
       c.rotate(angle);
