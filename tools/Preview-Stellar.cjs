@@ -1,5 +1,5 @@
 'use strict';
-// node tools/Preview-Stellar.cjs <Workshop folder> <capture folder> [quick|baseline|motion]
+// node tools/Preview-Stellar.cjs <Workshop folder> <capture folder> [quick|baseline|motion|anchor]
 const {chromium} = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -39,8 +39,8 @@ async function review(browser) {
       if (this.canvas.id==='atlasPlate') window.tracks = [];
       return clear.apply(this,arguments);
     };
-    canvas.ellipse = function(x,y,r,h) {
-      if (this.canvas.id==='atlasPlate') window.tracks.push([r,h]);
+    canvas.ellipse = function(x,y,r,h,axis) {
+      if (this.canvas.id==='atlasPlate') window.tracks.push({x,y,r,h,axis,alpha:this.globalAlpha});
       return ellipse.apply(this,arguments);
     };
     // Count final composites, not animation callbacks skipped by the FPS limiter.
@@ -51,6 +51,7 @@ async function review(browser) {
     };
   });
   if(mode==='motion') await page.addInitScript(require('./Stellar-Motion.cjs').observe);
+  if(mode==='anchor') await page.addInitScript(require('./Stellar-Motion.cjs').observeAnchors);
   await page.goto(pathToFileURL(path.resolve(source,'index.html')).href);
   assert.equal(await page.locator('#fallbackNotice').isVisible(),false);
   const tags = page.locator('.star-tag');
@@ -92,6 +93,13 @@ async function review(browser) {
   });
   console.log(report.gpu);
   const four=()=>slots('codex','claude','antigravity','qoder');
+  if(mode==='anchor') {
+    await require('./Stellar-Motion.cjs').anchor({page,report,output,slots,four,focus,checkFocus});
+    assert(report.probes>0);
+    assert.deepEqual(report.errors,[]);
+    fs.writeFileSync(path.join(output,'anchor.json'),JSON.stringify(report,null,2));
+    return;
+  }
   if(mode==='motion') {
     await require('./Stellar-Motion.cjs').motion({page,report,output,four,focus,checkFocus});
     assert(report.probes>0);
@@ -104,16 +112,16 @@ async function review(browser) {
   if (mode!=='quick') {
     if (mode!=='baseline') {
       const tracks=await page.evaluate(()=>window.tracks);
-      // Codex has reset markers but no drawn tracks; Claude and AGY each keep two.
-      assert.equal(tracks.length,4);
-      for(let i=0;i<4;i+=2) assert(tracks[i+1][1]/tracks[i+1][0]>tracks[i][1]/tracks[i][0]);
+      // Three clock-capable providers, two dim tracks each.
+      assert.equal(tracks.length,6);
+      assert(tracks.every(t=>t.alpha<.015 && t.r>t.h));
     }
     await slots('none','codex','none','claude');
     await shot('two-1366');
     assert.deepEqual(await tags.evaluateAll(els=>els.map(el=>el.dataset.star)),['codex','claude']);
     await slots('codex');
     await shot('one-1366');
-    if (mode!=='baseline') assert.equal(await page.evaluate(()=>window.tracks.length),0);
+    if (mode!=='baseline') assert.equal(await page.evaluate(()=>window.tracks.length),2);
     await page.setViewportSize({width:1920,height:1080});
     await slots('none','codex','none','claude');
     await shot('two-1920');
@@ -123,8 +131,8 @@ async function review(browser) {
     await checkFocus('codex');
     await shot('focus');
     if (mode!=='baseline') {
-      assert.equal(await page.evaluate(()=>window.tracks.length),4);
-      assert.match(await page.locator('[data-orbit-legend]').textContent(),/内侧 5h.*外侧 周/);
+      assert.equal(await page.evaluate(()=>window.tracks.length),6);
+      assert.match(await page.locator('[data-orbit-legend]').textContent(),/已用.*重置.*5h 内.*周 外/);
     }
     await page.locator('#agentContext button').first().click();
     await shot('return');
@@ -139,11 +147,19 @@ async function review(browser) {
     });
     await shot('limits');
     const metrics=id=>page.locator('[data-star="'+id+'"] .tag-metrics').textContent();
-    assert.match(await metrics('claude'),/暂不可用/);
-    assert.match(await metrics('codex'),/8%.*3%/);
-    assert.match(await metrics('antigravity'),/5h 余 0%/);
+    if(mode==='baseline'){
+      assert.match(await metrics('claude'),/暂不可用/);
+      assert.match(await metrics('codex'),/8%.*3%/);
+      assert.match(await metrics('antigravity'),/5h 余 0%/);
+    } else {
+      const used=(id,period)=>page.locator('[data-star="'+id+'"] [data-quota-period="'+period+'"] [data-meter-used]').getAttribute('data-meter-used');
+      assert.equal(await used('claude','5h'),'unknown');
+      assert.equal(await used('codex','5h'),'97.0000');
+      assert.equal(await used('codex','周'),'92.0000');
+      assert.equal(await used('antigravity','5h'),'100.0000');
+    }
     if (mode!=='baseline') {
-      assert.equal(await page.evaluate(()=>window.tracks.length),2);
+      assert.equal(await page.evaluate(()=>window.tracks.length),4);
       await focus('qoder');
       await shot('qoder');
       assert.equal(await page.locator('[data-orbit-legend]').isVisible(),false);
@@ -190,11 +206,13 @@ async function review(browser) {
           if(!STELLAR_BRIDGE.applyMonitoringFrame(frame)) throw Error('protocol fixture rejected');
         },edition);
         await page.waitForTimeout(250);
-        assert.match(await metrics('codex'),/未知.*51%/);
-        assert.match(await metrics('claude'),/未知.*22%/);
-        assert.match(await metrics('antigravity'),/未知.*0%/);
+        const used=(id,period)=>page.locator('[data-star="'+id+'"] [data-quota-period="'+period+'"] [data-meter-used]').getAttribute('data-meter-used');
+        assert.equal(await used('codex','5h'),'49.0000');
+        assert.equal(await used('claude','5h'),'78.0000');
+        assert.equal(await used('antigravity','5h'),'100.0000');
+        for (const id of ['codex','claude','antigravity'])assert.equal(await used(id,'周'),'unknown');
         assert.equal(await metrics('qoder'),edition==='cn'?'积分剩余 30%':'积分剩余 40%');
-        assert.equal(await page.evaluate(()=>window.tracks.length),2);
+        assert.equal(await page.evaluate(()=>window.tracks.length),3);
       }
       await slots('none');
       await page.waitForTimeout(150);

@@ -39,10 +39,10 @@
     <div class="data-grid">
       <label>周剩余 %<input data-field="weeklyRemainingPct" type="range" min="0" max="100" value="78"><output data-out="weeklyRemainingPct">78</output></label>
       <label>5h 剩余 %<input data-field="fiveHourRemainingPct" type="range" min="0" max="100" value="66"><output data-out="fiveHourRemainingPct">66</output></label>
-      <label><span data-today-label>今日 Token</span><input data-field="todayTotalTokens" type="number" min="0" step="100000" value="4200000"></label>
+      <label><span data-today-label>今日 Token</span><input data-field="todayTotalTokens" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="4.2M"></label>
       <label>5h 重置剩余 h<input data-field="fiveHourRemainingHours" type="number" min="0" max="5" step="0.1" value="2.2"></label>
       <label>周重置剩余 h<input data-field="weeklyRemainingHours" type="number" min="0" max="168" step="1" value="80"></label>
-      <label>活动<select data-field="activity"><option value="working">working</option><option value="waiting">waiting</option><option value="idle">idle</option><option value="unknown">unknown</option></select></label>
+      <label>活动<select data-field="activity"><option value="working">工作中</option><option value="waiting">等待中</option><option value="idle">空闲</option><option value="unknown">未知</option></select></label>
     </div>
   </section>
 
@@ -51,10 +51,10 @@
     <div class="data-grid">
       <label>周剩余 %<input data-field="weeklyRemainingPct" type="range" min="0" max="100" value="62"><output data-out="weeklyRemainingPct">62</output></label>
       <label>5h 剩余 %<input data-field="fiveHourRemainingPct" type="range" min="0" max="100" value="43"><output data-out="fiveHourRemainingPct">43</output></label>
-      <label>今日 Token<input data-field="todayTotalTokens" type="number" min="0" step="100000" value="2600000"></label>
+      <label>今日 Token<input data-field="todayTotalTokens" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="2.6M"></label>
       <label>5h 重置剩余 h<input data-field="fiveHourRemainingHours" type="number" min="0" max="5" step="0.1" value="2.4"></label>
       <label>周重置剩余 h<input data-field="weeklyRemainingHours" type="number" min="0" max="168" step="1" value="88"></label>
-      <label>活动<select data-field="activity"><option value="working">working</option><option value="waiting" selected>waiting</option><option value="idle">idle</option><option value="unknown">unknown</option></select></label>
+      <label>活动<select data-field="activity"><option value="working">工作中</option><option value="waiting" selected>等待中</option><option value="idle">空闲</option><option value="unknown">未知</option></select></label>
     </div>
   </section>
 
@@ -63,10 +63,10 @@
     <div class="data-grid">
       <label>周剩余 %<input data-field="weeklyRemainingPct" type="range" min="0" max="100" value="91"><output data-out="weeklyRemainingPct">91</output></label>
       <label>5h 剩余 %<input data-field="fiveHourRemainingPct" type="range" min="0" max="100" value="82"><output data-out="fiveHourRemainingPct">82</output></label>
-      <label>今日 Token<input data-field="todayTotalTokens" type="number" min="0" step="100000" value="1700000"></label>
+      <label>今日 Token<input data-field="todayTotalTokens" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="1.7M"></label>
       <label>5h 重置剩余 h<input data-field="fiveHourRemainingHours" type="number" min="0" max="5" step="0.1" value="2.6"></label>
       <label>周重置剩余 h<input data-field="weeklyRemainingHours" type="number" min="0" max="168" step="1" value="95"></label>
-      <label>活动<select data-field="activity"><option value="working" selected>working</option><option value="waiting">waiting</option><option value="idle">idle</option><option value="unknown">unknown</option></select></label>
+      <label>活动<select data-field="activity"><option value="working" selected>工作中</option><option value="waiting">等待中</option><option value="idle">空闲</option><option value="unknown">未知</option></select></label>
     </div>
   </section>
 
@@ -78,7 +78,7 @@
       <label>套餐总量<input data-field="includedTotal" type="number" min="0" step="50" value="2000"></label>
       <label>套餐已用<input data-field="includedUsed" type="number" min="0" step="10" value="560"></label>
       <label>总体已用 %<input data-field="overallUsedPercent" type="range" min="0" max="100" value="28"><output data-out="overallUsedPercent">28</output></label>
-      <label>活动<select data-field="activity"><option value="working">working</option><option value="waiting">waiting</option><option value="idle" selected>idle</option><option value="unknown">unknown</option></select></label>
+      <label>活动<select data-field="activity"><option value="working">工作中</option><option value="waiting">等待中</option><option value="idle" selected>空闲</option><option value="unknown">未知</option></select></label>
     </div>
   </section>
 
@@ -91,7 +91,7 @@
 <aside id="agentContext" class="agent-context" aria-labelledby="agentContextTitle" hidden>
   <div class="atlas-kicker">OBJECT SPECTRUM <span>／ 观测数据</span></div><header><h2 id="agentContextTitle"></h2><button type="button" class="mini-btn" id="agentContextClose">收起</button></header>
   <p class="context-metrics" data-quota-current></p>
-  <p class="orbit-legend" data-orbit-legend hidden>内轨 5h · 外轨 周 · 光点表示重置周期进度</p>
+  <p class="orbit-legend" data-orbit-legend hidden>左目镜弧 5h · 右目镜弧 周 · 亮弧长度表示距重置剩余比例</p>
   <p data-credit-details></p>
   <p data-local-usage></p>
   <p data-quota-resets></p>

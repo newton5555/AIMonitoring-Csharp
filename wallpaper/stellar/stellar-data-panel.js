@@ -17,6 +17,50 @@
     return Math.min(max ?? Number.MAX_SAFE_INTEGER, n);
   }
 
+  function roundClean(v, decimals) {
+    if (v == null || !Number.isFinite(Number(v))) return null;
+    const f = Math.pow(10, decimals);
+    return Math.round(Number(v) * f) / f;
+  }
+
+  function formatCompactTokens(value) {
+    if (value == null || value === '') return '';
+    const n = Number(value);
+    if (!Number.isFinite(n) || n < 0) return '';
+    const trim = (v, digits) => Number(v.toFixed(digits)).toString();
+    if (n >= 1e12) return trim(n / 1e12, 2) + 'T';
+    if (n >= 1e9) return trim(n / 1e9, 2) + 'B';
+    if (n >= 1e6) return trim(n / 1e6, 2) + 'M';
+    if (n >= 1e3) return trim(n / 1e3, 1) + 'K';
+    return String(Math.round(n));
+  }
+
+  function parseCompactTokens(raw) {
+    if (raw == null) return null;
+    const s = String(raw).trim().replace(/,/g, '');
+    if (!s) return null;
+    const m = /^(\d+(?:\.\d+)?)\s*([kmbt])?$/i.exec(s);
+    if (!m) return null;
+    const num = Number(m[1]);
+    if (!Number.isFinite(num) || num < 0) return null;
+    const mult = { k: 1e3, m: 1e6, b: 1e9, t: 1e12 }[(m[2] || '').toLowerCase()] || 1;
+    return Math.round(num * mult);
+  }
+
+  function formatFieldValue(field, value) {
+    if (value == null || value === '') return null;
+    const n = Number(value);
+    if (!Number.isFinite(n)) return null;
+    if (field === 'fiveHourRemainingHours') return roundClean(n, 1);
+    if (field === 'weeklyRemainingHours') return n < 1 && n > 0 ? roundClean(n, 1) : Math.round(n);
+    if (field === 'todayCredits') return roundClean(n, 1);
+    if (field === 'weeklyRemainingPct' || field === 'fiveHourRemainingPct' || field === 'overallUsedPercent' ||
+        field === 'todayTotalTokens' || field === 'includedTotal' || field === 'includedUsed') {
+      return Math.round(n);
+    }
+    return n;
+  }
+
   function hoursFromNow(hours, nowMs) {
     const h = hours == null || hours === '' ? NaN : Number(hours);
     if (!Number.isFinite(h) || h < 0) return null;
@@ -83,8 +127,9 @@
       else Object.assign(agents[id], {
         todayTokenScope: a.todayTokenScope,
         todayTotalTokens: a.todayTotalTokens ?? null, weeklyRemainingPct: a.weeklyRemainingPct ?? null,
-        fiveHourRemainingPct: a.fiveHourRemainingPct ?? null, fiveHourRemainingHours: a.fiveHourRemainingHours ?? null,
-        weeklyRemainingHours: a.weeklyRemainingHours ?? null,
+        fiveHourRemainingPct: a.fiveHourRemainingPct ?? null,
+        fiveHourRemainingHours: formatFieldValue('fiveHourRemainingHours', a.fiveHourRemainingHours),
+        weeklyRemainingHours: formatFieldValue('weeklyRemainingHours', a.weeklyRemainingHours),
         fiveHourResetsAt: a.fiveHourResetsAt ?? null, weeklyResetsAt: a.weeklyResetsAt ?? null
       });
     }
@@ -141,7 +186,8 @@
     const agents = {};
     const read = (block, field) => {
       const input = block.querySelector(`[data-field="${field}"]`);
-      return !input || input.dataset.unknown === 'true' || input.value === '' ? null : Number(input.value);
+      if (!input || input.dataset.unknown === 'true' || input.value.trim() === '') return null;
+      return field === 'todayTotalTokens' ? parseCompactTokens(input.value) : Number(input.value);
     };
     for (const id of AGENTS) {
       const enabled = rootEl.querySelector(`[data-slot="${id}"]`)?.checked === true;
@@ -193,18 +239,21 @@
       for (const [field, value] of Object.entries(a)) {
         if (field === 'enabled') continue;
         const el = block.querySelector(`[data-field="${field}"]`);
+        const shown = field === 'todayTotalTokens'
+          ? (value == null ? '' : formatCompactTokens(value))
+          : ((el && (el.type === 'range' || el.type === 'number')) ? formatFieldValue(field, value) : value);
         if (el) {
           el.disabled = mode === 'follow';
           if (el.type === 'range') {
-            el.dataset.unknown = String(value == null);
-            el.value = value ?? el.min ?? '0';
+            el.dataset.unknown = String(shown == null);
+            el.value = shown ?? el.min ?? '0';
           } else {
-            el.value = value ?? '';
-            if (el.type === 'number') el.placeholder = '未知';
+            el.value = shown ?? '';
+            if (el.type === 'number' || el.type === 'text') el.placeholder = '未知';
           }
         }
         const out = block.querySelector(`output[data-out="${field}"]`);
-        if (out) out.textContent = value ?? '未知';
+        if (out) out.textContent = shown == null ? '未知' : (shown + '%');
       }
       block.hidden = !(slot?.checked);
     }
@@ -278,12 +327,16 @@
       state = next;
       for (const block of panel.querySelectorAll('[data-agent]')) block.hidden = !state.agentSlots.includes(block.dataset.agent);
       const out = e.target.parentElement?.querySelector('output');
-      if (out) out.textContent = e.target.value;
+      if (out) out.textContent = e.target.value + '%';
       applyManual();
     }
     panel.querySelectorAll('[data-slot]').forEach(el => el.addEventListener('change', edit));
     panel.querySelectorAll('[data-field]').forEach(el => {
-      el.addEventListener(el.type === 'range' || el.type === 'number' ? 'input' : 'change', edit);
+      el.addEventListener(el.type === 'range' || el.type === 'number' || el.type === 'text' ? 'input' : 'change', edit);
+      if (el.dataset.field === 'todayTotalTokens') el.addEventListener('blur', () => {
+        const parsed = parseCompactTokens(el.value);
+        if (parsed != null) el.value = formatCompactTokens(parsed);
+      });
       // Unknown slider at min can be set deliberately with Home without moving it.
       if (el.type === 'range') el.addEventListener('keydown', e => {
         if (e.key === 'Home' && el.value === el.min && el.dataset.unknown === 'true') edit(e);
