@@ -62,10 +62,14 @@ public sealed class AntigravityQuotaRefresh(IMonitoringSource query, TimeProvide
         string status;
         try
         {
-            if (canReachProvider != null && !await canReachProvider(applicationStopping)) status = "preflight-unconfirmed";
+            applicationStopping.ThrowIfCancellationRequested();
+            var reachable = canReachProvider == null || await canReachProvider(applicationStopping);
+            applicationStopping.ThrowIfCancellationRequested();
+            if (!reachable) status = "preflight-unconfirmed";
             else if (await query.CollectAsync(applicationStopping) is SubscriptionObservation quota &&
                 quota.Quotas.Any(w => w.UsedPercent is not null))
             {
+                applicationStopping.ThrowIfCancellationRequested();
                 var snapshot = new SourceSnapshot(query.Key, quota, attempt.StartedAt, null, (Latest?.Version ?? 0) + 1);
                 archive?.Remember(snapshot, clock.GetUtcNow());
                 Volatile.Write(ref _latest, snapshot);

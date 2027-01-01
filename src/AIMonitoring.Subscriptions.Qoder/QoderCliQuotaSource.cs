@@ -11,6 +11,7 @@ public sealed class QoderCliQuotaSource(string? executable, TimeProvider clock, 
 
     public async ValueTask<Observation> CollectAsync(CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var path = QoderCliDiscovery.Find(executable, edition) ?? throw new QoderCliNotInstalledException();
         return await new QoderCliQuotaClient(path, clock, edition).ReadAsync(cancellationToken).ConfigureAwait(false);
     }

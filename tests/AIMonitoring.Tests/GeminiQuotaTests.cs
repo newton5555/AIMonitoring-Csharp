@@ -51,6 +51,31 @@ public sealed class GeminiQuotaTests
     }
 
     [Fact]
+    public void StatuslineRejectsMalformedResetButRetainsSiblingWithUnknownReset()
+    {
+        using var doc = JsonDocument.Parse("""
+            {"version":1,"captured_at":"2026-12-01T07:55:00Z","quota":{
+              "gemini-5h":{"remaining_fraction":0,"reset_time":"invalid"},
+              "gemini-weekly":{"remaining_fraction":1,"reset_time":null}}}
+            """);
+        var window = Assert.Single(GeminiStatuslineQuotaSource.Parse(doc.RootElement, Now)!.Quotas);
+        Assert.Equal(TimeSpan.FromDays(7), window.Duration);
+        Assert.Equal(0d, window.UsedPercent);
+    }
+
+    [Fact]
+    public void IslandRejectsDisabledAndMalformedResetWindows()
+    {
+        using var doc = JsonDocument.Parse("""
+            {"AntigravityUsageStore.lastSnapshot.v1":{"UpdatedAt":"2026-12-01T07:55:00Z",
+              "Snapshot":{"Buckets":[
+                {"BucketId":"gemini-weekly","Disabled":true,"UsedPercent":0.2},
+                {"BucketId":"gemini-5h","ResetAt":"invalid","UsedPercent":1}]}}}
+            """);
+        Assert.Empty(GeminiQuotaParser.ParseIslandCache(doc.RootElement, Now, TimeSpan.FromMinutes(10))!.Quotas);
+    }
+
+    [Fact]
     public void IslandCacheUsesOriginalTimestampAndRejectsStaleCache()
     {
         using var doc = JsonDocument.Parse("""

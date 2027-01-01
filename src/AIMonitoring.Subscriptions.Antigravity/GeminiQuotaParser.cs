@@ -45,13 +45,14 @@ public static class GeminiQuotaParser
             if (hours == 0) continue;
             if (!seen.Add(id!)) return null; // ambiguous, do not choose arbitrarily
             if (row.TryGetProperty("disabled", out var disabled) && disabled.ValueKind == JsonValueKind.True) continue;
+            if (cache && row.TryGetProperty("Disabled", out disabled) && disabled.ValueKind == JsonValueKind.True) continue;
             var window = String(row, cache ? "Window" : "window");
             if (window is not null && (hours == 5
                 ? window is not ("5h" or "five_hour" or "fivehour")
                 : window is not ("weekly" or "7d"))) continue;
             var fraction = Fraction(row, cache ? "UsedPercent" : "remainingFraction");
             if (fraction is not { } f || !double.IsFinite(f) || f < 0 || f > 1) continue;
-            var reset = Date(row, cache ? "ResetAt" : "resetTime");
+            if (!TryReadReset(row, cache ? "ResetAt" : "resetTime", out var reset)) continue;
             windows.Add(new(hours == 5 ? "Gemini 5h" : "Gemini weekly", (cache ? f : 1 - f) * 100, reset)
             {
                 Duration = TimeSpan.FromHours(hours), LimitId = "gemini", Slot = hours == 5 ? "five_hour" : "weekly"
@@ -59,6 +60,12 @@ public static class GeminiQuotaParser
         }
         return new(at, plan, windows.ToImmutable(), null, null);
     }
+    internal static bool TryReadReset(JsonElement row, string field, out DateTimeOffset? reset)
+    {
+        reset = Date(row, field);
+        return reset.HasValue || !row.TryGetProperty(field, out var value) || value.ValueKind == JsonValueKind.Null;
+    }
+
     private static string? SafePlan(string? value) =>
         !string.IsNullOrWhiteSpace(value) && value.Length <= 100 && !value.Any(char.IsControl) && !value.Contains('@') ? value : null;
     private static JsonElement? Object(JsonElement root, string name) =>

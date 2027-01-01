@@ -228,11 +228,16 @@ public sealed class SnapshotPublisher(IMonitoringReader reader, ConsumptionStati
                 manualAttempt is { Status: not ("pending" or "updated") } failed &&
                 q is not null && failed.StartedAt >= q.ObservedAt && health.State == "fresh")
                 health = health with { State = "stale" };
-            if (health.State == "fresh" && q is not null && q.Quotas.Length > 0 &&
-                q.Quotas.All(w => w.ResetsAt is { } reset && reset <= now))
+            // A placeholder without a percentage cannot keep a reset balance live.
+            // Preserve the separate no-quota state when no percentages were reported.
+            if (health.State == "fresh" && q is not null && AllReportedWindowsReset(q.Quotas, now))
                 health = health with { State = "stale" };
+            // A live sibling can keep the source fresh across another window's reset.
+            // Keep the original observation intact for history and stale projections.
             quotas.Add(new(snapshot.Key.Provider, snapshot.Key.Subject, verified, health, q?.Plan,
-                q?.Quotas.Select(QuotaWindowView.From).ToImmutableArray() ?? [],
+                q?.Quotas.Select(w => QuotaWindowView.From(
+                    health.State == "fresh" && w.ResetsAt is { } end && end <= now
+                        ? w with { UsedPercent = null } : w)).ToImmutableArray() ?? [],
                 q?.Credits, q?.OrdinaryUsageAllowed, q?.AvailableResetCredits)
             {
                 FailureCode = snapshot.Key.Provider == "claude" ? snapshot.Error switch
@@ -300,6 +305,13 @@ public sealed class SnapshotPublisher(IMonitoringReader reader, ConsumptionStati
             foreach (var window in windows.Where(w => w.ObservedAt <= now))
                 history.Add(new(provider, window.SourceId, window.ObservedAt, QuotaWindowView.From(window.Window)));
         }
+    }
+
+    private static bool AllReportedWindowsReset(ImmutableArray<QuotaWindow> windows, DateTimeOffset now)
+    {
+        if (windows.IsDefaultOrEmpty) return false;
+        var hasPercentages = windows.Any(w => w.UsedPercent.HasValue);
+        return windows.All(w => (hasPercentages && w.UsedPercent is null) || w.ResetsAt <= now);
     }
 
     private void RememberClaude(string source, SubscriptionObservation observation, DateTimeOffset now)

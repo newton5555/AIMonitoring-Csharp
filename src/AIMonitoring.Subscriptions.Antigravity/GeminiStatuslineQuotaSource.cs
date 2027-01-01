@@ -40,9 +40,7 @@ public sealed class GeminiStatuslineQuotaSource(string path, TimeProvider? clock
                 (row.TryGetProperty("disabled", out var disabled) && disabled.ValueKind == JsonValueKind.True) ||
                 !row.TryGetProperty("remaining_fraction", out var value) || value.ValueKind != JsonValueKind.Number ||
                 !value.TryGetDouble(out var remaining) || !double.IsFinite(remaining) || remaining < 0 || remaining > 1) continue;
-            DateTimeOffset? reset = row.TryGetProperty("reset_time", out var r) && r.ValueKind == JsonValueKind.String &&
-                r.TryGetDateTimeOffset(out var date) ? date : null;
-            if (reset is { } when && when <= now) continue;
+            if (!GeminiQuotaParser.TryReadReset(row, "reset_time", out var reset) || reset <= now) continue;
             windows.Add(new(hours == 5 ? "Gemini 5h" : "Gemini weekly", (1 - remaining) * 100, reset)
             { Duration = TimeSpan.FromHours(hours), LimitId = "gemini", Slot = hours == 5 ? "five_hour" : "weekly" });
         }

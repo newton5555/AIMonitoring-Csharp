@@ -15,6 +15,7 @@ public sealed class QoderCliQuotaClient(string executable, TimeProvider? clock =
 {
     public async Task<SubscriptionObservation> ReadAsync(CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(25));
         try

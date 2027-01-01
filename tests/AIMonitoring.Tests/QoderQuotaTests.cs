@@ -10,6 +10,17 @@ public sealed class QoderQuotaTests
     private static CreditAccountQuota? Parse(string json) => QoderQuotaParser.Parse(Encoding.UTF8.GetBytes(json));
 
     [Fact]
+    public async Task AlreadyCancelledQuerySkipsDiscoveryAndProcessStartup()
+    {
+        var token = new CancellationToken(true);
+        var missing = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"), "qodercli.exe");
+        var source = new QoderCliQuotaSource(missing, TimeProvider.System);
+        var client = new QoderCliQuotaClient(missing);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => source.CollectAsync(token).AsTask());
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.ReadAsync(token));
+    }
+
+    [Fact]
     public void PreservesSeparateBucketsAndExpiry()
     {
         var q = Assert.IsType<CreditAccountQuota>(Parse("""
@@ -151,6 +162,28 @@ public sealed class QoderQuotaTests
     private static string DesktopLine(DateTimeOffset at, string response = DesktopResponse) =>
         "[" + at.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", System.Globalization.CultureInfo.InvariantCulture) +
         "]" + DesktopPrefix + response.Replace("\r", "").Replace("\n", "") + "\n";
+
+    [Theory]
+    [InlineData("global")]
+    [InlineData("cn")]
+    public async Task OversizedResponseInvalidatesOldQuotaButDoesNotBlockRecovery(string edition)
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var file = Path.Combine(root.FullName, "main.log");
+            var at = DateTimeOffset.UtcNow.AddMinutes(-3);
+            var valid = DesktopResponse.Replace("global", edition);
+            var oversized = valid.Replace("invalid", new string('x', 1024 * 1024));
+            var source = new QoderDesktopQuotaSource(root.FullName, edition: edition);
+            await File.WriteAllTextAsync(file, DesktopLine(at, valid) + DesktopLine(at.AddMinutes(1), oversized));
+            await Assert.ThrowsAsync<QoderDesktopQuotaUnavailableException>(async () => await source.CollectAsync());
+            var recovered = DateTimeOffset.FromUnixTimeMilliseconds(at.AddMinutes(2).ToUnixTimeMilliseconds());
+            await File.AppendAllTextAsync(file, DesktopLine(recovered, valid));
+            Assert.Equal(recovered, (await source.CollectAsync()).ObservedAt);
+        }
+        finally { root.Delete(true); }
+    }
 
     [Fact]
     public async Task DesktopReadsOriginalResponseTimeAndNormalizesRatio()

@@ -1,4 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>Exe</OutputType><IsPackable>false</IsPackable></PropertyGroup>
   <ItemGroup><ProjectReference Include="../../src/AIMonitoring.Subscriptions.Codex/AIMonitoring.Subscriptions.Codex.csproj" /></ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/AIMonitoring.Runtime/AIMonitoring.Runtime.csproj" />
+    <ProjectReference Include="../../src/AIMonitoring.Subscriptions.Qoder/AIMonitoring.Subscriptions.Qoder.csproj" />
+    <ProjectReference Include="../../src/AIMonitoring.Subscriptions.Antigravity/AIMonitoring.Subscriptions.Antigravity.csproj" />
+    <ProjectReference Include="../../src/AIMonitoring.Subscriptions.Claude/AIMonitoring.Subscriptions.Claude.csproj" />
+  </ItemGroup>
 </Project>

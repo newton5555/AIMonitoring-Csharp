@@ -153,6 +153,62 @@ public sealed class LocalMonitoringTests : IDisposable
         Assert.Equal(Now, Assert.Single(stale.HistoricalQuotaWindows).ObservedAt);
     }
 
+    [Theory]
+    [InlineData("codex", "current-cli")]
+    [InlineData("claude", "statusline/local")]
+    public void EmptySiblingDoesNotKeepResetQuotaFresh(string provider, string subject)
+    {
+        var clock = new FakeTimeProvider(Now);
+        using var publisher = new SnapshotPublisher(new EmptyReader(), new(new SqliteConsumptionStore(Db), clock, TimeZoneInfo.Utc), Options, clock);
+        var sample = new SubscriptionObservation(Now, null,
+            [new("5h", 100, Now.AddMinutes(1)), new("weekly", null, null)], null, null);
+        var source = new SourceSnapshot(new(MonitoringDomain.Subscription, provider, subject), sample, Now, null, 1);
+        QuotaView Read(DateTimeOffset at) => publisher.Build([source], at).Quotas.Single(q => q.Provider == provider);
+        Assert.Equal("fresh", Read(Now).Health.State);
+        var expired = Read(Now.AddMinutes(1));
+        Assert.Equal("stale", expired.Health.State);
+        if (provider == "claude") Assert.Equal("statusline-stale", expired.FailureCode);
+        source = source with { LastSuccess = sample with { ObservedAt = Now.AddMinutes(2),
+            Quotas = [new("weekly", 0, null)] } };
+        Assert.Equal(100d, Read(Now.AddMinutes(2)).Windows.Single().RemainingPercent);
+    }
+
+    [Fact]
+    public void FreshQuotaDoesNotExposePreResetPercentagesAlongsideLiveWindows()
+    {
+        var clock = new FakeTimeProvider(Now);
+        using var publisher = new SnapshotPublisher(new EmptyReader(), new(new SqliteConsumptionStore(Db), clock, TimeZoneInfo.Utc), Options, clock);
+        var reset = Now.AddMinutes(1);
+        var weekly = Now.AddMinutes(5);
+        using var payload = JsonDocument.Parse($$$"""
+            {"rate_limits":{
+              "five_hour":{"used_percentage":100,"resets_at":{{{reset.ToUnixTimeSeconds()}}}},
+              "seven_day":{"used_percentage":31,"resets_at":{{{weekly.ToUnixTimeSeconds()}}}}
+            }}
+            """);
+        var sample = ClaudeStatuslineQuotaParser.Parse(payload.RootElement, Now)!;
+        var source = new SourceSnapshot(new(MonitoringDomain.Subscription, "claude", "statusline/local"), sample, Now, null, 1);
+        QuotaView Read(DateTimeOffset at) => publisher.Build([source], at).Quotas.Single(q => q.Provider == "claude");
+        Assert.Equal(0d, Read(Now).Windows[0].RemainingPercent);
+        var frame = publisher.Build([source], reset);
+        var mixed = frame.Quotas.Single(q => q.Provider == "claude");
+        Assert.Equal("fresh", mixed.Health.State);
+        Assert.Equal(reset, mixed.Windows[0].ResetsAt);
+        Assert.Null(mixed.Windows[0].UsedPercent);
+        Assert.Null(mixed.Windows[0].RemainingPercent);
+        Assert.Equal(69d, mixed.Windows[1].RemainingPercent);
+        var json = JsonSerializer.SerializeToElement(frame, JsonSerializerOptions.Web);
+        var windows = json.GetProperty("quotas").EnumerateArray()
+            .Single(q => q.GetProperty("provider").GetString() == "claude").GetProperty("windows");
+        Assert.Equal(JsonValueKind.Null, windows[0].GetProperty("remainingPercent").ValueKind);
+        Assert.Equal(69d, windows[1].GetProperty("remainingPercent").GetDouble());
+        Assert.Equal(0d, frame.HistoricalQuotaWindows.Single(w => w.Window.Slot == "five_hour").Window.RemainingPercent);
+        Assert.Equal("stale", Read(weekly).Health.State);
+        source = source with { LastSuccess = sample with { ObservedAt = weekly,
+            Quotas = [sample.Quotas[0] with { UsedPercent = 0, ResetsAt = weekly.AddHours(5) }] } };
+        Assert.Equal(100d, Read(weekly).Windows[0].RemainingPercent);
+    }
+
     [Fact]
     public void ApiProjectionPreservesUnboundAndStaleQuotasAndOmitsPrivateSessionData()
     {

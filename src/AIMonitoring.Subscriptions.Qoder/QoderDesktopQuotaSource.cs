@@ -108,7 +108,8 @@ public sealed class QoderDesktopQuotaSource : IMonitoringSource
                     Text(usage, "usageType") != "credits") continue;
                 latest = (at, QoderQuotaParser.Parse(Encoding.UTF8.GetBytes(usage.GetRawText()), QoderPercentageFormat.Fraction, edition));
             }
-            catch (JsonException) { latest = (at, null); }
+            // A rejected payload invalidates the prior reading, but later lines may recover.
+            catch (Exception ex) when (ex is JsonException or InvalidDataException) { latest = (at, null); }
         }
         return latest;
     }

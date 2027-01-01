@@ -9,6 +9,13 @@ internal static class Program
 {
     private static async Task<int> Main(string[] args)
     {
+        if (args is ["--read-local", var provider])
+            return await LocalQuotaCheck.RunAsync(provider);
+        if (args is ["--cli-recovery"]) return await CliRecovery.RunAsync();
+        if (args is ["--sdk"] or ["--version"] or ["usage", "--json"])
+            return await CliRecovery.ChildAsync(args);
+        if (args is ["--soak", var seconds] && int.TryParse(seconds, out var duration) && duration is >= 10 and <= 86400)
+            return await QuotaSoak.RunAsync(duration);
         if (args is ["job-descendant"])
         {
             await Task.Delay(TimeSpan.FromSeconds(25));
@@ -18,6 +25,7 @@ internal static class Program
         if (args is ["-c", "features.plugins=false", "-c", "features.remote_plugin=false",
             "-c", "features.apps=false", "app-server", "--listen", "stdio://"])
             return await RunChildAsync();
+        if (args.Length != 0) return 2;
 
         var executable = Path.Combine(AppContext.BaseDirectory,
             "AIMonitoring.Quota.Probe" + (OperatingSystem.IsWindows() ? ".exe" : ""));
@@ -44,6 +52,15 @@ internal static class Program
             await VerifyFailure<CodexQuotaProtocolException>(root, executable, "malformed");
             await VerifyFailure<CodexQuotaProtocolException>(root, executable, "oversized");
             await VerifyFailure<CodexQuotaProtocolException>(root, executable, "eof");
+            var recovery = Setup(root, "recovery", "crash");
+            var client = new CodexAppServerQuotaClient(executable, recovery);
+            try { await client.ReadAsync(); throw new InvalidOperationException("Expected premature EOF."); }
+            catch (CodexQuotaProtocolException) { }
+            AssertExited(recovery);
+            File.WriteAllText(Path.Combine(recovery, "mode"), "unsupported-usage");
+            Require((await client.ReadAsync()).Observation.Quotas.Single().UsedPercent == 42, "Recovery failed.");
+            AssertExited(recovery);
+            Console.WriteLine("Codex nonzero exit: recovered");
             if (OperatingSystem.IsWindows())
                 await VerifyFailure<TimeoutException>(root, executable, "parent-first", TimeSpan.FromSeconds(3));
             await VerifyFailure<TimeoutException>(root, executable, "timeout", TimeSpan.FromSeconds(3));
@@ -138,6 +155,7 @@ internal static class Program
             return 0;
         }
         if (mode == "eof") return 0;
+        if (mode == "crash") return 17;
         if (mode == "timeout") await Task.Delay(Timeout.InfiniteTimeSpan);
         else if (mode == "rpc-error") Console.WriteLine("""{"id":2,"error":{"code":-32000,"message":"synthetic"}}""");
         else if (mode == "malformed") Console.WriteLine("{invalid");
@@ -149,6 +167,11 @@ internal static class Program
             Console.WriteLine("""{"method":"account/rateLimits/updated","params":{}}""");
             Console.WriteLine("""{"id":99,"result":{}}""");
             Console.WriteLine("""{"id":2,"result":{"accountId":"fixture","rateLimits":{"primary":{"usedPercent":42,"windowDurationMins":300}}}}""");
+            if (mode == "unsupported-usage")
+            {
+                await ExpectMethod("account/usage/read", 3);
+                Console.WriteLine("""{"id":3,"error":{"code":-32601,"message":"unsupported"}}""");
+            }
         }
         Console.Out.Flush();
         await Task.Delay(Timeout.InfiniteTimeSpan);

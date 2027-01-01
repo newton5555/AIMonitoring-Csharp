@@ -112,6 +112,35 @@ public sealed class AntigravityQuotaArchiveTests : IDisposable
     }
 
     [Fact]
+    public async Task ConcurrentRefreshSharesPreflightAndShutdownPreventsCliLaunch()
+    {
+        using var stopping = new CancellationTokenSource();
+        var clock = new FakeTimeProvider();
+        var query = new FakeQuery(clock);
+        var ready = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        var refresh = new AntigravityQuotaRefresh(query, clock, _ =>
+        {
+            Interlocked.Increment(ref calls);
+            return ready.Task;
+        }, applicationStopping: stopping.Token);
+        Parallel.For(0, 32, i =>
+        {
+            if (i % 2 == 0) refresh.TryAutomatic();
+            else refresh.BeginRefresh();
+        });
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        while (Volatile.Read(ref calls) == 0) await Task.Delay(10, timeout.Token);
+        stopping.Cancel();
+        ready.SetResult(true);
+        while (refresh.Attempt?.Status == "pending") await Task.Delay(10, timeout.Token);
+        Assert.Equal(1, calls);
+        Assert.Equal(0, query.Calls);
+        Assert.Equal("unavailable", refresh.Attempt?.Status);
+        Assert.Null(refresh.Latest);
+    }
+
+    [Fact]
     public async Task ManualOfflineAttemptDoesNotLaunchCliOrEraseArchive()
     {
         var at = DateTimeOffset.Parse("2026-12-03T00:00:00Z");

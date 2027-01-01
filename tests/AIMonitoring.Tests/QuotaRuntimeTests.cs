@@ -2,12 +2,60 @@ using AIMonitoring.Core;
 using AIMonitoring.Runtime;
 using AIMonitoring.Subscriptions.Codex;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using Xunit;
 
 namespace AIMonitoring.Tests;
 
 public sealed class QuotaRuntimeTests
 {
+    [Fact]
+    public async Task FourSourcesRecoverAcrossVirtualDayWithoutCrossingAccounts()
+    {
+        var start = new DateTimeOffset(2026, 12, 31, 12, 0, 0, TimeSpan.Zero);
+        var clock = new FakeTimeProvider(start);
+        var sources = new[] { "codex", "claude", "antigravity", "qoder" }
+            .Select((name, i) => new DailySource(name, i, clock)).ToArray();
+        using var runtime = new MonitoringRuntime(sources, NullLogger<MonitoringRuntime>.Instance, clock,
+            new() { MaxConcurrentCollections = 2 });
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await runtime.StartAsync(timeout.Token);
+        try
+        {
+            for (var minute = 0; minute <= 1440; minute++)
+            {
+                if (minute > 0) clock.Advance(TimeSpan.FromMinutes(1));
+                var frames = await Task.WhenAll(sources.Select(s => runtime.RefreshAsync(s.Key, timeout.Token)));
+                for (var i = 0; i < frames.Length; i++)
+                {
+                    var frame = frames[i];
+                    Assert.Equal(sources[i].Key, frame.Key);
+                    Assert.Equal((double)i, Percent(frame));
+                    var outage = minute % 60 is >= 45 and <= 56;
+                    Assert.Equal(outage ? nameof(EndOfStreamException) : null, frame.Error);
+                    Assert.Equal(outage ? minute % 60 - 44 : 0, frame.ConsecutiveFailures);
+                    Assert.Equal(start.AddMinutes(outage ? minute - minute % 60 + 44 : minute), frame.LastSuccess!.ObservedAt);
+                    Assert.True(frame.NextRefreshAt > clock.GetUtcNow());
+                }
+            }
+        }
+        finally { await runtime.StopAsync(CancellationToken.None); }
+    }
+
+    private sealed class DailySource(string name, int index, TimeProvider clock) : IMonitoringSource
+    {
+        public SourceKey Key => new(MonitoringDomain.Subscription, name, "fixture");
+        // Explicit minute-by-minute requests keep the number of retries deterministic.
+        public TimeSpan Interval => TimeSpan.FromHours(1);
+        public ValueTask<Observation> CollectAsync(CancellationToken cancellationToken)
+        {
+            var now = clock.GetUtcNow();
+            if (now.Minute is >= 45 and <= 56) throw new EndOfStreamException();
+            return ValueTask.FromResult<Observation>(new SubscriptionObservation(now, null,
+                [new("weekly", index, null)], null, null));
+        }
+    }
+
     [Fact]
     public async Task AccountMismatchAndTransientFailureRetainOnlyOwnLastSuccess()
     {
