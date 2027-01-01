@@ -6,11 +6,11 @@ const path = require('node:path');
 const script = fs.readFileSync(path.join(__dirname,'connection.js'),'utf8');
 const settle = () => new Promise(resolve=>setImmediate(resolve));
 
-function start({managed=true, enabled=true, file=false, lively=false, httpsRemote=false, staticPreview=false, available=true, markerWidth=7, markerHeight=3, panelResult=true, panelStatus=200, quotaResult='offline', quotaStatus=200}={}) {
+function start({version, compatible=true, managed=true, enabled=true, file=false, lively=false, httpsRemote=false, staticPreview=false, available=true, markerWidth=7, markerHeight=3, panelResult=true, panelStatus=200, quotaResult='offline', quotaStatus=200}={}) {
   const calls=[], applied=[], timers=[];
   const events={};
   let disconnected=0, navigated=null, frames=0, demos=0;
-  const body={dataset:{autoConnect:String(enabled)}};
+  const body={dataset:{stellarVersion:version,autoConnect:String(enabled)}};
   const panel={hidden:true};
   const drawerClose={disabled:false,addEventListener(type,handler){this.close=handler;}};
   const refreshStatus={textContent:''};
@@ -50,10 +50,10 @@ function start({managed=true, enabled=true, file=false, lively=false, httpsRemot
         json:async()=>({status:quotaResult,startedAt:attemptStartedAt})};
       return {ok:true,status:200,json:async()=>frame};
     },
-    Image: class {naturalWidth=markerWidth;naturalHeight=markerHeight;set src(value){if (available) this.onload?.(); else this.onerror?.();}}
+    Image: class {naturalWidth=markerWidth;naturalHeight=markerHeight;set src(value){if (available && (compatible || value.endsWith("/presence.svg"))) this.onload?.(); else this.onerror?.();}}
   };
   vm.runInNewContext(script,context);
-  return {calls,applied,body,frames:()=>frames,demos:()=>demos,disconnected:()=>disconnected,navigated:()=>navigated,
+  return {calls,applied,body,hostPanel:panel,frames:()=>frames,demos:()=>demos,disconnected:()=>disconnected,navigated:()=>navigated,
     read:bridge.read, quotaActions, refresh:()=>quotaActions.click({target:{closest:()=>true}}), refreshStatus,
     closeDrawer:()=>drawerClose.close(),
     setManualQuotaAttempt(status, startedAt=attemptStartedAt) {
@@ -203,6 +203,20 @@ test('Lively Host probe requires the 7x3 presence marker',async()=>{
   const x=start({lively:true,markerWidth:8,markerHeight:3});await settle();
   assert.equal(x.demos(),1);
   assert.equal(x.navigated(),null);
+});
+
+test('packaged entries stay offline on a legacy Host and connect to matching builds',async()=>{
+  for (const entry of [{file:true},{lively:true}]) {
+    const older=start({...entry, version:'0.0.4', compatible:false});await settle();
+    await older.tick(5000);
+    assert.equal(older.navigated(),null);
+    assert.equal(older.hostPanel.hidden,false);
+    assert.equal(older.calls.length,0);
+    const current=start({...entry, version:'0.0.4'});await settle();
+    assert.ok(current.navigated()?.startsWith('http://127.0.0.1:18765/wallpaper/'));
+    await current.tick(4000);
+    assert.equal(current.hostPanel.hidden,false);
+  }
 });
 
 test('ordinary https pages are not treated as a local wallpaper pack',async()=>{

@@ -10,7 +10,10 @@ namespace AIMonitoring.Service;
 public sealed class WallpaperEndpoint(LocalApiAccess access, SnapshotPublisher publisher, WallpaperPairing pairing, WallpaperSessionStore sessions, WallpaperRuntimeUiState ui,
     AntigravityQuotaRefresh antigravity, HistoryEndpoint history, ILogger<WallpaperEndpoint>? logger = null)
 {
+    private static readonly string VersionMarker =
+        $"/wallpaper/presence-{typeof(WallpaperEndpoint).Assembly.GetName().Version!.ToString(3)}.svg";
     private int _telemetrySeen;
+    private int _versionSeen;
     private int _telemetryRejected;
     private const string Cookie = "StellarSession";
     private const string Origin = "http://127.0.0.1:18765";
@@ -45,11 +48,13 @@ public sealed class WallpaperEndpoint(LocalApiAccess access, SnapshotPublisher p
         var path = req.Path.Value ?? "";
         // The offline file wallpaper can load this fixed-size image without CORS or credentials.
         // It carries no telemetry, installation paths, configuration or account information.
-        if (path == "/wallpaper/presence.svg" && HttpMethods.IsGet(req.Method) &&
+        if ((path == "/wallpaper/presence.svg" || path == VersionMarker) && HttpMethods.IsGet(req.Method) &&
             req.Host.Host == "127.0.0.1" && req.Host.Port == 18765 && !req.QueryString.HasValue &&
             (!req.Headers.TryGetValue("Origin", out var imageOrigin) || imageOrigin.ToString() is "null" or Origin))
         {
             res.ContentType = "image/svg+xml";
+            if (path == VersionMarker && Interlocked.Exchange(ref _versionSeen, 1) == 0)
+                logger?.LogInformation("Matching wallpaper version marker requested.");
             await res.WriteAsync("<svg xmlns='http://www.w3.org/2000/svg' width='7' height='3'/>", context.RequestAborted);
             return;
         }

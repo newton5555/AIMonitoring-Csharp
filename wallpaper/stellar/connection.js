@@ -110,8 +110,9 @@
   }
   if (isLocalPack) {
     window.STELLAR_BRIDGE?.startOfflineDemo();
-    async function probe() {
-      const available = await new Promise(resolve => {
+    const version = document.body.dataset.stellarVersion;
+    function checkMarker(name) {
+      return new Promise(resolve => {
         const marker = new Image();
         const timer = setTimeout(() => finish(false), 3500);
         function finish(found) {
@@ -121,9 +122,37 @@
         }
         marker.onload = () => finish(marker.naturalWidth === 7 && marker.naturalHeight === 3);
         marker.onerror = () => finish(false);
-        marker.src = hostPage + 'presence.svg';
+        marker.src = hostPage + name;
       });
+    }
+    async function probe() {
+      if (window.STELLAR_WE_PUSH && document.body.dataset.live === 'true') {
+        setTimeout(probe, 15000);
+        return;
+      }
+      const available = await checkMarker('presence.svg');
+      if (available && enabled() && version && !(await checkMarker('presence-' + version + '.svg'))) {
+        panel.hidden = false;
+        status('Host 版本不匹配或检测失败 · 请使用 STELLAR ' + version + ' 配套包');
+        setTimeout(probe, 5000);
+        return;
+      }
       if (available && enabled() && window.STELLAR_BRIDGE) {
+        if (window.STELLAR_WE_PUSH) {
+          if (document.body.dataset.live !== 'true')
+            status('等待本机推送 · 请在托盘开启自动连接，或使用本机 URL 配对');
+          setTimeout(probe, 15000);
+          return;
+        }
+        // WE 2.9 Workshop pages can load the marker but cannot navigate to the Host.
+        // Only a page still running after the navigation attempt needs this hint.
+        if (version) setTimeout(() => {
+          if (!enabled()) return;
+          panel.hidden = false;
+          status(location.protocol === 'file:'
+            ? '离线演示 · Wallpaper Engine 2.9 请从 URL 打开 ' + hostPage + '#we=1'
+            : '离线演示 · 请在 Host 启动后重新应用 Lively 壁纸');
+        }, 4000);
         location.replace(hostPage + window.STELLAR_BRIDGE.wallpaperFragment());
         return;
       }

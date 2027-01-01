@@ -39,6 +39,9 @@ try {
     Compress-Archive -Path "$wallpaper/*" -DestinationPath (Join-Path $assembled "STELLAR-$version-Workshop.zip")
     & (Join-Path $PSScriptRoot 'Test-StellarWallpaperPackage.ps1') `
         -Path (Join-Path $assembled "STELLAR-$version-Workshop.zip") -Kind Workshop
+    & (Join-Path $PSScriptRoot 'Build-StellarLively.ps1') -OutputPath (Join-Path $assembled "STELLAR-$version-Lively.zip") | Out-Null
+    $publishedHost = if ($Portable) { Join-Path $bundle 'Host' } else { $hostDir }
+    & (Join-Path $PSScriptRoot 'Test-StellarHostAssets.ps1') -HostDirectory $publishedHost
     $checksums = Get-ChildItem -LiteralPath $assembled -File | Sort-Object Name | ForEach-Object {
         (Get-FileHash -LiteralPath $_.FullName).Hash.ToLowerInvariant() + '  ' + $_.Name
     }

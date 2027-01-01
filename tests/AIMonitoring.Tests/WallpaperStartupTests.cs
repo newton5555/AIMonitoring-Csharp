@@ -9,6 +9,33 @@ namespace AIMonitoring.Tests;
 
 public sealed class WallpaperStartupTests : IDisposable
 {
+    [Fact]
+    public async Task VersionMarkerOnlyMatchesCurrentHostAndPreservesLegacyProbe()
+    {
+        var endpoint = new WallpaperEndpoint(null!, null!, null!, null!, null!, null!, null!);
+        var version = typeof(WallpaperEndpoint).Assembly.GetName().Version!.ToString(3);
+        async Task<int> Probe(string name, string origin = "null", string query = "")
+        {
+            var context = new DefaultHttpContext();
+            context.Request.Host = new HostString("127.0.0.1", 18765);
+            context.Request.Path = "/wallpaper/" + name;
+            context.Request.Method = HttpMethods.Get;
+            context.Request.Headers.Origin = origin;
+            context.Request.Headers["Sec-Fetch-Site"] = "cross-site";
+            context.Request.QueryString = new QueryString(query);
+            context.Response.Body = new MemoryStream();
+            await endpoint.InvokeAsync(context);
+            Assert.False(context.Response.Headers.ContainsKey("Access-Control-Allow-Origin"));
+            return context.Response.StatusCode;
+        }
+        Assert.Equal(200, await Probe("presence.svg"));
+        var marker = $"presence-{version}.svg";
+        Assert.Equal(200, await Probe(marker));
+        Assert.Equal(403, await Probe("presence-999.999.999.svg"));
+        Assert.Equal(403, await Probe(marker, "https://example.org"));
+        Assert.Equal(403, await Probe(marker, query: "?x=1"));
+    }
+
     private readonly string _dir = Path.Combine(Path.GetTempPath(),"aimonitoring-startup-"+Guid.NewGuid().ToString("N"));
     [Fact] public void KeyPersistsAndSessionSurvivesRestartAndCanBeRevoked()
     {

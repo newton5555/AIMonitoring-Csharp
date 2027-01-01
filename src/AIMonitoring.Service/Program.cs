@@ -90,6 +90,12 @@ try
     builder.Services.AddSingleton<LocalQuotaRefresh>();
     builder.Services.AddSingleton<SnapshotPublisher>();
     builder.Services.AddHostedService(sp => sp.GetRequiredService<SnapshotPublisher>());
+    if (OperatingSystem.IsWindows())
+    {
+        builder.Services.AddSingleton<WallpaperEngineTargets>();
+        builder.Services.AddSingleton<WallpaperPushReplies>();
+        builder.Services.AddHostedService<WallpaperEnginePush>();
+    }
     builder.Services.AddSingleton<SnapshotStream>();
     builder.Services.AddSingleton<HistoryEndpoint>();
     builder.Services.AddSingleton<QuotaHistoryEndpoint>();
@@ -101,7 +107,9 @@ try
     await using var app = builder.Build();
     app.Use(async (context, next) =>
     {
-        if (context.Request.Path.StartsWithSegments("/wallpaper"))
+        if (OperatingSystem.IsWindows() && context.Request.Path == "/wallpaper/we-reply")
+            await context.RequestServices.GetRequiredService<WallpaperPushReplies>().RespondAsync(context);
+        else if (context.Request.Path.StartsWithSegments("/wallpaper"))
             await context.RequestServices.GetRequiredService<WallpaperEndpoint>().InvokeAsync(context);
         else
             await access.InvokeAsync(context, next);

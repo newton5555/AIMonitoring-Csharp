@@ -48,6 +48,19 @@ jobs:
           Compress-Archive -Path "$workshop/*" -DestinationPath $workshopZip
           ./tools/Test-StellarWallpaperPackage.ps1 -Path $workshopZip -Kind Workshop
           ./tools/Build-StellarLively.ps1 -OutputPath $livelyZip
+          ./tools/Test-StellarHostAssets.ps1 -HostDirectory src/AIMonitoring.Service/bin/Release/net10.0
+          $lively = Join-Path $stage 'Lively'
+          Expand-Archive -LiteralPath $livelyZip -DestinationPath $lively
+          foreach ($kind in 'Workshop','Lively') {
+            $copy = Join-Path $stage $kind
+            Add-Content -LiteralPath (Join-Path $copy 'renderer.js') -Value '// mismatch'
+            try {
+              ./tools/Test-StellarWallpaperPackage.ps1 -Path $copy -Kind $kind
+              throw "Modified $kind resource accepted"
+            } catch {
+              if ($_.Exception.Message -ne "$kind resource mismatch: renderer.js") { throw }
+            }
+          }
       - name: Storage crash and replay probe
         run: dotnet run --project tools/AIMonitoring.Storage.Probe -c Release --no-build -- 10000
       - name: Quota RPC lifecycle probe
@@ -86,7 +99,7 @@ jobs:
           if-no-files-found: ignore
 
   package:
-    name: Build Windows and Workshop release packages
+    name: Build Windows, Workshop and Lively release packages
     needs: test
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     runs-on: windows-latest
@@ -144,7 +157,8 @@ jobs:
           $tag = $env:GITHUB_REF_NAME
           $version = $tag.Substring(1)
           $assets = @("release/STELLAR-$version-Windows-x64.zip",
-                      "release/STELLAR-$version-Workshop.zip", 'release/SHA256SUMS.txt')
+                      "release/STELLAR-$version-Workshop.zip",
+                      "release/STELLAR-$version-Lively.zip", 'release/SHA256SUMS.txt')
           $release = gh release view $tag --repo $env:GITHUB_REPOSITORY --json isDraft 2>$null
           if ($LASTEXITCODE -eq 0) {
               if (!(($release | ConvertFrom-Json).isDraft)) {

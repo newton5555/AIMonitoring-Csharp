@@ -5,15 +5,9 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $fullPath = (Resolve-Path -LiteralPath $Path).Path
-$required = @('index.html', 'wallpaper-config.js', 'telemetry-adapter.js', 'renderer.js',
-    'connection.js', 'stellar-events.js', 'stellar-demo-data.js', 'stellar-data-panel.js',
-    'lively-adapter.js', 'qoder-mark-transparent.png', 'preview.gif', 'LICENSE')
-$required += if ($Kind -eq 'Workshop') { 'project.json' }
-    else { 'LivelyInfo.json'; 'LivelyProperties.json'; 'style.css'; 'thumbnail.jpg' }
-$allowed = @($required)
-if ($Kind -eq 'Lively') {
-    $allowed += ([char]0x4F7F).ToString() + [char]0x7528 + [char]0x8BF4 + [char]0x660E + '.txt'
-}
+. (Join-Path $PSScriptRoot 'StellarWallpaperAssets.ps1')
+$required = $stellarFiles[$Kind]
+$allowed = $required
 $zip = $null
 try {
     if (Test-Path -LiteralPath $fullPath -PathType Container) {
@@ -36,6 +30,16 @@ try {
         throw "Invalid wallpaper files. Missing: $($missing -join ', '); unexpected: $($extras -join ', '); duplicates are not allowed."
     }
 
+    foreach ($name in $required) {
+        $expected = [Security.Cryptography.SHA256]::HashData((Get-StellarAssetBytes $Kind $name))
+        $stream = if ($zip) { $entries[[array]::IndexOf($names, $name)].Open() }
+                  else { [IO.File]::OpenRead((Join-Path $fullPath $name)) }
+        try { $actual = [Security.Cryptography.SHA256]::HashData($stream) } finally { $stream.Dispose() }
+        if ([Convert]::ToHexString($expected) -ne [Convert]::ToHexString($actual)) {
+            throw "$Kind resource mismatch: $name"
+        }
+    }
+    if ($html -match 'diagnostics\.js') { throw 'Temporary diagnostics in wallpaper entry.' }
     # Check static URLs from the packed entry, not just the source HTML allowlist.
     $references = [regex]::Matches($html, '(?is)<(?:script|link|img)\b[^>]*\b(?:src|href)=["'']([^"'']+)["'']')
     $seenScripts = @()
